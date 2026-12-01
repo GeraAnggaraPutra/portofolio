@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight } from "lucide-react";
+import { HeroSignal } from "@/components/hero-signal";
 
 const workflows = [
   {
@@ -66,6 +67,7 @@ export function Hero() {
           </div>
 
           <div className="relative lg:pb-1">
+            <HeroSignal />
             <div aria-hidden="true" className="absolute -inset-5 -z-10 rounded-[2.4rem] bg-amber-400/[0.05] blur-3xl" />
             <div className="overflow-hidden rounded-[1.6rem] border border-amber-200/20 bg-[#15130f]/95 shadow-[0_34px_100px_rgba(0,0,0,0.4)]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 sm:px-6">

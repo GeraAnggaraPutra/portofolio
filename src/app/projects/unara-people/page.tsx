@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { ProjectLinks } from "@/components/project-links";
 import { ApprovalDemo } from "@/components/approval-demo";
+import { SystemExplorer } from "@/components/system-explorer";
 import { projects } from "@/data/portfolio";
 
 export const metadata: Metadata = {
@@ -27,6 +28,7 @@ const project = projects[0];
 
 const caseSections = [
   ["Architecture", "architecture-title"],
+  ["Explore the system", "system-explorer"],
   ["Approvals", "approvals-title"],
   ["Try the workflow", "approval-demo"],
   ["Attendance", "attendance-title"],
@@ -323,6 +325,7 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <ApprovalDemo />
+        <SystemExplorer />
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="attendance-title">
           <SectionHeading id="attendance-title" eyebrow="Daily operations" title="Attendance that follows the real working day." description="Clock-in and clock-out use shift and location context, support connectivity gaps, and produce records that can be audited and used by payroll. Offline attendance follows the same business processing path when the device reconnects." />

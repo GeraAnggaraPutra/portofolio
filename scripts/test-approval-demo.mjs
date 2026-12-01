@@ -1,6 +1,6 @@
 // Run with Node 22.6+: node --experimental-strip-types scripts/test-approval-demo.mjs
 import assert from "node:assert/strict";
-import { initialDemo, approvalDemoReducer as reduce } from "../src/lib/approval-demo.ts";
+import { countWorkingDays, initialDemo, approvalDemoReducer as reduce } from "../src/lib/approval-demo.ts";
 
 const submit = (state = initialDemo, days = 3) => reduce(state, { type: "submit", role: "Employee", days, reason: "Sample leave" });
 let state = submit();
@@ -30,3 +30,14 @@ assert.equal(reduce(initialDemo, { type: "submit", role: "Employee", days: 2, re
 assert.equal(reduce(submit(), { type: "cancel", role: "HR" }).held, 3);
 assert.deepEqual(reduce(state, { type: "reset" }), initialDemo);
 console.log("Approval demo checks passed: ordered access, revision preservation, balance lifecycle, validation, replay guards, reset.");
+
+assert.equal(countWorkingDays("2027-01-08", "2027-01-11"), 2);
+assert.equal(countWorkingDays("2027-01-09", "2027-01-10"), 0);
+assert.equal(countWorkingDays("2027-01-11", "2027-01-08"), 0);
+assert.equal(countWorkingDays("2027-02-30", "2027-03-01"), 0);
+assert.equal(countWorkingDays("2028-02-28", "2028-03-01"), 3);
+assert.equal(countWorkingDays("", "2027-01-01"), 0);
+const dated = reduce(initialDemo, {type:"submit", role:"Employee", days:2, reason:"Sample", startDate:"2027-01-08", endDate:"2027-01-11"});
+assert.equal(dated.startDate, "2027-01-08");
+assert.equal(dated.held, 2);
+console.log("Date range checks passed: inclusive working days, weekends, leap year, invalid and reversed ranges.");
