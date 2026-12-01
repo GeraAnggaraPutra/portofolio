@@ -38,7 +38,7 @@ function Tracks({ activeX }: { activeX: number }) {
 }
 
 export function TechStack() {
-  const [selected, setSelected] = useState(1);
+  const [selected, setSelected] = useState(0);
 
   return (
     <section id="stack" aria-labelledby="stack-heading" className="container-x py-24 sm:py-32">

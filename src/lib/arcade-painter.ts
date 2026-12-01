@@ -25,7 +25,7 @@ const period = (a: number, n: number) => ((a % n) + n) % n;
 const extras: Record<WorldId, string[]> = {
   koi: ["frog", "gold", "pearl"],
   boat: ["lantern", "gold"],
-  drone: ["maple", "rabbit", "fawn"],
+  drone: ["maple", "rabbit-rig", "fawn-rig"],
   ship: ["asteroid"],
 };
 export async function loadArtwork(world: World): Promise<Images> {
@@ -410,11 +410,15 @@ function canopy(ctx: Brush, plate: Bitmap, x: number, y: number, w: number, h: n
   }
 }
 
-function lakeLife(ctx: Brush, images: Images, t: number) {
+function lakeLife(ctx: Brush, images: Images, t: number, boat: Point) {
   for (let i = 0; i < 6; i++) {
     const phase = t * .25 + i * .51;
-    const x = 465 + Math.cos(phase) * 116 + (i % 3) * 18;
-    const y = 409 + Math.sin(phase) * 32 + i * 4;
+    let x = 465 + Math.cos(phase) * 116 + (i % 3) * 18;
+    let y = 409 + Math.sin(phase) * 32 + i * 4;
+    const gap = Math.max(1, Math.hypot(x - boat.x, y - boat.y));
+    const avoidance = Math.max(0, 65 - gap) * .48;
+    x += (x - boat.x) / gap * avoidance;
+    y += (y - boat.y) / gap * avoidance;
     const heading = Math.atan2(-116 * Math.sin(phase), -32 * Math.cos(phase));
     ctx.globalAlpha = .48 + .13 * Math.sin(phase);
     sprite(ctx, images.gold, x, y, 29 + i % 3 * 4, heading, t * 6 + i, 48);
@@ -458,6 +462,51 @@ function hoppingAnimal(ctx: Brush, img: Bitmap, x: number, y: number, h: number,
   const progress = clamp((t % 4 - 2.8) / .55, 0, 1);
   const lift = Math.sin(progress * Math.PI) * h * .5;
   wildlife(ctx, img, x + facing * (progress - .5) * span, y, h, lift, facing, Math.sin(t * 3));
+}
+
+function islandAnimals(ctx: Brush, images: Images, run: Run, quiet: boolean) {
+  // A complete cycle includes travel, grazing, return and rest. Phase and path
+  // stay deterministic across pause/resume and camera movement.
+  for (const [key, x, y, length, size, offset] of [
+    ["rabbit-rig", 346, 188, 52, 47, 0],
+    ["fawn-rig", 610, 264, 65, 77, 6],
+    ["rabbit-rig", 470, 322, 37, 40, 11],
+  ] as const) {
+    const time = quiet ? 0 : run.time + offset;
+    const phase = period(time, 20);
+    const returning = phase >= 10;
+    const step = phase % 10;
+    const travel = Math.min(1, step / 4);
+    const ease = travel * travel * (3 - 2 * travel);
+    const px = x + length * (returning ? 1 - ease : ease);
+    const py = y + Math.sin((px - x) / length * Math.PI) * 6;
+    const alert = quiet ? 0 : clamp((90 - Math.hypot(run.position.x - px, run.position.y - py)) / 45, 0, 1);
+    const heading = returning ? -Math.PI / 2 : Math.PI / 2;
+    const look = Math.atan2(run.position.x - px, py - run.position.y);
+    const turn = Math.atan2(Math.sin(look - heading), Math.cos(look - heading));
+    const resting = step >= 4;
+    const facing = heading + (resting ? alert * turn : 0);
+    const frame = resting ? (alert > .6 ? 0 : 12 + Math.floor(time * 2) % 12) : Math.floor(ease * length * .55) % 12;
+    shadow(ctx, px, py + 1, size * .23, size * .065, .36);
+    sprite(ctx, images[key], px, py - size * .17, size, facing, frame, 96);
+  }
+}
+
+function oarRipples(ctx: Brush, run: Run, quiet: boolean) {
+  if (quiet) return;
+  const pulse = period(run.oarBeat / TAU, 1);
+  ctx.save();
+  ctx.translate(run.position.x, run.position.y + 5);
+  ctx.scale(1, .78);
+  ctx.rotate(run.heading);
+  ctx.lineWidth = .8;
+  for (const side of [-1, 1]) {
+    ellipse(ctx, side * 28, 8, 2 + pulse * 17, 1 + pulse * 7,
+      `rgba(240,217,164,${.33 * (1 - pulse)})`, true);
+    ellipse(ctx, side * 28, 8, 5 + pulse * 17, 2 + pulse * 7,
+      `rgba(43,62,66,${.25 * (1 - pulse)})`, true);
+  }
+  ctx.restore();
 }
 
 function drawSites(ctx: Brush, world: World, run: Run, images: Images) {
@@ -543,17 +592,29 @@ function drawSites(ctx: Brush, world: World, run: Run, images: Images) {
     }
   }
 }
-function actor(ctx: Brush, world: World, run: Run, images: Images) {
+function actor(ctx: Brush, world: World, run: Run, images: Images, quiet: boolean) {
   const { x, y } = run.position,
     t = run.time,
     h = run.heading;
   const speed = Math.hypot(run.velocity.x, run.velocity.y) / world.speed;
   if (world.id === "koi") {
     run.companions.forEach((f, i) => {
-      ctx.globalAlpha = 0.72 + 0.07 * Math.sin(t * 0.69 + i);
+      const depth = quiet ? .5 : .5 + .5 * Math.sin(t * .37 + i * 1.8);
+      ctx.globalAlpha = .56 + depth * .28;
       shadow(ctx, f.x + 3, f.y + 5, 18, 6, 0.31);
       const skin = ["pearl", "gold", "koi"][i % 3];
       sprite(ctx, images[skin], f.x, f.y, 36 + (i % 4) * 6, f.heading, f.beat * 12, skin === "koi" ? 160 : 48);
+      if (!quiet && depth > .76) {
+        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.heading);
+        const spread = 2 + period(f.beat, 1) * 6;
+        ctx.lineWidth = .6;
+        ellipse(ctx, 0, 5, 7 + spread, 3 + spread * .4,
+          `rgba(229,239,207,${(depth - .76) * .6})`, true);
+        ctx.restore();
+      }
     });
     ctx.globalAlpha = 1;
     shadow(ctx, x + 4, y + 6, 25, 9, 0.4);
@@ -607,7 +668,15 @@ function actor(ctx: Brush, world: World, run: Run, images: Images) {
       ctx.fill();
     }
     ctx.restore();
-    sprite(ctx, images.ship, x, y, 85, h);
+    ctx.save();
+    ctx.translate(x, y);
+    // A slight roll compresses the hull when steering across its velocity.
+    const slip = Math.sin(Math.atan2(run.velocity.x, -run.velocity.y) - h) * speed;
+    ctx.rotate(h);
+    ctx.scale(1 - Math.min(.15, Math.abs(slip) * .24), 1);
+    ctx.rotate(-h);
+    sprite(ctx, images.ship, 0, 0, 85, h);
+    ctx.restore();
     if (run.impact > 0) {
       ctx.lineWidth = 2;
       ellipse(ctx, x, y, 34, 28, `rgba(255,170,132,${run.impact * 0.4})`, true);
@@ -765,7 +834,7 @@ export function paint(
   if (!quiet && !pondRendered && (world.id === "boat" || world.id === "koi"))
     water(ctx, images.plate, run.time, world.id === "boat");
   if (world.id === "boat") {
-    lakeLife(ctx, images, quiet ? 0 : run.time);
+    lakeLife(ctx, images, quiet ? 0 : run.time, run.position);
     const dusk = run.visited.filter(Boolean).length / world.sites.length;
     ctx.fillStyle = `rgba(19,24,59,${0.32 * dusk})`;
     ctx.fillRect(0, 0, 1000, 562);
@@ -784,9 +853,7 @@ export function paint(
   if (world.id === "drone") {
     canopy(ctx, images.plate, 204, 6, 170, 65, natureTime);
     canopy(ctx, images.plate, 829, 95, 108, 65, natureTime);
-    hoppingAnimal(ctx, images.rabbit, 360, 189, 25, natureTime, 43);
-    wildlife(ctx, images.fawn, 615, 264, 43, 0, -1, Math.sin(natureTime * 2));
-    hoppingAnimal(ctx, images.rabbit, 488, 319, 21, natureTime + 1.4, 37);
+    islandAnimals(ctx, images, run, quiet);
   } else if (world.id === "koi") {
     hoppingAnimal(ctx, images.frog, 449, 473, 17, natureTime, 27);
     hoppingAnimal(ctx, images.frog, 251, 431, 14, natureTime + 1.8, 16);
@@ -825,7 +892,8 @@ export function paint(
     ctx.fill();
   }
   if (!quiet && world.id !== "koi") wake(ctx, run, world);
-  actor(ctx, world, run, images);
+  if (world.id === "boat") oarRipples(ctx, run, quiet);
+  actor(ctx, world, run, images, quiet);
   equipment(ctx, world, run, quiet);
   if (!quiet && world.id === "koi") pondDetails(ctx, run, images.plate, pondRendered);
   actionEffect(ctx, world, run, target);
