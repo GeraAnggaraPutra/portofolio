@@ -5,9 +5,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowUpRight, Github, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { Project } from "@/data/portfolio";
+import { ProjectStory, ProjectPreview } from "./project-preview";
 import { ProjectLinks } from "./project-links";
 
 type DetailModalProps = {
+  problem?: string;
+  impact?: string;
   open: boolean;
   title: string;
   subtitle: string;
@@ -18,7 +21,7 @@ type DetailModalProps = {
   onClose: () => void;
 };
 
-export function DetailModal({ open, title, subtitle, stack, bullets, links, github, onClose }: DetailModalProps) {
+export function DetailModal({ problem, impact, open, title, subtitle, stack, bullets, links, github, onClose }: DetailModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -130,6 +133,8 @@ export function DetailModal({ open, title, subtitle, stack, bullets, links, gith
 
             <div className="my-5 h-px bg-white/[0.07]" />
 
+            <ProjectPreview project={{title,stack,accent:"amber"}} technologiesOnly />
+            {problem && impact && <ProjectStory project={{problem, impact, bullets}} />}
             <ul className="space-y-3.5">
               {bullets.map((bullet, i) => (
                 <li key={i} className="flex gap-3">

@@ -8,6 +8,7 @@ import styles from "./approval-demo.module.css";
 
 export function ApprovalDemo() {
   const reduceMotion = useReducedMotion();
+  const [scenario, setScenario] = useState<"approve" | "revise">("approve");
   const [state, dispatch] = useReducer(approvalDemoReducer, initialDemo);
   const [role, setRole] = useState<DemoRole>("Employee");
   const [startDate, setStartDate] = useState("2027-01-04");
@@ -29,6 +30,15 @@ export function ApprovalDemo() {
         <div><span className={styles.eyebrow}>Interactive demo · Sample data</span><h3 id="demo-title">One request. Every decision matters.</h3><p>Step into both sides of a leave request. See what happens to approvals, reserved days, and attendance.</p></div>
         <button type="button" onClick={reset} className={styles.reset}><RotateCcw size={16} aria-hidden="true" /> Reset demo</button>
       </header>
+      <div className={styles.guide}>
+        <span className={styles.eyebrow}>Choose a guided scenario</span>
+        <div className={styles.scenarios}>
+          <button type="button" aria-pressed={scenario === "approve"} onClick={() => { reset(); setScenario("approve"); }}>01 · Approve a request</button>
+          <button type="button" aria-pressed={scenario === "revise"} onClick={() => { reset(); setScenario("revise"); }}>02 · Handle a revision</button>
+          <a href="#delivery-recovery">03 · Recover a delivery ↗</a>
+        </div>
+        <p aria-live="polite"><strong>Next step. </strong>{state.status === "DRAFT" ? "Choose dates and submit as Employee. The balance will be reserved." : state.status === "REVISION_REQUESTED" ? "Switch to Employee, adjust the dates, and submit the revision. Earlier approvals remain." : pending ? scenario === "revise" && state.approved === 1 && !state.events.some(event => event.startsWith("Revision submitted")) ? "Switch to HR, add a note, and choose Request revision. Watch the reserved balance stay in place." : `Switch to ${currentApprover} and approve. ${state.approved === 0 ? "The request then moves to HR." : "Final approval commits the reserved days."}` : state.status === "APPROVED" ? "Complete. Reserved days are now used. Try the revision scenario or explore delivery recovery." : "This request has ended. Reset to try another scenario."}</p>
+      </div>
       <fieldset className={styles.roles}><legend>Explore as</legend>{(["Employee", "Manager", "HR"] as const).map((item) => <label key={item} className={role === item ? styles.selected : ""}><input type="radio" name="demo-role" value={item} checked={role === item} onChange={() => { setRole(item); setNote(""); }} /><span>{item}</span></label>)}</fieldset>
       <div className={styles.workspace}>
         <div className={styles.request}>

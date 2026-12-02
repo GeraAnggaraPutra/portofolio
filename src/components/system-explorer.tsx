@@ -31,6 +31,11 @@ export function SystemExplorer() {
   const [offline, setOffline] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const reduce = useReducedMotion();
+  useEffect(() => {
+    const navigate = () => { if (window.location.hash === "#delivery-recovery") setMode("outbox"); };
+    navigate(); window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
   const service = services[selected];
   const sending = delivery === "sending";
   useEffect(() => {
@@ -55,9 +60,10 @@ export function SystemExplorer() {
       <AnimatePresence mode="wait" initial={false}><motion.article key={selected} initial={{opacity: reduce ? 1 : 0, y: reduce ? 0 : 8}} animate={{opacity:1,y:0}} exit={{opacity:reduce ? 1 : 0}} transition={{duration:.18}}><span className={styles.eyebrow}>{service.label}</span><h3>{service.name}</h3><p>{service.detail}</p><div className={styles.reason}><strong>Why this boundary matters</strong><p>{service.why}</p></div></motion.article></AnimatePresence>
 
     </div>
-    <div className={styles.lab}>
+    <div id="delivery-recovery" className={styles.lab}>
       <div className={styles.labHeading}><div><span className={styles.eyebrow}>Resilience lab</span><h3>Make something go wrong.</h3></div><button type="button" onClick={reset}><RotateCcw size={15} aria-hidden="true"/>Reset simulation</button></div>
       <div className={styles.modes}>{(["duplicate", "outbox"] as const).map(item => <button type="button" key={item} disabled={sending} aria-pressed={mode === item} onClick={() => setMode(item)}>{item === "duplicate" ? "01 · Duplicate inspection" : "02 · Report unavailable"}</button>)}</div>
+      <p className={styles.scenarioHint}>{mode === "duplicate" ? "Try it: send the inspection twice. Compare requests sent with inspections stored." : "Try it: enable unavailability → queue a result → attempt delivery → restore availability → run the retry."}</p>
       <div className={styles.labGrid}>
         <div><h4>{mode === "duplicate" ? "Two sends. One inspection." : "A delivery failure is not a lost result."}</h4><p>{mode === "duplicate" ? "A mobile client may resend an inspection after losing the response. For this patrol path, Transaction looks up the existing inspection using employee context, company, and idempotency key; the database also prevents a duplicate insert." : "Transaction’s performance dispatcher sends calculated results in batches. If Report cannot accept them, failed delivery is recorded and retryable work remains in the database. Recovery does not require recalculating the original result."}</p>
 

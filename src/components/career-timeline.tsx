@@ -72,11 +72,11 @@ function InfoCard({ stop, onClose }: { stop: typeof stops[0]; onClose: () => voi
         </div>
         <p className="mt-4 text-sm leading-relaxed text-zinc-400">{stop.summary}</p>
         <div className="mt-6 space-y-5">
-          {stop.details.map(([title, body]) => (
-            <div key={title}>
-              <h4 className="font-semibold text-zinc-100">{title}</h4>
+          {stop.details.map(([title, body], index) => (
+            <details key={title} open={index === 0} className="rounded-xl border border-white/10 px-4 py-2">
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-zinc-100 focus-visible:outline-2 focus-visible:outline-amber-300">{title}</summary>
               <p className="mt-1 text-sm leading-7 text-zinc-300">{body}</p>
-            </div>
+            </details>
           ))}
         </div>
         <div className="mt-5 flex flex-wrap gap-2">

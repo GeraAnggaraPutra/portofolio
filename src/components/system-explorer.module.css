@@ -3,3 +3,7 @@
 @media(prefers-reduced-motion:reduce){.explorer *{transition:none!important}.explorer button:hover:not(:disabled){transform:none}}
 
 .details{grid-template-columns:1fr}.details article{min-height:0}.telemetry{background:radial-gradient(ellipse at top right,#75602b22,transparent 70%),#10120f;border-color:#6e5d36;box-shadow:0 14px 36px #0002}.labGrid{align-items:start}.labHeading{padding-bottom:12px}.telemetry .primary{box-shadow:0 4px 20px #e8c66018}.telemetry .controls{margin:16px 0}.telemetry .counters{border-top:1px solid #49402d;padding-top:20px}
+
+.scenarioHint{padding:14px 16px;border-left:2px solid #d2b56e;background:#d2b56e08;margin-bottom:22px;font-size:13px!important}
+
+.lab{scroll-margin-top:90px}

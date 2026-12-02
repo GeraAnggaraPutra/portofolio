@@ -4,3 +4,5 @@
 @media(prefers-reduced-motion:reduce){.demo *{transition:none!important}.demo button:hover:not(:disabled){transform:none}}
 
 .dateRange{display:grid;grid-template-columns:1fr 1fr;gap:12px}.dateRange input{min-width:0;color-scheme:dark}.dateRange .field{min-width:0}@media(max-width:500px){.dateRange{grid-template-columns:1fr;gap:0}}
+
+.guide{padding:18px;border:1px solid #675632;border-radius:13px;margin-top:22px;background:#d5b75e08}.scenarios{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.scenarios a{display:inline-flex;align-items:center;min-height:44px;padding:10px 14px;font-size:12px;color:#dfca92;border:1px solid #494438;border-radius:10px}.scenarios button[aria-pressed=true]{background:#e4c978;color:#19170f}.guide p{font-size:13px;line-height:1.8;color:#c8bfa9}.guide strong{color:#e8d39b}

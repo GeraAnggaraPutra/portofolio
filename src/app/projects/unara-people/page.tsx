@@ -13,6 +13,7 @@ import {
   ScanLine,
   ShieldCheck,
 } from "lucide-react";
+import { ProjectStory } from "@/components/project-preview";
 import { ProjectLinks } from "@/components/project-links";
 import { ApprovalDemo } from "@/components/approval-demo";
 import { SystemExplorer } from "@/components/system-explorer";
@@ -323,6 +324,7 @@ export default function UnaraPeopleCaseStudy() {
           </div>
         </section>
 
+        <ProjectStory project={project} />
         <ApprovalDemo />
         <SystemExplorer />
 

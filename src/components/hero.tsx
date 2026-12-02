@@ -36,10 +36,10 @@ export function Hero() {
   const workflow = workflows[selected];
 
   return (
-    <section id="home" className="relative isolate overflow-hidden pt-28 sm:pt-36">
+    <section id="home" className="relative isolate overflow-hidden pt-28 sm:pt-32">
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[780px] bg-[radial-gradient(ellipse_at_72%_15%,rgba(251,191,36,0.12),transparent_52%)]" />
       <div className="container-x relative pb-16 sm:pb-24">
-        <div className="grid items-center gap-12 lg:grid-cols-[1.06fr_0.94fr] lg:gap-16">
+        <div className="grid items-center gap-8 lg:grid-cols-[1.06fr_0.94fr] lg:gap-12">
           <div className="max-w-3xl">
             <div className="mb-7 flex flex-wrap items-center gap-3 text-[0.65rem] font-medium uppercase tracking-[0.23em] text-zinc-400 sm:mb-9">
               <span className="flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2 text-emerald-300">
@@ -47,7 +47,7 @@ export function Hero() {
               </span>
               <span className="mono">Go backend engineer</span>
             </div>
-            <h1 className="max-w-[12ch] text-balance text-[clamp(3.5rem,8.3vw,7.7rem)] font-semibold leading-[0.91] tracking-[-0.075em] text-white">
+            <h1 className="max-w-[12ch] text-balance text-[clamp(3.15rem,6.2vw,6.2rem)] font-semibold leading-[0.91] tracking-[-0.075em] text-white">
               <span className={editorial.line}>Complex rules.</span><span className={`${editorial.line} ${editorial.gold}`}>Calm systems.</span>
             </h1>
             <p className="mt-7 max-w-xl text-base leading-8 text-zinc-300 sm:mt-9 sm:text-lg sm:leading-9">
@@ -61,7 +61,7 @@ export function Hero() {
                 Get in touch <ArrowUpRight size={17} aria-hidden="true" />
               </a>
             </div>
-            <div className="mt-12 flex flex-wrap gap-x-8 gap-y-3 border-t border-white/10 pt-5 text-xs text-zinc-500 sm:mt-16">
+            <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 border-t border-white/10 pt-5 text-xs text-zinc-500 sm:mt-10">
               <span><strong className="mr-2 font-medium text-zinc-200">3+ years</strong> building backend systems</span>
               <span><strong className="mr-2 font-medium text-zinc-200">10+ projects</strong> across product and client work</span>
             </div>
