@@ -1,1 +1,42 @@
-.bar{position:relative;isolation:isolate;overflow:hidden}.bar>a,.bar>div,.bar>button{position:relative;z-index:1}.mist{position:absolute;inset:-50% -15%;z-index:-1;pointer-events:none;opacity:.65;background:radial-gradient(ellipse at 20% 60%,#d4af571b,transparent 40%),radial-gradient(ellipse at 75% 30%,#9bbfb51b,transparent 38%);animation:mistDrift 22s ease-in-out infinite alternate;transform:translateX(-5%)}@keyframes mistDrift{to{transform:translateX(5%);opacity:.95}}@media(prefers-reduced-motion:reduce){.mist{animation:none}}
+.bar {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.bar > a, .bar > div, .bar > button { position: relative; z-index: 1; }
+.mist {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.mist::before, .mist::after {
+  content: "";
+  position: absolute;
+  inset: -30% -35%;
+  background:
+    radial-gradient(ellipse 18% 48% at 20% 80%, rgba(221, 192, 126, .32), transparent 75%),
+    radial-gradient(ellipse 24% 55% at 50% 110%, rgba(209, 199, 171, .24), transparent 75%),
+    radial-gradient(ellipse 16% 42% at 78% 70%, rgba(164, 199, 187, .27), transparent 75%);
+  animation: mistDrift 12s ease-in-out infinite alternate;
+  transform: translate3d(-12%, 12%, 0);
+}
+.mist::after {
+  background:
+    radial-gradient(ellipse 24% 55% at 25% 0%, rgba(182, 205, 192, .18), transparent 75%),
+    radial-gradient(ellipse 18% 60% at 68% 20%, rgba(231, 201, 140, .22), transparent 75%);
+  animation-duration: 17s;
+  animation-delay: -8s;
+  animation-direction: alternate-reverse;
+}
+@keyframes mistDrift {
+  from { transform: translate3d(-12%, 12%, 0); opacity: .65; }
+  to { transform: translate3d(12%, -10%, 0); opacity: 1; }
+}
+@media (max-width: 600px) {
+  .mist::before, .mist::after { inset: -30% -60%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mist::before, .mist::after { animation: none; opacity: .7; }
+}
