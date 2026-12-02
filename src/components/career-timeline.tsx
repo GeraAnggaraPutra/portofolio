@@ -245,7 +245,7 @@ export function CareerTimeline() {
             type="button"
             onClick={() => selectStop(i)}
             aria-pressed={selected === i}
-            className="group flex items-center gap-3 rounded-2xl border px-4 py-4 text-left transition-all duration-300 hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-amber-300"
+            className="group flex min-w-0 items-center gap-3 rounded-2xl border px-4 py-4 text-left transition-all duration-300 hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-amber-300"
             style={{
               borderColor: selected === i ? `rgba(${stop.glowRgb},.5)` : `rgba(255,255,255,.07)`,
               background: selected === i ? `rgba(${stop.glowRgb},.1)` : "rgba(255,255,255,.025)",

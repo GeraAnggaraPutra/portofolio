@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight } from "lucide-react";
+import { HeroSculpture } from "./hero-sculpture";
 import editorial from "./hero-editorial.module.css";
 
 const workflows = [
@@ -38,7 +39,7 @@ export function Hero() {
     <section id="home" className="relative isolate overflow-hidden pt-28 sm:pt-36">
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[780px] bg-[radial-gradient(ellipse_at_72%_15%,rgba(251,191,36,0.12),transparent_52%)]" />
       <div className="container-x relative pb-16 sm:pb-24">
-        <div className="grid items-end gap-12 lg:grid-cols-[1.06fr_0.94fr] lg:gap-16">
+        <div className="grid items-center gap-12 lg:grid-cols-[1.06fr_0.94fr] lg:gap-16">
           <div className="max-w-3xl">
             <div className="mb-7 flex flex-wrap items-center gap-3 text-[0.65rem] font-medium uppercase tracking-[0.23em] text-zinc-400 sm:mb-9">
               <span className="flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2 text-emerald-300">
@@ -66,7 +67,7 @@ export function Hero() {
             </div>
           </div>
 
-          <div className="relative lg:pb-1">
+          <div className="relative min-w-0 lg:pb-1">
             <div aria-hidden="true" className="absolute -inset-5 -z-10 rounded-[2.4rem] bg-amber-400/[0.05] blur-3xl" />
             <div className="overflow-hidden rounded-[1.6rem] border border-amber-200/20 bg-[#15130f]/95 shadow-[0_34px_100px_rgba(0,0,0,0.4)]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 sm:px-6">
@@ -108,6 +109,7 @@ export function Hero() {
                 <a href="#projects" className="shrink-0 text-xs font-medium text-amber-200 hover:text-amber-100">See the work ↗</a>
               </div>
             </div>
+            <HeroSculpture />
           </div>
         </div>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "./navbar-mist.module.css";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
 import { motion, useScroll, useSpring } from "framer-motion";
@@ -15,7 +16,8 @@ export function Navbar() {
     <header className="fixed inset-x-0 top-5 z-50 px-4 sm:px-8 xl:px-14">
       {/* Floating bar */}
       <div className="mx-auto max-w-screen-2xl">
-        <nav className="flex h-14 items-center justify-between rounded-xl border border-white/[0.1] bg-[#14110d]/90 px-5 shadow-[0_8px_32px_rgba(0,0,0,0.5)] backdrop-blur-md sm:px-8">
+        <nav className={`${styles.bar} flex h-14 items-center justify-between rounded-xl border border-white/[0.1] bg-[#14110d]/90 px-5 shadow-[0_8px_32px_rgba(0,0,0,0.5)] backdrop-blur-md sm:px-8`}>
+          <span className={styles.mist} aria-hidden="true" />
           {/* Logo */}
           <a
             href="#home"

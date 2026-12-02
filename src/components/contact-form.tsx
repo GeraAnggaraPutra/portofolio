@@ -63,7 +63,6 @@ export function ContactForm() {
         <button type="submit">{state === "sending" ? <><LoaderCircle size={17} className={styles.spinner} aria-hidden="true"/> Sending…</> : <>Send message <ArrowUpRight size={17} aria-hidden="true"/></>}</button>
       </fieldset>
       <div className={styles.feedback} data-state={state} role="status" aria-live="polite" aria-atomic="true">{state === "success" && <Check size={16} aria-hidden="true"/>}{feedback}</div>
-      <p className={styles.privacy}>Your details are used to respond to this message. Submissions are processed by <a href="https://web3forms.com/privacy" target="_blank" rel="noopener noreferrer">Web3Forms</a>. Prefer email? <a href="mailto:anggaragera@gmail.com">Write directly.</a></p>
     </form>
   </div>;
 }

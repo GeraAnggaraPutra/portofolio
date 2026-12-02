@@ -254,10 +254,9 @@ export default function UnaraPeopleCaseStudy() {
           <p className="mt-5 max-w-3xl text-sm leading-7 text-zinc-400 sm:text-base">
             I designed, built, and integrated the API Gateway, Master Service, Transaction Service, Report Service, and observability stack. My work spans the approval lifecycle, online and offline attendance, patrol from setup to field evidence, payroll accuracy, data import/export, access control, reporting, and production visibility.
           </p>
-          <div className="mt-8 grid max-w-4xl gap-3 rounded-2xl border border-amber-300/20 bg-[radial-gradient(circle_at_0%_0%,rgba(251,191,36,0.12),transparent_55%)] p-5 sm:grid-cols-3 sm:p-6">
+          <div className="mt-8 grid max-w-4xl gap-3 rounded-2xl border border-amber-300/20 bg-[radial-gradient(circle_at_0%_0%,rgba(251,191,36,0.12),transparent_55%)] p-5 sm:grid-cols-2 sm:p-6">
             <div><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">My scope</span><p className="mt-2 text-sm font-medium text-zinc-200">Four application services</p></div>
             <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0"><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">Operations</span><p className="mt-2 text-sm font-medium text-zinc-200">One observability stack</p></div>
-            <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0"><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">End-to-end feature</span><p className="mt-2 text-sm font-medium text-zinc-200">Patrol across services</p></div>
           </div>
           <div className="mt-8 flex flex-wrap gap-2">
             {project.stack.map((item) => <span key={item} className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-300">{item}</span>)}
