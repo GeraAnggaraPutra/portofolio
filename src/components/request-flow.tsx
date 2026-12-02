@@ -11,12 +11,13 @@ const captions = ["HTTP request enters the gateway", "Internal context lookup ·
 const desktop = [[65, 65], [240, 65], [420, 65], [240, 175], [420, 175], [595, 175], [595, 65]];
 const mobile = [[78, 42], [242, 42], [78, 155], [242, 155], [242, 268], [78, 268], [78, 380]];
 
-export function RequestFlow({ step, onAdvance }: { step: number; onAdvance: () => void }) {
+export function RequestFlow({ step, onAdvance, title, description }: { title: string; description: string; step: number; onAdvance: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const visible = useInView(ref, { amount: .2 });
   const reduced = useReducedMotion();
   return <div ref={ref} className={styles.map}>
     <div className={styles.legend}><span>REQUEST TRACE / {step < 0 ? "READY" : `0${step + 1}`}</span><span>Solid: HTTP / local work · Dashed: telemetry</span></div>
+    <div className={styles.explanation} aria-live="polite"><h3>{title}</h3><p>{description}</p></div>
     {[desktop, mobile].map((positions, layout) => <svg key={layout} className={layout ? styles.mobile : styles.desktop} viewBox={layout ? "0 0 320 425" : "0 0 660 230"} role="img" aria-label={`Service flow. ${step < 0 ? "Start the walkthrough below." : captions[step]}`}>
       {edges.map(([from, to], index) => {
         const [x1, y1] = positions[from], [x2, y2] = positions[to];

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight } from "lucide-react";
-import { HeroSignal } from "@/components/hero-signal";
+import editorial from "./hero-editorial.module.css";
 
 const workflows = [
   {
@@ -44,10 +44,10 @@ export function Hero() {
               <span className="flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2 text-emerald-300">
                 <span className="size-1.5 rounded-full bg-emerald-400" /> Open to opportunities
               </span>
-              <span className="mono">Go backend engineer · Bandung, Indonesia</span>
+              <span className="mono">Go backend engineer</span>
             </div>
             <h1 className="max-w-[12ch] text-balance text-[clamp(3.5rem,8.3vw,7.7rem)] font-semibold leading-[0.91] tracking-[-0.075em] text-white">
-              Complex rules.<br /><span className="text-amber-300">Calm systems.</span>
+              <span className={editorial.line}>Complex rules.</span><span className={`${editorial.line} ${editorial.gold}`}>Calm systems.</span>
             </h1>
             <p className="mt-7 max-w-xl text-base leading-8 text-zinc-300 sm:mt-9 sm:text-lg sm:leading-9">
               I&apos;m Gera Anggara Putra. I build Go services for HRIS, payments, and operations where correctness, resilience, and clear production signals matter.
@@ -67,7 +67,6 @@ export function Hero() {
           </div>
 
           <div className="relative lg:pb-1">
-            <HeroSignal />
             <div aria-hidden="true" className="absolute -inset-5 -z-10 rounded-[2.4rem] bg-amber-400/[0.05] blur-3xl" />
             <div className="overflow-hidden rounded-[1.6rem] border border-amber-200/20 bg-[#15130f]/95 shadow-[0_34px_100px_rgba(0,0,0,0.4)]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 sm:px-6">

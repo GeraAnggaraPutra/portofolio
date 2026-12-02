@@ -1,13 +1,14 @@
 "use client";
 
 import { ArrowUpRight, Download, Mail } from "lucide-react";
+import { ContactForm } from "./contact-form";
 import { motion, useReducedMotion } from "framer-motion";
 
 const channels = [
   { label: "Email", value: "anggaragera@gmail.com", href: "mailto:anggaragera@gmail.com" },
   { label: "GitHub", value: "GeraAnggaraPutra", href: "https://github.com/GeraAnggaraPutra", external: true },
   { label: "LinkedIn", value: "gera-anggara-putra", href: "https://linkedin.com/in/gera-anggara-putra", external: true },
-  { label: "Location", value: "Bandung, Indonesia" },
+  { label: "Instagram", value: "@anggaragera", href: "https://www.instagram.com/anggaragera", external: true },
 ] as const;
 
 export function Contact() {
@@ -22,7 +23,7 @@ export function Contact() {
   return (
     <section id="contact" className="container-x pb-12 pt-24 sm:pb-16 sm:pt-32" aria-labelledby="contact-heading">
       <div className="grid overflow-hidden rounded-[1.75rem] border border-[#6b5f4c]/55 bg-[#171511] lg:grid-cols-[0.98fr_1.02fr]">
-        <div className="flex flex-col justify-between bg-[#e9e3d6] px-7 py-9 text-[#211e19] sm:px-10 sm:py-12 lg:min-h-[35rem] lg:px-12 lg:py-11">
+        <div className="flex flex-col justify-center bg-[#e9e3d6] px-7 py-9 text-[#211e19] sm:px-10 sm:py-12 lg:min-h-[35rem] lg:px-12 lg:py-11">
           <div>
             <motion.p {...enter(0)} className="mono text-[0.7rem] font-semibold uppercase tracking-[0.2em] text-[#9b6c28]">Let&apos;s connect</motion.p>
             <motion.h2 {...enter(0.09)} id="contact-heading" className="mt-10 max-w-[11ch] text-balance text-[clamp(2.75rem,5.2vw,5.4rem)] font-semibold leading-[0.98] tracking-[-0.065em] sm:mt-14 lg:mt-12">
@@ -31,7 +32,7 @@ export function Contact() {
           </div>
           <motion.div {...enter(0.2)} className="mt-12 lg:mt-8">
             <div className="h-px w-full bg-[#b6aa97]" />
-            <p className="mt-5 max-w-md text-sm leading-7 text-[#635b50] sm:text-base">Go backend engineer in Bandung, Indonesia. Open to teams building reliable product systems.</p>
+            <p className="mt-5 max-w-md text-sm leading-7 text-[#635b50] sm:text-base">Go backend engineer. Open to teams building reliable product systems.</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <a href="mailto:anggaragera@gmail.com" className="group inline-flex min-h-12 items-center gap-3 rounded-full bg-[#211e19] px-5 text-sm font-semibold !text-[#f5f0e7] transition-[background-color,transform] duration-300 hover:-translate-y-0.5 hover:bg-[#3b3328] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#211e19]">
                 <Mail size={16} aria-hidden="true" /> Email me <ArrowUpRight size={17} className="transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
@@ -44,8 +45,9 @@ export function Contact() {
         </div>
 
         <div className="px-7 py-9 sm:px-10 sm:py-12 lg:px-12 lg:py-11">
+          <ContactForm />
           <motion.p {...enter(0.08)} className="mono mb-7 text-[0.7rem] font-semibold uppercase tracking-[0.2em] text-amber-300">Direct channels</motion.p>
-          <div>
+          <div className="grid gap-x-6 sm:grid-cols-2">
             {channels.map((channel, index) => {
               const content = (
                 <>
