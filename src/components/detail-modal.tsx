@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowUpRight, Github, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { Project } from "@/data/portfolio";
-import { ProjectStory, ProjectPreview } from "./project-preview";
+import { ProjectStory } from "./project-preview";
 import { ProjectLinks } from "./project-links";
 
 type DetailModalProps = {
@@ -133,7 +133,6 @@ export function DetailModal({ problem, impact, open, title, subtitle, stack, bul
 
             <div className="my-5 h-px bg-white/[0.07]" />
 
-            <ProjectPreview project={{title,stack,accent:"amber"}} technologiesOnly />
             {problem && impact && <ProjectStory project={{problem, impact, bullets}} />}
             <ul className="space-y-3.5">
               {bullets.map((bullet, i) => (

@@ -7,7 +7,6 @@ import { ArrowUpRight, Github } from "lucide-react";
 import { projects, type Project } from "@/data/portfolio";
 import { SectionHeader } from "./section-header";
 import { DetailModal } from "./detail-modal";
-import { ProjectPreview } from "./project-preview";
 import { ProjectLinks } from "./project-links";
 
 export function Projects() {
@@ -57,7 +56,6 @@ export function Projects() {
             ))}
           </div>
         </div>
-        <ProjectPreview project={featured} />
       </article>
 
       <div className="mb-5 flex items-center justify-between gap-4">
@@ -151,7 +149,6 @@ export function Projects() {
                   />
                 </div>
               </button>
-              <ProjectPreview project={project} />
               {(project.links?.length || project.github) && (
                 <div className="mt-4 flex flex-wrap items-center gap-2 pl-12 sm:pl-14">
                   {project.caseStudyHref && (
