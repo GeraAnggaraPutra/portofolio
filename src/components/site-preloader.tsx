@@ -12,8 +12,8 @@ export function SitePreloader() {
   useEffect(() => {
     if (!visible || !root.current || !canvas.current) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-    if (motion.matches || connection?.saveData) { setVisible(false); return; }
+    // Each document load starts a fresh film; never persist a "seen" flag.
+    if (motion.matches) { setVisible(false); return; }
     let cancelled = false;
     let dispose: (() => void) | undefined;
     const element = root.current;
@@ -25,6 +25,9 @@ export function SitePreloader() {
     siblings.forEach(el => { el.inert = true; });
     document.body.style.overflow = "hidden";
     element.dataset.active = "true";
+    delete element.dataset.ending;
+    delete element.dataset.flight;
+    delete element.dataset.ready;
     skip.current?.focus({ preventScroll: true });
     const finish = () => { if (!cancelled) setVisible(false); };
     const escape = (event: KeyboardEvent) => {
@@ -33,8 +36,8 @@ export function SitePreloader() {
     };
     const hidden = () => { if (document.hidden) finish(); };
     // A delayed chunk or failed renderer must never trap visitors.
-    const watchdog = window.setTimeout(finish, 11500);
-    const startup = window.setTimeout(finish, 3500);
+    let watchdog: number | undefined;
+    const startup = window.setTimeout(finish, 6000);
     document.addEventListener("keydown", escape);
     document.addEventListener("visibilitychange", hidden);
     motion.addEventListener("change", finish);
@@ -42,6 +45,7 @@ export function SitePreloader() {
       if (cancelled) return;
       dispose = createIntroFlight(surface, element, finish);
       window.clearTimeout(startup);
+      watchdog = window.setTimeout(finish, 11500);
     }).catch(finish);
     return () => {
       cancelled = true;

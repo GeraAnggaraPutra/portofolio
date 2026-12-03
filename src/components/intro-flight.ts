@@ -3,7 +3,8 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 /** A short, deterministic film. One renderer, no downloaded models or textures. */
 export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElement, complete: () => void) {
-  const compact = innerWidth < 700;
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  const compact = innerWidth < 700 || !!connection?.saveData;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !compact, alpha: false, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(devicePixelRatio, compact ? 1.25 : 1.6));
   renderer.setSize(innerWidth, innerHeight);
@@ -82,7 +83,64 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   }
   dustG.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
   const dustM = new THREE.PointsMaterial({ color: "#f3d5a1", size: .025, transparent: true, opacity: .65, depthWrite: false });
-  materials.add(dustM); scene.add(new THREE.Points(dustG, dustM));
+  materials.add(dustM);
+  const dust = new THREE.Points(dustG, dustM); scene.add(dust);
+
+  // Layered architecture fills the edges while preserving the flight corridor.
+  const wallG = geometry(new THREE.BoxGeometry(.16, 6.6, 4.5));
+  const panelM = material("#172c32", .4, .5);
+  const ribG = geometry(new THREE.BoxGeometry(.12, 5.6, .12));
+  const pedestalG = geometry(new THREE.CylinderGeometry(.65, .8, .5, 16));
+  const sculptureG = geometry(new THREE.TorusKnotGeometry(.42, .075, compact ? 40 : 64, 6));
+  const sculptures: THREE.Mesh[] = [];
+  for (let i = 0; i < 10; i++) {
+    const depth = 1 - i * 6;
+    for (const side of [-1, 1]) {
+      const wall = mesh(wallG, panelM); wall.position.set(side * 5.55, 1.2, depth - 2.5);
+      const rib = mesh(ribG, brass); rib.position.set(side * 5.38, .8, depth - 2.5);
+      const base = mesh(pedestalG, graphite); base.position.set(side * 4, -1.85, depth - 2);
+      const sculpture = mesh(sculptureG, brass); sculpture.position.set(side * 4, -.9, depth - 2);
+      sculptures.push(sculpture);
+    }
+  }
+  // Soft light pools use one shared texture, avoiding expensive post-processing.
+  const lightCanvas = document.createElement("canvas"); lightCanvas.width = lightCanvas.height = 64;
+  const lightContext = lightCanvas.getContext("2d")!;
+  const gradient = lightContext.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gradient.addColorStop(0, "rgba(255,211,142,.45)"); gradient.addColorStop(.3, "rgba(255,187,100,.16)"); gradient.addColorStop(1, "rgba(255,187,100,0)");
+  lightContext.fillStyle = gradient; lightContext.fillRect(0, 0, 64, 64);
+  const lightTexture = new THREE.CanvasTexture(lightCanvas); textures.add(lightTexture);
+  const poolM = new THREE.MeshBasicMaterial({ map: lightTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  materials.add(poolM);
+  const poolG = geometry(new THREE.PlaneGeometry(5, 7));
+  for (let i = 0; i < 10; i++) {
+    const pool = mesh(poolG, poolM); pool.rotation.x = -Math.PI / 2; pool.position.set(i % 2 ? 3 : -3, -2.075, -i * 6);
+  }
+  // Mechanical apertures: rotating trim and blades stay outside the safe center.
+  const gates: THREE.Group[] = [];
+  const ringG = geometry(new THREE.TorusGeometry(2.35, .065, 8, 64));
+  const bladeG = geometry(new THREE.BoxGeometry(.45, .9, .12));
+  for (const depth of [-22, -39]) {
+    const gate = new THREE.Group(); gate.position.set(0, .35, depth); scene.add(gate);
+    mesh(ringG, brass, gate);
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      const blade = mesh(bladeG, graphite, gate);
+      blade.position.set(Math.cos(angle) * 2.12, Math.sin(angle) * 2.12, 0); blade.rotation.z = angle - Math.PI / 2;
+    }
+    gates.push(gate);
+  }
+  // A subtle wake and short impact sparks make speed and collisions readable.
+  const wakeG = geometry(new THREE.BufferGeometry());
+  const wakePositions = new Float32Array(24 * 3);
+  wakeG.setAttribute("position", new THREE.BufferAttribute(wakePositions, 3));
+  const wakeM = new THREE.LineBasicMaterial({ color: "#f5cd8c", transparent: true, opacity: .38, blending: THREE.AdditiveBlending, depthWrite: false });
+  materials.add(wakeM); const wake = new THREE.Line(wakeG, wakeM); scene.add(wake);
+  const sparkG = geometry(new THREE.BufferGeometry());
+  const sparkPositions = new Float32Array((compact ? 28 : 56) * 3);
+  sparkG.setAttribute("position", new THREE.BufferAttribute(sparkPositions, 3));
+  const sparkM = new THREE.PointsMaterial({ color: "#ffe4ac", size: .065, map: lightTexture, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  materials.add(sparkM); const sparks = new THREE.Points(sparkG, sparkM); scene.add(sparks);
 
   // Arrow points down -Z: machined head, carbon shaft, brass collars and three vanes.
   const arrow = new THREE.Group(); scene.add(arrow);
@@ -184,6 +242,29 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
     if (!started) started = now;
     const t = (now - started) / 1000;
     const z = travel(t);
+    dust.position.y = Math.sin(t * .25) * .15;
+    sculptures.forEach((object, i) => { object.rotation.y = t * .16 + i; object.rotation.x = .3; });
+    gates.forEach((gate, i) => { gate.rotation.z = t * (i ? -.24 : .2); });
+    wake.visible = t > 1.5 && t < 6.25;
+    for (let i = 0; i < 24; i++) {
+      wakePositions[i * 3] = Math.sin(t * 9 - i * .15) * .018 * i / 24;
+      wakePositions[i * 3 + 1] = Math.cos(t * 8 - i * .2) * .015;
+      wakePositions[i * 3 + 2] = z + 1.4 + i * .13;
+    }
+    wakeG.attributes.position.needsUpdate = true;
+    const impact = t >= 6.25 ? 6.25 : t >= 4.4 ? 4.4 : 3.05;
+    const age = t - impact;
+    sparks.visible = age >= 0 && age < .65;
+    if (sparks.visible) {
+      const impactZ = impact === 6.25 ? -47.9 : impact === 4.4 ? -30 : -15;
+      for (let i = 0; i < sparkPositions.length / 3; i++) {
+        const angle = i * 2.39996, speed = 1.5 + i % 5;
+        sparkPositions[i * 3] = Math.cos(angle) * age * speed;
+        sparkPositions[i * 3 + 1] = Math.sin(angle) * age * speed - age * age;
+        sparkPositions[i * 3 + 2] = impactZ + age * (i % 3);
+      }
+      sparkM.opacity = 1 - age / .65; sparkG.attributes.position.needsUpdate = true;
+    }
     arrow.position.z = z;
     arrow.rotation.z = t > 1.4 && t < 6.25 ? (t - 1.4) * .7 : 0;
     arrow.rotation.x = t > 6.25 ? Math.sin((t - 6.25) * 55) * .018 * Math.exp(-(t - 6.25) * 5) : 0;
