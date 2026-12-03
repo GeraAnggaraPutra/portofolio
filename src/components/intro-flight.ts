@@ -1,0 +1,227 @@
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+/** A short, deterministic film. One renderer, no downloaded models or textures. */
+export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElement, complete: () => void) {
+  const compact = innerWidth < 700;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !compact, alpha: false, powerPreference: "low-power" });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, compact ? 1.25 : 1.6));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.35;
+  const scene = new THREE.Scene();
+  const studio = new RoomEnvironment();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const environment = pmrem.fromScene(studio, .06);
+  scene.environment = environment.texture;
+  scene.environmentIntensity = .65;
+  studio.dispose(); pmrem.dispose();
+  scene.background = new THREE.Color("#101c23");
+  scene.fog = new THREE.FogExp2("#17262c", .023);
+  const camera = new THREE.PerspectiveCamera(compact ? 61 : 49, innerWidth / innerHeight, .08, 120);
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+  const geometry = <T extends THREE.BufferGeometry>(g: T) => { geometries.add(g); return g; };
+  const material = (color: string, metalness = 0, roughness = .5) => {
+    const m = new THREE.MeshStandardMaterial({ color, metalness, roughness }); materials.add(m); return m;
+  };
+  const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = scene) => {
+    const object = new THREE.Mesh(g, m); parent.add(object); return object;
+  };
+  const brass = material("#bba476", .75, .27);
+  const graphite = material("#252d31", .65, .3);
+  const stone = material("#35454a", .15, .78);
+  const red = material("#995247", .15, .4);
+  scene.add(new THREE.HemisphereLight("#b1d7e5", "#302115", 2.3));
+  const key = new THREE.DirectionalLight("#ffe0a4", 4.8); key.position.set(-4, 8, 3); scene.add(key);
+  const rim = new THREE.DirectionalLight("#81c6df", 2.5); rim.position.set(5, 4, -12); scene.add(rim);
+  const followingLight = new THREE.PointLight("#ffca83", 22, 16, 2); scene.add(followingLight);
+
+  // Long gallery: repeating portals, floor seams, and warm recessed light.
+  const floor = mesh(geometry(new THREE.PlaneGeometry(36, 120)), stone);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, -2.1, -35);
+  // Fine mineral texture breaks up otherwise perfectly flat CG surfaces.
+  const grainCanvas = document.createElement("canvas"); grainCanvas.width = grainCanvas.height = 128;
+  const grainContext = grainCanvas.getContext("2d")!;
+  const grainData = grainContext.createImageData(128, 128);
+  for (let i = 0; i < grainData.data.length; i += 4) {
+    const value = 100 + ((i * 17 + (i % 37) * 29) % 70);
+    grainData.data[i] = grainData.data[i + 1] = grainData.data[i + 2] = value;
+    grainData.data[i + 3] = 255;
+  }
+  grainContext.putImageData(grainData, 0, 0);
+  const grain = new THREE.CanvasTexture(grainCanvas); textures.add(grain);
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(20, 40);
+  stone.bumpMap = grain; stone.bumpScale = .035; stone.roughnessMap = grain;
+  renderer.shadowMap.enabled = !compact; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  key.castShadow = !compact; key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = -10; key.shadow.camera.right = 10;
+  key.shadow.camera.top = 10; key.shadow.camera.bottom = -10;
+  key.shadow.camera.far = 100; key.shadow.bias = -.0008;
+  scene.add(key.target); floor.receiveShadow = true;
+  const glow = new THREE.MeshBasicMaterial({ color: "#e7c899" }); materials.add(glow);
+  const bar = geometry(new THREE.BoxGeometry(.045, .025, 100));
+  for (const x of [-3.6, 3.6]) { const strip = mesh(bar, glow); strip.position.set(x, -2.08, -35); }
+  const pillarG = geometry(new THREE.BoxGeometry(.42, 8, .5));
+  const lintelG = geometry(new THREE.BoxGeometry(11, .42, .5));
+  const seamG = geometry(new THREE.BoxGeometry(14, .008, .025));
+  for (let i = 0; i < 13; i++) {
+    const z = 5 - i * 6;
+    for (const x of [-5.3, 5.3]) { const p = mesh(pillarG, stone); p.position.set(x, 1.9, z); }
+    const l = mesh(lintelG, stone); l.position.set(0, 5.7, z);
+    const seam = mesh(seamG, graphite); seam.position.set(0, -2.09, z);
+  }
+  const dustG = geometry(new THREE.BufferGeometry());
+  const dustPositions = new Float32Array((compact ? 100 : 240) * 3);
+  let seed = 31;
+  const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i = 0; i < dustPositions.length; i += 3) {
+    dustPositions[i] = (random() - .5) * 16; dustPositions[i + 1] = random() * 8 - 2; dustPositions[i + 2] = -random() * 65;
+  }
+  dustG.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+  const dustM = new THREE.PointsMaterial({ color: "#f3d5a1", size: .025, transparent: true, opacity: .65, depthWrite: false });
+  materials.add(dustM); scene.add(new THREE.Points(dustG, dustM));
+
+  // Arrow points down -Z: machined head, carbon shaft, brass collars and three vanes.
+  const arrow = new THREE.Group(); scene.add(arrow);
+  const shaft = mesh(geometry(new THREE.CylinderGeometry(.033, .033, 2.7, 12)), graphite, arrow);
+  shaft.rotation.x = Math.PI / 2;
+  const head = mesh(geometry(new THREE.ConeGeometry(.115, .42, 4)), brass, arrow);
+  head.rotation.x = -Math.PI / 2; head.position.z = -1.55;
+  const collarG = geometry(new THREE.CylinderGeometry(.044, .044, .045, 12));
+  for (const z of [-1.31, .85, 1.25]) { const c = mesh(collarG, brass, arrow); c.rotation.x = Math.PI / 2; c.position.z = z; }
+  const vaneShape = new THREE.Shape();
+  vaneShape.moveTo(0, 0); vaneShape.lineTo(.3, .16); vaneShape.quadraticCurveTo(.42, .25, .62, .03); vaneShape.lineTo(.65, 0); vaneShape.closePath();
+  const vaneG = geometry(new THREE.ShapeGeometry(vaneShape));
+  const vaneM = material("#e6c58b", .2, .45); vaneM.side = THREE.DoubleSide;
+  for (let i = 0; i < 3; i++) {
+    const pivot = new THREE.Group(); pivot.rotation.z = i * Math.PI * 2 / 3; arrow.add(pivot);
+    const vane = mesh(vaneG, vaneM, pivot); vane.rotation.y = -Math.PI / 2; vane.position.z = .7;
+  }
+  // Sculptural bow at the opening, with a drawn string that recoils on release.
+  const bow = new THREE.Group(); bow.position.z = .75; scene.add(bow);
+  const bowCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -1.8, -.25), new THREE.Vector3(.1, -1, -.65), new THREE.Vector3(0, 0, -.3),
+    new THREE.Vector3(.1, 1, -.65), new THREE.Vector3(0, 1.8, -.25),
+  ]);
+  mesh(geometry(new THREE.TubeGeometry(bowCurve, 40, .055, 8, false)), brass, bow);
+  const stringG = geometry(new THREE.BufferGeometry());
+  stringG.setAttribute("position", new THREE.Float32BufferAttribute([0, -1.8, -.25, 0, 0, .6, 0, 1.8, -.25], 3));
+  const stringM = new THREE.LineBasicMaterial({ color: "#e6d7bb" }); materials.add(stringM); bow.add(new THREE.Line(stringG, stringM));
+
+  // Balloon and its cord. The arrow intersects its center at z=-15.
+  const balloon = mesh(geometry(new THREE.SphereGeometry(.68, 24, 20)), red);
+  balloon.castShadow = true;
+  balloon.scale.y = 1.18; balloon.position.set(0, 0, -15);
+  const cordG = geometry(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -.8, -15), new THREE.Vector3(.05, -2.1, -15)]));
+  const cord = new THREE.Line(cordG, stringM); scene.add(cord);
+
+  const glassM = new THREE.MeshStandardMaterial({ color: "#b9e3e7", transparent: true, opacity: .22, metalness: .65, roughness: .12, side: THREE.DoubleSide, depthWrite: false });
+  materials.add(glassM);
+  const glass = mesh(geometry(new THREE.PlaneGeometry(3.6, 3.5)), glassM); glass.position.set(0, .1, -30);
+  const edges = new THREE.LineSegments(geometry(new THREE.EdgesGeometry(glass.geometry)), stringM);
+  edges.position.copy(glass.position); scene.add(edges);
+  const frameG = geometry(new THREE.BoxGeometry(.06, 3.6, .08));
+  for (const x of [-1.85, 1.85]) { const f = mesh(frameG, brass); f.position.set(x, .1, -30); }
+  type Fragment = { object: THREE.Mesh; origin: THREE.Vector3; velocity: THREE.Vector3; spin: THREE.Vector3; event: number };
+  const fragments: Fragment[] = [];
+  for (let i = 0; i < (compact ? 40 : 70); i++) {
+    const isGlass = i % 2 === 0;
+    const shape = new THREE.Shape();
+    const s = isGlass ? .12 + random() * .32 : .06 + random() * .1;
+    shape.moveTo(-s, -s / 2); shape.lineTo(s, 0); shape.lineTo(0, s); shape.closePath();
+    const shard = mesh(geometry(new THREE.ShapeGeometry(shape)), isGlass ? glassM : red);
+    const a = random() * Math.PI * 2;
+    const origin = new THREE.Vector3(Math.cos(a) * (isGlass ? random() * 1.4 : .3), Math.sin(a) * (isGlass ? random() * 1.4 : .3), isGlass ? -30 : -15);
+    shard.visible = false;
+    fragments.push({ object: shard, origin, velocity: new THREE.Vector3(Math.cos(a) * (1 + random() * 2), Math.sin(a) * 2 + 1, -1 - random() * 4), spin: new THREE.Vector3(random() * 5, random() * 6, random() * 4), event: isGlass ? 4.4 : 3.05 });
+  }
+  // A physical target with procedural canvas grain, not a downloaded image.
+  const targetCanvas = document.createElement("canvas"); targetCanvas.width = targetCanvas.height = 512;
+  const ctx = targetCanvas.getContext("2d")!;
+  const ringColors = ["#342e27", "#e5d9ba", "#2d3d46", "#b57850", "#e2b76c"];
+  for (let i = 0; i < 5; i++) { ctx.fillStyle = ringColors[i]; ctx.beginPath(); ctx.arc(256, 256, 255 - i * 46, 0, Math.PI * 2); ctx.fill(); }
+  for (let i = 0; i < 6500; i++) {
+    ctx.fillStyle = random() > .5 ? "#ffffff12" : "#00000025";
+    ctx.fillRect(random() * 512, random() * 512, 1, 2 + random() * 7);
+  }
+  const targetTexture = new THREE.CanvasTexture(targetCanvas); targetTexture.colorSpace = THREE.SRGBColorSpace; textures.add(targetTexture);
+  const targetM = material("#ffffff", 0, .9); targetM.map = targetTexture;
+  const target = mesh(geometry(new THREE.CylinderGeometry(1.9, 1.9, .3, 64)), graphite);
+  target.castShadow = true;
+  target.rotation.x = Math.PI / 2; target.position.set(0, 0, -48.1);
+  const face = mesh(geometry(new THREE.CircleGeometry(1.88, 64)), targetM); face.position.z = -47.93;
+  const rimG = geometry(new THREE.TorusGeometry(1.92, .035, 8, 64));
+  const targetRim = mesh(rimG, brass); targetRim.position.z = -47.93;
+  const stand = mesh(geometry(new THREE.BoxGeometry(.14, 2, .18)), brass); stand.position.set(0, -1.7, -48.2);
+  const halo = mesh(geometry(new THREE.TorusGeometry(2.25, .018, 8, 80)), glow); halo.position.z = -48.4;
+
+  // Flight is deliberately retimed around each impact, instead of teleporting.
+  const keys = [[0, 0], [1.4, 0], [2.8, -12.2], [3.05, -13.45], [3.4, -15.8], [4.15, -27], [4.4, -28.45], [4.9, -32], [6.25, -46.4]];
+  const travel = (t: number) => {
+    for (let i = 1; i < keys.length; i++) {
+      if (t <= keys[i][0]) {
+        const [a, z] = keys[i - 1], [b, next] = keys[i];
+        return THREE.MathUtils.lerp(z, next, (t - a) / (b - a));
+      }
+    }
+    return -46.4;
+  };
+  const smooth = (v: number) => { const p = THREE.MathUtils.clamp(v, 0, 1); return p * p * (3 - 2 * p); };
+  const cameraPosition = new THREE.Vector3(), look = new THREE.Vector3();
+  let frame = 0, stopped = false, started = 0, lastFrame = 0;
+  const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); };
+  const lost = (e: Event) => { e.preventDefault(); complete(); };
+  canvas.addEventListener("webglcontextlost", lost);
+  window.addEventListener("resize", resize);
+  const render = (now: number) => {
+    if (stopped) return;
+    frame = requestAnimationFrame(render);
+    if (compact && now - lastFrame < 1000 / 30) return;
+    lastFrame = now;
+    if (!started) started = now;
+    const t = (now - started) / 1000;
+    const z = travel(t);
+    arrow.position.z = z;
+    arrow.rotation.z = t > 1.4 && t < 6.25 ? (t - 1.4) * .7 : 0;
+    arrow.rotation.x = t > 6.25 ? Math.sin((t - 6.25) * 55) * .018 * Math.exp(-(t - 6.25) * 5) : 0;
+    const release = smooth((t - 1.35) / .3);
+    const positions = stringG.attributes.position as THREE.BufferAttribute;
+    positions.setZ(1, .6 - release * .85); positions.needsUpdate = true;
+    balloon.visible = t < 3.05; cord.visible = t < 3.05;
+    glass.visible = t < 4.4; edges.visible = t < 4.4;
+    for (const f of fragments) {
+      const age = t - f.event; f.object.visible = age >= 0 && age < 2.7;
+      if (!f.object.visible) continue;
+      f.object.position.copy(f.origin).addScaledVector(f.velocity, age);
+      f.object.position.y -= 1.8 * age * age;
+      f.object.rotation.set(f.spin.x * age, f.spin.y * age, f.spin.z * age);
+    }
+    const chase = smooth((t - 1.1) / 1.2);
+    cameraPosition.set(THREE.MathUtils.lerp(compact ? 3.6 : 4.8, compact ? 1.25 : 2.2, chase), THREE.MathUtils.lerp(1.15, .8, chase), z + THREE.MathUtils.lerp(3.6, compact ? 6 : 4.8, chase));
+    look.set(0, 0, z - 1);
+    if (t > 6.25) {
+      const settle = smooth((t - 6.25) / 1.2);
+      cameraPosition.lerp(new THREE.Vector3(compact ? .5 : 2.8, .8, compact ? -39.4 : -41), settle);
+      look.lerp(new THREE.Vector3(0, 0, -48), settle);
+    }
+    camera.position.copy(cameraPosition); camera.lookAt(look);
+    followingLight.position.set(-1.5, 2, z + 1);
+    key.position.set(-4, 8, z + 3); key.target.position.set(0, -1, z - 4);
+    overlay.style.setProperty("--flight-progress", String(Math.min(t / 8, 1)));
+    if (t > 1.4) overlay.dataset.flight = "true";
+    if (t > 7.4) overlay.dataset.ending = "true";
+    renderer.render(scene, camera);
+    overlay.dataset.ready = "true";
+    if (t >= 8) { cancelAnimationFrame(frame); complete(); }
+  };
+  frame = requestAnimationFrame(render);
+  return () => {
+    stopped = true; cancelAnimationFrame(frame);
+    window.removeEventListener("resize", resize); canvas.removeEventListener("webglcontextlost", lost);
+    geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose());
+    environment.dispose(); renderer.dispose(); renderer.forceContextLoss();
+  };
+}

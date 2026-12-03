@@ -1,0 +1,11 @@
+.intro{display:none;position:fixed;inset:0;z-index:10000;isolation:isolate;background:#111518;color:#eee7d9;overflow:hidden;opacity:1;transition:opacity .6s ease}
+.intro[data-active=true]{display:block}.intro[data-ending=true]{opacity:0;pointer-events:none}
+.canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .5s}.intro[data-ready=true] .canvas{opacity:1}
+.vignette{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(7,11,14,.5),transparent 25%,transparent 65%,rgba(7,11,14,.85)),radial-gradient(ellipse at 52% 45%,transparent 35%,rgba(0,0,0,.4))}
+.top,.bottom{position:absolute;left:5%;right:5%;display:flex;align-items:center;justify-content:space-between}.top{top:max(25px,env(safe-area-inset-top))}.brand{font-weight:650;font-size:20px;letter-spacing:.05em}.brand span{font-size:10px;letter-spacing:.22em;color:#bcb4a7;margin-left:12px;font-weight:400}
+.top button{font:inherit;font-size:13px;color:#eee7d9;border:1px solid #ffffff40;border-radius:999px;background:#15191c8c;padding:12px 20px;cursor:pointer;min-height:44px;backdrop-filter:blur(8px)}.top button:hover{background:#eee7d9;color:#171510}.top button:focus-visible{outline:2px solid #e4b875;outline-offset:5px}.top button span{margin-left:14px}
+.caption{position:absolute;left:7%;bottom:15%;pointer-events:none;transition:opacity .5s,transform .5s}.eyebrow{font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:#e2b980}.caption p{font-size:clamp(24px,3.4vw,48px);line-height:1.16;letter-spacing:-.045em;margin-top:12px;font-weight:450}.caption em{font-style:normal;color:#bea98e}.intro[data-flight=true] .caption{opacity:0;transform:translateY(10px)}
+.bottom{bottom:max(30px,env(safe-area-inset-bottom));font-size:9px;letter-spacing:.2em;color:#c6bda9}.progress{position:absolute;bottom:0;left:0;right:0;height:2px;background:#ffffff15}.progress i{display:block;height:100%;background:#e2b980;transform:scaleX(var(--flight-progress,0));transform-origin:left}
+@media(max-width:600px){.brand span{display:none}.caption{bottom:17%}.bottom{font-size:8px;letter-spacing:.14em}.top{left:6%;right:6%}}
+@media(prefers-reduced-motion:reduce){.intro,.intro[data-active=true]{display:none}}
+

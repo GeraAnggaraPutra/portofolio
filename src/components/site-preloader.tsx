@@ -1,38 +1,71 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import styles from "./site-preloader.module.css";
+
 export function SitePreloader() {
+  const [visible, setVisible] = useState(true);
+  const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const skip = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!visible || !root.current || !canvas.current) return;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (motion.matches || connection?.saveData) { setVisible(false); return; }
+    let cancelled = false;
+    let dispose: (() => void) | undefined;
+    const element = root.current;
+    const surface = canvas.current;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    const siblings = Array.from(document.body.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el !== element);
+    const inertStates = siblings.map(el => el.inert);
+    siblings.forEach(el => { el.inert = true; });
+    document.body.style.overflow = "hidden";
+    element.dataset.active = "true";
+    skip.current?.focus({ preventScroll: true });
+    const finish = () => { if (!cancelled) setVisible(false); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") finish();
+      if (event.key === "Tab") { event.preventDefault(); skip.current?.focus(); }
+    };
+    const hidden = () => { if (document.hidden) finish(); };
+    // A delayed chunk or failed renderer must never trap visitors.
+    const watchdog = window.setTimeout(finish, 11500);
+    const startup = window.setTimeout(finish, 3500);
+    document.addEventListener("keydown", escape);
+    document.addEventListener("visibilitychange", hidden);
+    motion.addEventListener("change", finish);
+    import("./intro-flight").then(({ createIntroFlight }) => {
+      if (cancelled) return;
+      dispose = createIntroFlight(surface, element, finish);
+      window.clearTimeout(startup);
+    }).catch(finish);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(startup);
+      window.clearTimeout(watchdog);
+      document.removeEventListener("keydown", escape);
+      document.removeEventListener("visibilitychange", hidden);
+      motion.removeEventListener("change", finish);
+      dispose?.();
+      siblings.forEach((el, i) => { el.inert = inertStates[i]; });
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    };
+  }, [visible]);
+
+  if (!visible) return null;
   return (
-    <div className="site-preloader" aria-hidden="true">
-      <div className="site-preloader-sky" />
-      <div className="site-preloader-halo" />
-      <div className="site-preloader-horizon" />
-      <div className="site-preloader-sun" />
-
-      <svg
-        className="site-preloader-landscape"
-        viewBox="0 0 1440 520"
-        preserveAspectRatio="xMidYMax slice"
-        focusable="false"
-      >
-        <defs>
-          <linearGradient id="preloader-far" x1="0" y1="0" x2="0" y2="1">
-            <stop stopColor="#232321" />
-            <stop offset="1" stopColor="#10100f" />
-          </linearGradient>
-          <linearGradient id="preloader-near" x1="0" y1="0" x2="0" y2="1">
-            <stop stopColor="#151718" />
-            <stop offset="1" stopColor="#090a0a" />
-          </linearGradient>
-        </defs>
-        <path d="M0 271 C142 230 209 284 337 252 C466 219 549 269 671 235 C789 202 891 270 1011 233 C1155 192 1264 259 1440 216 L1440 520 L0 520Z" fill="#403729" opacity=".4" />
-        <path d="M0 324 C129 280 223 325 360 293 C467 270 566 315 704 283 C835 254 919 324 1061 279 C1195 245 1315 305 1440 264 L1440 520 L0 520Z" fill="url(#preloader-far)" />
-        <path d="M0 377 C129 343 207 393 337 365 C487 331 556 401 705 358 C846 318 922 384 1078 348 C1212 317 1316 375 1440 339 L1440 520 L0 520Z" fill="#111414" />
-        <path d="M0 429 C158 391 261 456 401 418 C542 378 625 452 766 409 C901 368 1007 445 1145 401 C1258 367 1335 418 1440 392 L1440 520 L0 520Z" fill="url(#preloader-near)" />
-      </svg>
-
-      <div className="site-preloader-identity">
-        <span className="site-preloader-eyebrow">A moment before the work</span>
-        <span className="site-preloader-name">Gera Anggara Putra<span className="site-preloader-period">.</span></span>
-        <span className="site-preloader-role">Backend engineer <span aria-hidden="true">·</span> Portfolio</span>
-      </div>
+    <div ref={root} className={styles.intro} role="dialog" aria-modal="true" aria-label="Opening film: One precise journey">
+      <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
+      <div className={styles.vignette} aria-hidden="true" />
+      <div className={styles.top}><span className={styles.brand}>GAP<span> / PORTFOLIO</span></span><button ref={skip} onClick={() => setVisible(false)}>Skip intro <span aria-hidden="true">↗</span></button></div>
+      <div className={styles.caption}><span className={styles.eyebrow}>A study in precision</span><p>One direction.<br /><em>Every detail matters.</em></p></div>
+      <div className={styles.bottom}><span>GERA ANGGARA PUTRA</span><span aria-hidden="true">DESIGNED TO ARRIVE.</span></div>
+      <div className={styles.progress} aria-hidden="true"><i /></div>
     </div>
   );
 }
