@@ -21,8 +21,8 @@ export function Projects() {
     <section id="projects" className="container-x py-24 sm:py-32">
       <SectionHeader
         eyebrow="Selected work"
-        title="Proof in the work."
-        description="A closer look at the systems I helped ship, the problems behind them, and the decisions that made them reliable."
+        title="Selected backend work."
+        description="HR operations, payments, and client platforms. The problems I worked on, the implementation, and the engineering decisions behind each project."
       />
 
       <article className="relative mb-10 overflow-hidden rounded-[2rem] border border-amber-300/25 bg-[#17140e] p-6 shadow-[0_30px_100px_rgba(0,0,0,0.25)] sm:p-9 lg:p-11">
@@ -31,7 +31,7 @@ export function Projects() {
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <span className="mono rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1.5 text-[0.62rem] uppercase tracking-[0.18em] text-amber-200">Featured case study</span>
-              <span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-zinc-500">01 / HRIS platform</span>
+              <span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-zinc-400">01 / HRIS platform</span>
             </div>
             <h3 className="mt-7 max-w-lg text-4xl font-semibold leading-[1.02] tracking-[-0.045em] text-white sm:text-5xl">UNARA <span className="text-amber-300">People.</span></h3>
             <p className="mt-5 max-w-xl text-base leading-8 text-zinc-300">A multi-company HR platform built across four Go application services and an observability stack. My work connects API security, approvals, online and offline attendance, patrol, payroll accuracy, reporting, and production visibility.</p>
@@ -51,7 +51,7 @@ export function Projects() {
               <div key={number} className={`min-h-28 rounded-2xl border border-white/10 bg-white/[0.035] p-4 sm:p-5 ${index === 4 ? "col-span-2" : ""}`}>
                 <span className="mono text-[0.62rem] text-amber-300">{number} / 05</span>
                 <p className="mt-3 text-sm font-semibold text-white">{title}</p>
-                <p className="mt-1 text-xs leading-5 text-zinc-500">{detail}</p>
+                <p className="mt-1 text-xs leading-5 text-zinc-400">{detail}</p>
               </div>
             ))}
           </div>
@@ -60,7 +60,7 @@ export function Projects() {
 
       <div className="mb-5 flex items-center justify-between gap-4">
         <h3 className="text-lg font-semibold text-zinc-100">More selected work</h3>
-        <span className="mono text-[0.65rem] uppercase tracking-[0.18em] text-zinc-500">{remaining.length} projects</span>
+        <span className="mono text-[0.65rem] uppercase tracking-[0.18em] text-zinc-400">{remaining.length} projects</span>
       </div>
 
       <div id="project-archive" className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
@@ -81,7 +81,7 @@ export function Projects() {
                 className="flex w-full cursor-pointer items-start gap-4 rounded-sm pl-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:pl-6"
               >
                 {/* Index number */}
-                <span className="mono mt-0.5 w-5 shrink-0 text-[0.65rem] text-zinc-700">
+                <span className="mono mt-0.5 w-5 shrink-0 text-[0.65rem] text-zinc-500">
                   {String(index + 2).padStart(2, "0")}
                 </span>
 
@@ -89,7 +89,7 @@ export function Projects() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-6">
                     <div className="min-w-0">
-                      <p className="mono text-[0.6rem] uppercase tracking-[0.2em] text-zinc-600">
+                      <p className="mono text-[0.6rem] uppercase tracking-[0.2em] text-zinc-400">
                         {project.eyebrow}
                       </p>
                       <h3 className="mt-1 text-xl font-semibold text-white transition-colors group-hover:text-amber-100 sm:text-2xl">
@@ -98,7 +98,7 @@ export function Projects() {
                     </div>
 
                     {/* Stack — desktop, first 4 separated by · */}
-                    <p className="mono mt-1.5 hidden shrink-0 text-[0.62rem] text-zinc-600 sm:block">
+                    <p className="mono mt-1.5 hidden shrink-0 text-[0.62rem] text-zinc-400 sm:block">
                       {project.stack.slice(0, 4).join(" · ")}
                     </p>
                   </div>
@@ -123,15 +123,15 @@ export function Projects() {
                             <p className="mono text-[0.58rem] uppercase tracking-[0.18em] text-rose-400/70">
                               Problem
                             </p>
-                            <p className="mt-1 text-xs leading-5 text-zinc-500">
+                            <p className="mt-1 text-xs leading-5 text-zinc-400">
                               {project.problem}
                             </p>
                           </div>
                           <div>
                             <p className="mono text-[0.58rem] uppercase tracking-[0.18em] text-emerald-400/70">
-                              Move
+                              Delivered
                             </p>
-                            <p className="mt-1 text-xs leading-5 text-zinc-500">
+                            <p className="mt-1 text-xs leading-5 text-zinc-400">
                               {project.impact}
                             </p>
                           </div>
@@ -145,7 +145,7 @@ export function Projects() {
                 <div className="mt-1.5 flex shrink-0 items-center gap-2">
                   <ArrowUpRight
                     size={18}
-                    className="text-zinc-600 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-400"
+                    className="text-zinc-400 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-400"
                   />
                 </div>
               </button>

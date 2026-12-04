@@ -21,7 +21,7 @@ export function Navbar() {
           {/* Logo */}
           <a
             href="#home"
-            className="text-sm font-semibold tracking-tight text-white transition hover:text-cyan-200"
+            className="py-3 text-sm font-semibold tracking-tight text-white transition hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
           >
             Gera Anggara<span className="text-amber-400">.</span>
           </a>
@@ -32,7 +32,7 @@ export function Navbar() {
               <a
                 key={item.href}
                 href={item.href}
-                className="text-sm text-zinc-400 transition hover:text-white"
+                className="py-3 text-sm text-zinc-300 transition hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
               >
                 {item.label}
               </a>

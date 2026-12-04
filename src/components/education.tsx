@@ -12,7 +12,7 @@ export function Education() {
     <section id="education" className="container-x py-24 sm:py-32">
       <SectionHeader
         eyebrow="Education"
-        title="Where it started."
+        title="Education & foundations."
         description="Vocational training in Bandung, Indonesia, with a focus on web applications and relational databases."
       />
 
@@ -27,7 +27,7 @@ export function Education() {
                 <GraduationCap size={20} />
               </div>
               <div>
-                <p className="mono text-[0.6rem] uppercase tracking-[0.2em] text-zinc-600">
+                <p className="mono text-[0.6rem] uppercase tracking-[0.2em] text-zinc-400">
                   {edu.major}
                 </p>
                 <h3 className="mt-1 text-lg font-semibold text-white sm:text-xl">
@@ -36,7 +36,7 @@ export function Education() {
               </div>
             </div>
 
-            <p className="mono shrink-0 text-xs text-zinc-600 sm:mt-1">{edu.period}</p>
+            <p className="mono shrink-0 text-xs text-zinc-400 sm:mt-1">{edu.period}</p>
           </div>
 
           <p className="mt-5 text-sm leading-6 text-zinc-400 sm:pl-[3.75rem]">

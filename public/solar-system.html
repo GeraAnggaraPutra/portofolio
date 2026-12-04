@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<title>Planet Observatory</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -18,18 +19,17 @@ body.scenefrozen .meteor{animation-play-state:paused}
 #tip{position:fixed;display:none;pointer-events:none;z-index:99;background:rgba(0,0,0,.88);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 13px;max-width:240px}
 #tip b{color:#fff;font-size:12px;display:block;margin-bottom:2px}
 #tip span{color:#888;font-size:10px;letter-spacing:.04em}
-.career-marker{position:fixed;z-index:5;display:flex;align-items:center;gap:8px;transform:translate(-50%,-140%);padding:8px 11px;border:1px solid rgba(255,255,255,.22);border-radius:999px;background:rgba(5,10,22,.82);color:#fff;box-shadow:0 8px 30px rgba(0,0,0,.35),0 0 24px var(--glow);backdrop-filter:blur(12px);font:600 11px/1.2 system-ui,sans-serif;white-space:nowrap;cursor:pointer;transition:border-color .2s,background .2s,scale .2s}
-.career-marker:hover,.career-marker:focus-visible,.career-marker.active{border-color:var(--accent);background:rgba(12,22,38,.96);scale:1.08;outline:none}
-.career-marker .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
-.career-marker small{font:500 9px/1.1 system-ui,sans-serif;color:#9caec5;text-transform:uppercase;letter-spacing:.12em}
-.career-marker .label{display:grid;gap:2px;text-align:left}
-@media(max-width:600px){.career-marker{padding:7px 9px}.career-marker small{color:#e5e7eb;font-size:9px}.career-marker .label>span{display:none}}
 </style>
 </head>
 <body>
 <div id="tip"><b id="tip-n"></b><span id="tip-s"></span></div>
 <div id="meteors" aria-hidden="true"></div>
 
+<script>
+const reportSceneError=()=>parent.postMessage({type:'planet-error'},location.origin);
+addEventListener('error',reportSceneError);
+addEventListener('unhandledrejection',reportSceneError);
+</script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
@@ -37,22 +37,17 @@ body.scenefrozen .meteor{animation-play-state:paused}
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const CAREER=[
-  {planet:'neptune', name:'PT Nusapala Berkah Autonomous', role:'Backend Developer',                      period:'Jul 2025–Present',  city:'Jakarta',color:'#f59e0b',glowRgb:'245,158,11'},
-  {planet:'jupiter', name:'PLABS.ID',                      role:'Intern → Junior SE → Software Engineer', period:'May 2023–May 2025', city:'Bandung',color:'#38bdf8',glowRgb:'56,189,248'},
-];
-const CM=Object.fromEntries(CAREER.map(c=>[c.planet,c]));
 const compact=window.matchMedia('(pointer: coarse), (max-width: 640px)').matches;
 if(compact)document.body.classList.add('compact');
 
 /* Lightweight CSS meteor trails keep the sky alive without extra WebGL draws. */
 const meteorLayer=document.getElementById('meteors');
-for(let i=0;i<(compact?18:28);i++){
+for(let i=0;i<(compact?5:9);i++){
   const meteor=document.createElement('span');
   const steep=i%4===0;
   const dx=steep?80+Math.random()*180:260+Math.random()*430;
   const dy=steep?240+Math.random()*300:110+Math.random()*270;
-  const duration=3.2+Math.random()*3.4;
+  const duration=7+Math.random()*5;
   meteor.className='meteor';
   meteor.style.left=`${-18+Math.random()*110}%`;
   meteor.style.top=`${-18+Math.random()*92}%`;
@@ -131,7 +126,7 @@ document.body.appendChild(renderer.domElement);
 const controls=new OrbitControls(cam,renderer.domElement);
 controls.enableDamping=true;controls.dampingFactor=0.06;
 controls.zoomSpeed=0.9;controls.rotateSpeed=0.5;
-controls.minDistance=18;controls.maxDistance=1200;
+controls.minDistance=5;controls.maxDistance=1200;
 controls.autoRotate=false;
 controls.enableZoom=false;
 controls.enablePan=false;
@@ -140,7 +135,7 @@ renderer.domElement.addEventListener('wheel',e=>{
   if(e.ctrlKey){
     zoomScene(THREE.MathUtils.clamp(1+e.deltaY*.001,.8,1.2));
   }else{
-    window.parent.postMessage({type:'career-scroll',deltaY:e.deltaY},window.location.origin);
+    window.parent.postMessage({type:'planet-scroll',deltaY:e.deltaY},window.location.origin);
   }
 },{passive:false});
 let pinchDistance=0;
@@ -263,17 +258,14 @@ const planetMeshes=[],moonData=[];
 let earthCloudMesh=null,saturnSparkMat=null;
 
 PLANET_DATA.forEach(pd=>{
-  const career=CM[pd.key];
   const oP=[];for(let j=0;j<=100;j++){const a=(j/100)*Math.PI*2;oP.push(new THREE.Vector3(Math.cos(a)*pd.orbit,0,Math.sin(a)*pd.orbit))}
   scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(oP),new THREE.LineBasicMaterial({color:0x1a1a3a,transparent:true,opacity:.45})));
   const seg=compact?24:(pd.r>5?48:32);
   const mat=new THREE.MeshPhongMaterial({map:TX[pd.key]?TX[pd.key]():null,shininess:pd.key==='earth'?70:22,specular:pd.key==='earth'?new THREE.Color(.04,.08,.28):new THREE.Color(.03,.03,.03)});
-  if(career){mat.emissive=new THREE.Color(career.color);mat.emissiveIntensity=.07}
   const mesh=new THREE.Mesh(new THREE.SphereGeometry(pd.r,seg,seg),mat);
-  mesh.rotation.z=pd.tilt;mesh.userData={...pd,career,phase:({earth:.55,jupiter:2.15,neptune:4.55})[pd.key]??Math.random()*Math.PI*2};
-  const ac=career?new THREE.Color(career.color):(pd.key==='earth'?new THREE.Color(0x4488ff):new THREE.Color(0x224488));
-  mesh.add(new THREE.Mesh(new THREE.SphereGeometry(pd.r*1.055,24,24),new THREE.MeshBasicMaterial({color:ac,transparent:true,opacity:career?.planet==='earth'?.12:.04,side:THREE.BackSide})));
-  if(career){const h=new THREE.Mesh(new THREE.TorusGeometry(pd.r*1.7,.4,12,80),new THREE.MeshBasicMaterial({color:career.color,transparent:true,opacity:.55}));h.rotation.x=Math.PI/2;mesh.add(h);mesh.userData.halo=h}
+  mesh.rotation.z=pd.tilt;mesh.userData={...pd,phase:({earth:.55,jupiter:2.15,neptune:4.55})[pd.key]??Math.random()*Math.PI*2};
+  const ac=pd.key==='earth'?new THREE.Color(0x4488ff):new THREE.Color(0x224488);
+  mesh.add(new THREE.Mesh(new THREE.SphereGeometry(pd.r*1.055,24,24),new THREE.MeshBasicMaterial({color:ac,transparent:true,opacity:pd.key==='earth'?.12:.04,side:THREE.BackSide})));
   if(pd.rings){const ring=new THREE.Mesh(new THREE.RingGeometry(pd.ringInner,pd.ringOuter,80),new THREE.MeshBasicMaterial({color:pd.ringColor,side:THREE.DoubleSide,transparent:true,opacity:.72}));ring.rotation.x=pd.key==='uranus'?Math.PI/2:Math.PI/2.2;mesh.add(ring)}
 
   if(pd.key==='earth'){
@@ -296,24 +288,13 @@ PLANET_DATA.forEach(pd=>{
   });
 });
 
-/* Career destinations stay readable even when the planets are small. */
+/* A quiet, freely explorable planet scene. */
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let playing=!reduceMotion.matches;
+let dirty=true;
 let sceneVisible=true;
 let focusedPlanet=null;
 let cameraFlight=null;
-const careerMarkers=CAREER.map((career,index)=>{
-  const button=document.createElement('button');
-  button.type='button';button.className='career-marker';
-  button.setAttribute('aria-label',`Explore ${career.name} career chapter`);
-  button.style.setProperty('--accent',career.color);
-  button.style.setProperty('--glow',`rgba(${career.glowRgb},.25)`);
-  button.innerHTML=`<span class="dot"></span><span class="label"><small>0${index+1} · ${career.planet}</small><span></span></span>`;
-  button.querySelector('.label span').textContent=career.name;
-  button.addEventListener('click',()=>focusCareer(career.planet,true));
-  document.body.appendChild(button);
-  return{button,planet:planetMeshes.find(mesh=>mesh.userData.key===career.planet),key:career.planet};
-});
 
 function flyTo(position,target,duration=1200){
   if(reduceMotion.matches){cam.position.copy(position);controls.target.copy(target);cameraFlight=null;return}
@@ -328,42 +309,33 @@ function zoomScene(factor,smooth=false){
   if(smooth)flyTo(nextPosition,controls.target,320);
   else{cameraFlight=null;cam.position.copy(nextPosition)}
 }
-function focusCareer(key,notifyParent=false){
-  const marker=careerMarkers.find(item=>item.key===key);
-  if(!marker)return;
-  focusedPlanet=marker.planet;
+function focusPlanet(key){
+  focusedPlanet=planetMeshes.find(item=>item.userData.key===key);
+  if(!focusedPlanet)return;
   const planet=focusedPlanet;
   const target=planet.position.clone();
   const radius=planet.userData.r;
-  const offset=new THREE.Vector3(radius*.7,Math.max(15,radius*2.2),Math.max(34,radius*6));
+  const offset=new THREE.Vector3(radius*.7,Math.max(5,radius*1.5),Math.max(16,radius*6));
   flyTo(target.clone().add(offset),target);
-  careerMarkers.forEach(item=>item.button.classList.toggle('active',item.key===key));
-  if(notifyParent)window.parent.postMessage({type:'career-select',career:CM[key]},window.location.origin);
+  window.parent.postMessage({type:'planet-selected',planet:key},window.location.origin);
 }
 function resetView(){
   focusedPlanet=null;
-  careerMarkers.forEach(item=>item.button.classList.remove('active'));
   flyTo(new THREE.Vector3(0,220,850),new THREE.Vector3(0,0,0));
 }
 window.addEventListener('message',event=>{
   if(event.source!==window.parent||event.origin!==window.location.origin)return;
-  if(event.data?.type==='career-focus')focusCareer(event.data.planet);
-  if(event.data?.type==='career-reset')resetView();
-  if(event.data?.type==='career-zoom')zoomScene(event.data.planet==='in'?.72:1.38,true);
-  if(event.data?.type==='career-play')playing=event.data.planet==='on';
-  if(event.data?.type==='career-visible')sceneVisible=Boolean(event.data.visible);
+  dirty=true;
+  if(event.data?.type==='planet-focus')focusPlanet(event.data.planet);
+  if(event.data?.type==='planet-reset')resetView();
+  if(event.data?.type==='planet-zoom')zoomScene(event.data.planet==='in'?.72:1.38,true);
+  if(event.data?.type==='planet-play')playing=event.data.planet==='on';
+  if(event.data?.type==='planet-visible')sceneVisible=Boolean(event.data.visible);
   document.body.classList.toggle('scenefrozen',!playing||!sceneVisible);
 });
-controls.addEventListener('start',()=>{cameraFlight=null});
-
-/* ── Pulse rings for career planets ─────────────────────────── */
-const PULSES=[];let pulseTimer=0,nextPulse=3;
-function spawnPulse(planet){
-  const color=planet.userData.career.color;const r=planet.userData.r;
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(r*1.5,.25,8,60),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.85}));
-  ring.rotation.x=Math.PI/2;scene.add(ring);
-  PULSES.push({mesh:ring,planet,life:0,maxLife:2.2});
-}
+controls.addEventListener('start',()=>{cameraFlight=null;dirty=true});
+controls.addEventListener('change',()=>{dirty=true});
+document.addEventListener('visibilitychange',()=>{dirty=true;document.body.classList.toggle('scenefrozen',document.hidden||!playing||!sceneVisible)});
 
 /* ── Asteroid belt ───────────────────────────────────────────── */
 {const N=compact?280:800,aP=new Float32Array(N*3),aC=new Float32Array(N*3);for(let i=0;i<N;i++){const a=Math.random()*Math.PI*2,rv=133+rr(-13,13),y=rr(-4,4);aP[i*3]=Math.cos(a)*rv;aP[i*3+1]=y;aP[i*3+2]=Math.sin(a)*rv;const br=rr(.55,.85);aC[i*3]=br*.95;aC[i*3+1]=br*.9;aC[i*3+2]=br*.8}const ag=new THREE.BufferGeometry();ag.setAttribute('position',new THREE.BufferAttribute(aP,3));ag.setAttribute('color',new THREE.BufferAttribute(aC,3));scene.add(new THREE.Points(ag,new THREE.PointsMaterial({size:.7,vertexColors:true,sizeAttenuation:true})))}
@@ -416,81 +388,28 @@ function spawnShootingStar(){
   scene.add(line);SSTARS.push({line,start:start.clone(),dir,speed:rr(250,450),life:0,maxLife:rr(.35,.6)});
 }
 
-/* ── Hyperspace flash ────────────────────────────────────────── */
-const HYPERFLASH={lines:[],active:false,life:0,maxLife:.42};let nextHyper=rr(30,52);
-function triggerHyperflash(){
-  const N=65;
-  for(let i=0;i<N;i++){
-    const theta=(i/N)*Math.PI*2;const r=rr(.2,1.0);
-    const dir=new THREE.Vector3(Math.cos(theta)*r,rr(-.35,.35),Math.sin(theta)*r).normalize();
-    const start=cam.position.clone().add(dir.clone().multiplyScalar(35));
-    const end=cam.position.clone().add(dir.clone().multiplyScalar(rr(280,850)));
-    const g=new THREE.BufferGeometry().setFromPoints([start,end]);
-    const line=new THREE.Line(g,new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.88,blending:THREE.AdditiveBlending,depthWrite:false}));
-    scene.add(line);HYPERFLASH.lines.push(line);
-  }
-  HYPERFLASH.active=true;HYPERFLASH.life=0;
-}
-
-/* ── Rocket ──────────────────────────────────────────────────── */
-const rocketG=new THREE.Group();
-rocketG.add(new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,7,10),new THREE.MeshPhongMaterial({color:0xddeeff,shininess:100})));
-const rNose=new THREE.Mesh(new THREE.ConeGeometry(1.2,4,10),new THREE.MeshPhongMaterial({color:0xff4422}));rNose.position.y=5.5;rocketG.add(rNose);
-for(let i=0;i<4;i++){const fin=new THREE.Mesh(new THREE.BoxGeometry(.15,2.5,1.6),new THREE.MeshPhongMaterial({color:0xcc3311}));const a=i*Math.PI/2;fin.position.set(Math.sin(a)*1.35,-3.5,Math.cos(a)*1.35);fin.rotation.y=a;rocketG.add(fin)}
-const rEngL=new THREE.PointLight(0xff6600,4,16);rEngL.position.y=-5;rocketG.add(rEngL);
-const TRAIL_N=80;const trailPos=new Float32Array(TRAIL_N*3);
-const trailGeo=new THREE.BufferGeometry();trailGeo.setAttribute('position',new THREE.BufferAttribute(trailPos,3));
-const rocketTrail=new THREE.Points(trailGeo,new THREE.PointsMaterial({color:0xff8800,size:.85,transparent:true,opacity:.65,sizeAttenuation:true}));
-rocketTrail.visible=!compact;scene.add(rocketTrail);
-scene.add(rocketG);let trailIdx=0,rAngle=0;
-rocketG.visible=!compact;
-
-/* ── Alien UFO ───────────────────────────────────────────────── */
-const ufoG=new THREE.Group();
-const ufoDisc=new THREE.Mesh(new THREE.SphereGeometry(5,24,8),new THREE.MeshPhongMaterial({color:0x22cc66,shininess:180,emissive:new THREE.Color(0,.06,0)}));ufoDisc.scale.y=.18;ufoG.add(ufoDisc);
-const ufoDome=new THREE.Mesh(new THREE.SphereGeometry(2.8,20,14,0,Math.PI*2,0,Math.PI*.55),new THREE.MeshPhongMaterial({color:0x88ffcc,transparent:true,opacity:.75,shininess:200}));ufoDome.position.y=.3;ufoG.add(ufoDome);
-const rimGlow=new THREE.Mesh(new THREE.TorusGeometry(5.2,.5,8,56),new THREE.MeshBasicMaterial({color:0x00ff88,transparent:true,opacity:.85}));rimGlow.rotation.x=Math.PI/2;ufoG.add(rimGlow);
-const ufoBeam=new THREE.Mesh(new THREE.ConeGeometry(3.5,10,14,1,true),new THREE.MeshBasicMaterial({color:0x44ffaa,transparent:true,opacity:.15,side:THREE.DoubleSide}));ufoBeam.rotation.x=Math.PI;ufoBeam.position.y=-2;ufoG.add(ufoBeam);
-ufoG.add(new THREE.PointLight(0x00ff88,5,28));ufoG.position.set(200,30,80);scene.add(ufoG);
-ufoG.visible=!compact;
-const ufoVel=new THREE.Vector3();let ufoWob=0,bPhase='chase',bPhaseT=0;
-
-/* ── Battle system ───────────────────────────────────────────── */
-const LASERS=[],EXPLOSIONS=[];let battleT=0,nextFR=2,nextFA=3.2;
-function fireLaser(from,to,isAlien){
-  const dir=to.clone().sub(from).normalize();const col=isAlien?0x00ff44:0xffaa00;
-  const g=new THREE.BufferGeometry().setFromPoints([from.clone(),from.clone().add(dir.clone().multiplyScalar(3))]);
-  const line=new THREE.Line(g,new THREE.LineBasicMaterial({color:col}));
-  const glow=new THREE.Mesh(new THREE.SphereGeometry(.55,6,6),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:.9}));
-  glow.position.copy(from);scene.add(line);scene.add(glow);
-  LASERS.push({line,glow,vel:dir.multiplyScalar(isAlien?2.4:3),pos:from.clone(),life:0,maxLife:1.4,isAlien});
-}
-function spawnExplosion(pos,isAlien){
-  const N=35,p=new Float32Array(N*3),c=new Float32Array(N*3),vels=[];
-  for(let i=0;i<N;i++){p[i*3]=pos.x;p[i*3+1]=pos.y;p[i*3+2]=pos.z;vels.push(new THREE.Vector3(rr(-1,1),rr(-1,1),rr(-1,1)).normalize().multiplyScalar(rr(.5,3.5)));const cl=isAlien?[0,.8,.2]:[1,.4,.05];c[i*3]=cl[0];c[i*3+1]=cl[1];c[i*3+2]=cl[2]}
-  const eg=new THREE.BufferGeometry();eg.setAttribute('position',new THREE.BufferAttribute(p,3));eg.setAttribute('color',new THREE.BufferAttribute(c,3));
-  const em=new THREE.Points(eg,new THREE.PointsMaterial({vertexColors:true,size:1.4,transparent:true,opacity:1,sizeAttenuation:true}));
-  scene.add(em);EXPLOSIONS.push({mesh:em,vels,posArr:p,life:0,maxLife:.85});
-}
-
 /* ── Raycaster ───────────────────────────────────────────────── */
 const ray=new THREE.Raycaster();const mouse=new THREE.Vector2();
 const tip=document.getElementById('tip'),tipN=document.getElementById('tip-n'),tipS=document.getElementById('tip-s');
 renderer.domElement.addEventListener('mousemove',e=>{
   mouse.x=(e.clientX/W)*2-1;mouse.y=-(e.clientY/H)*2+1;ray.setFromCamera(mouse,cam);
   const hits=ray.intersectObjects(planetMeshes);
-  if(hits.length){const ud=hits[0].object.userData;renderer.domElement.style.cursor=ud.career?'pointer':'default';tip.style.display='block';tip.style.left=(e.clientX+16)+'px';tip.style.top=(e.clientY-14)+'px';if(ud.career){tipN.style.color=ud.career.color;tipN.textContent=ud.career.name;tipS.textContent=ud.career.role}else{tipN.style.color='#fff';tipN.textContent=ud.name;tipS.textContent=''}}
+  if(hits.length){const ud=hits[0].object.userData;renderer.domElement.style.cursor='pointer';tip.style.display='block';tip.style.left=Math.min(e.clientX+16,W-160)+'px';tip.style.top=Math.max(8,e.clientY-48)+'px';tipN.textContent=ud.name;tipS.textContent='Select to explore'}
   else{renderer.domElement.style.cursor='default';tip.style.display='none'}
 });
+let pressPoint=null;
+renderer.domElement.addEventListener('pointerdown',e=>{pressPoint={x:e.clientX,y:e.clientY}});
 renderer.domElement.addEventListener('click',e=>{
+  if(pressPoint&&Math.hypot(e.clientX-pressPoint.x,e.clientY-pressPoint.y)>7)return;
   mouse.x=(e.clientX/W)*2-1;mouse.y=-(e.clientY/H)*2+1;ray.setFromCamera(mouse,cam);
   const hits=ray.intersectObjects(planetMeshes);
-  if(hits.length&&hits[0].object.userData.career)focusCareer(hits[0].object.userData.key,true);
+  if(hits.length)focusPlanet(hits[0].object.userData.key);
 });
 
 /* ── Animate ─────────────────────────────────────────────────── */
 const clock=new THREE.Clock();
 const _dir=new THREE.Vector3();
+let readySent=false;
 let simTime=0;
 let lastFrame=0;
 
@@ -500,7 +419,9 @@ function animate(now=0){
   lastFrame=now;
   const frameDt=Math.min(clock.getDelta(),.033);
   if(document.hidden||!sceneVisible)return;
-  const dt=playing?frameDt:0;
+  if(!playing&&!dirty&&!cameraFlight)return;
+  dirty=false;
+  const dt=playing?frameDt*.55:0;
   simTime+=dt;
   const t=simTime;
 
@@ -576,22 +497,7 @@ function animate(now=0){
   for(let i=FLARES.length-1;i>=0;i--){
     const F=FLARES[i];F.life+=dt;const alpha=1-F.life/F.maxLife;
     F.line.material.opacity=alpha*.9;F.glow.material.opacity=alpha*.85;F.glow.scale.setScalar(.5+alpha*.7);
-    if(F.life>F.maxLife){scene.remove(F.line);scene.remove(F.glow);FLARES.splice(i,1)}
-  }
-
-  // Pulse rings
-  pulseTimer+=dt;
-  if(pulseTimer>nextPulse){
-    const cp=planetMeshes.filter(p=>p.userData.career);
-    if(cp.length)spawnPulse(cp[Math.floor(Math.random()*cp.length)]);
-    pulseTimer=0;nextPulse=rr(2,4);
-  }
-  for(let i=PULSES.length-1;i>=0;i--){
-    const P=PULSES[i];P.life+=dt;const t01=P.life/P.maxLife;
-    const wp=P.planet.position;P.mesh.position.set(wp.x,wp.y,wp.z);
-    P.mesh.scale.setScalar(1+t01*2.5);P.mesh.material.opacity=(1-t01)*.85;
-    P.mesh.rotation.z=t01*Math.PI;
-    if(P.life>P.maxLife){scene.remove(P.mesh);PULSES.splice(i,1)}
+    if(F.life>F.maxLife){scene.remove(F.line);scene.remove(F.glow);F.line.geometry.dispose();F.line.material.dispose();F.glow.geometry.dispose();F.glow.material.dispose();FLARES.splice(i,1)}
   }
 
   // Comet
@@ -619,60 +525,7 @@ function animate(now=0){
     S.start.addScaledVector(S.dir,S.speed*dt);
     S.line.geometry.setFromPoints([S.start.clone(),S.start.clone().add(S.dir.clone().multiplyScalar(35))]);
     S.line.material.opacity=alpha;
-    if(S.life>S.maxLife){scene.remove(S.line);SSTARS.splice(i,1)}
-  }
-
-  // Hyperspace flash
-  nextHyper-=dt;
-  if(!compact&&nextHyper<=0&&!HYPERFLASH.active){triggerHyperflash();nextHyper=rr(32,58)}
-  if(HYPERFLASH.active){
-    HYPERFLASH.life+=dt;const alpha=1-HYPERFLASH.life/HYPERFLASH.maxLife;
-    HYPERFLASH.lines.forEach(l=>l.material.opacity=Math.max(0,alpha*.88));
-    if(HYPERFLASH.life>=HYPERFLASH.maxLife){HYPERFLASH.lines.forEach(l=>scene.remove(l));HYPERFLASH.lines.length=0;HYPERFLASH.active=false}
-  }
-
-  // Desktop-only background story. Mobile keeps the planets as the focus.
-  if(!compact){
-  // Rocket
-  rAngle+=dt*.38;
-  const weave=Math.sin(t*.6)*18;
-  const rx=Math.cos(rAngle)*140+weave*Math.sin(rAngle);
-  const rz=Math.sin(rAngle)*140+weave*Math.cos(rAngle);
-  const ry=12+Math.sin(t*.8)*8;
-  _dir.set(rx,ry,rz).sub(rocketG.position).normalize();
-  rocketG.position.set(rx,ry,rz);
-  rocketG.lookAt(rocketG.position.clone().add(_dir));rocketG.rotateX(-Math.PI/2);
-  rEngL.intensity=3+Math.sin(t*28)*.9;
-  trailPos[trailIdx*3]=rx;trailPos[trailIdx*3+1]=ry;trailPos[trailIdx*3+2]=rz;
-  trailIdx=(trailIdx+1)%TRAIL_N;trailGeo.attributes.position.needsUpdate=true;
-
-  // UFO AI
-  bPhaseT+=dt;if(bPhaseT>rr(4,7)){bPhase=bPhase==='chase'?'circle':bPhase==='circle'?'evade':'chase';bPhaseT=0}
-  const rPos=rocketG.position;const toR=rPos.clone().sub(ufoG.position);const distR=toR.length();
-  if(bPhase==='chase'){ufoVel.lerp(toR.normalize().multiplyScalar(distR>5?60:0),dt*.5)}
-  else if(bPhase==='evade'){ufoVel.lerp(toR.normalize().multiplyScalar(-40).add(new THREE.Vector3(0,15,0)),dt*.4)}
-  else{const perp=new THREE.Vector3(-toR.z,0,toR.x).normalize().multiplyScalar(45);ufoVel.lerp(toR.add(perp),dt*.35)}
-  ufoVel.clampLength(0,55);ufoG.position.addScaledVector(ufoVel,dt);
-  ufoWob+=dt*1.8;ufoG.position.y+=Math.sin(ufoWob)*dt*1.5;ufoG.rotation.y=t*.8;
-  rimGlow.material.opacity=.6+.3*Math.sin(t*4);ufoBeam.material.opacity=.08+.08*Math.sin(t*2.5);
-
-  // Battle
-  battleT+=dt;
-  if(battleT>nextFR){fireLaser(rocketG.position.clone(),ufoG.position.clone(),false);nextFR=battleT+rr(1.8,3.5)}
-  if(battleT>nextFA){fireLaser(ufoG.position.clone(),rocketG.position.clone(),true);nextFA=battleT+rr(1.2,2.8)}
-  for(let i=LASERS.length-1;i>=0;i--){
-    const L=LASERS[i];L.life+=dt;L.pos.addScaledVector(L.vel,dt);L.glow.position.copy(L.pos);L.glow.material.opacity=(1-L.life/L.maxLife)*.9;
-    L.line.geometry.setFromPoints([L.pos.clone().sub(L.vel.clone().normalize().multiplyScalar(2)),L.pos.clone()]);
-    const tgt=L.isAlien?rocketG.position:ufoG.position;
-    if(L.pos.distanceTo(tgt)<(L.isAlien?6:4)){spawnExplosion(L.pos.clone(),L.isAlien);scene.remove(L.line);scene.remove(L.glow);LASERS.splice(i,1);continue}
-    if(L.life>L.maxLife){scene.remove(L.line);scene.remove(L.glow);LASERS.splice(i,1)}
-  }
-  for(let i=EXPLOSIONS.length-1;i>=0;i--){
-    const E=EXPLOSIONS[i];E.life+=dt;E.mesh.material.opacity=1-E.life/E.maxLife;
-    for(let j=0;j<E.vels.length;j++){E.posArr[j*3]+=E.vels[j].x*dt*60;E.posArr[j*3+1]+=E.vels[j].y*dt*60;E.posArr[j*3+2]+=E.vels[j].z*dt*60;E.vels[j].multiplyScalar(.96)}
-    E.mesh.geometry.attributes.position.needsUpdate=true;
-    if(E.life>E.maxLife){scene.remove(E.mesh);EXPLOSIONS.splice(i,1)}
-  }
+    if(S.life>S.maxLife){scene.remove(S.line);S.line.geometry.dispose();S.line.material.dispose();SSTARS.splice(i,1)}
   }
 
   if(cameraFlight){
@@ -684,17 +537,12 @@ function animate(now=0){
   }
   controls.update();
   if(composer)composer.render();else renderer.render(scene,cam);
-  careerMarkers.forEach(({button,planet})=>{
-    const projected=planet.position.clone().project(cam);
-    const x=(projected.x*.5+.5)*W,y=(-projected.y*.5+.5)*H;
-    const visible=projected.z>-1&&projected.z<1&&x>72&&x<W-72&&y>135&&y<H-54;
-    button.style.display=visible?'flex':'none';
-    if(visible){button.style.left=`${x}px`;button.style.top=`${y}px`}
-  });
+  if(!readySent){readySent=true;window.parent.postMessage({type:'planet-ready'},window.location.origin)}
+
 }
 animate();
 
-window.addEventListener('resize',()=>{W=window.innerWidth;H=window.innerHeight;cam.aspect=W/H;cam.updateProjectionMatrix();renderer.setSize(W,H);if(composer&&bloom){composer.setSize(W,H);bloom.resolution.set(W*.5,H*.5)}});
+window.addEventListener('resize',()=>{dirty=true;W=window.innerWidth;H=window.innerHeight;cam.aspect=W/H;cam.updateProjectionMatrix();renderer.setSize(W,H);if(composer&&bloom){composer.setSize(W,H);bloom.resolution.set(W*.5,H*.5)}});
 </script>
 </body>
 </html>

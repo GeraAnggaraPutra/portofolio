@@ -63,7 +63,7 @@ export function Contact() {
               return (
                 <motion.div key={channel.label} {...enter(0.15 + index * 0.07)}>
                   {"href" in channel ? (
-                    <a href={channel.href} {...("external" in channel ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={`group relative block border-b border-[#494036] pb-5 transition-colors hover:border-[#8d7445] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${index === 0 ? "pt-0" : "pt-5"}`}>
+                    <a href={channel.href} {...("external" in channel ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="group relative block border-b border-[#494036] py-5 transition-colors hover:border-[#8d7445] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
                       {content}
                     </a>
                   ) : (

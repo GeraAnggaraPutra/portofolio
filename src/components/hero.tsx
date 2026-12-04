@@ -22,7 +22,7 @@ const workflows = [
   },
   {
     id: "operations", label: "Operations", number: "03",
-    headline: "Production should explain itself.",
+    headline: "Trace failures across services.",
     description: "I connect request IDs, structured logs, metrics, dashboards, and alerts so teams can trace a failure from a user report to the service and action behind it.",
     stages: ["Instrument", "Observe", "Investigate", "Improve"],
     outcome: "Visibility after release",
@@ -60,7 +60,7 @@ export function Hero() {
                 Get in touch <ArrowUpRight size={17} aria-hidden="true" />
               </a>
             </div>
-            <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 border-t border-white/10 pt-5 text-xs text-zinc-500 sm:mt-10">
+            <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 border-t border-white/10 pt-5 text-xs text-zinc-400 sm:mt-10">
               <span><strong className="mr-2 font-medium text-zinc-200">3+ years</strong> building backend systems</span>
               <span><strong className="mr-2 font-medium text-zinc-200">10+ projects</strong> across product and client work</span>
             </div>
@@ -71,7 +71,7 @@ export function Hero() {
             <div className="overflow-hidden rounded-[1.6rem] border border-amber-200/20 bg-[#15130f]/95 shadow-[0_34px_100px_rgba(0,0,0,0.4)]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 sm:px-6">
                 <div className="flex items-center gap-2"><span className="size-2 rounded-full bg-amber-300 shadow-[0_0_18px_rgba(252,211,77,0.7)]" /><p className="mono text-[0.65rem] uppercase tracking-[0.2em] text-amber-200">How I build</p></div>
-                <span className="mono text-[0.6rem] uppercase tracking-[0.16em] text-zinc-500">Across selected work</span>
+                <span className="mono text-[0.6rem] uppercase tracking-[0.16em] text-zinc-400">Across selected work</span>
               </div>
               <div className="flex gap-1 overflow-x-auto border-b border-white/10 p-2 scrollbar-hide" role="tablist" aria-label="Explore backend engineering approach">
                 {workflows.map((item, index) => (
@@ -95,7 +95,7 @@ export function Hero() {
                     <div className="mt-7 grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {workflow.stages.map((stage, index) => (
                         <div key={stage} className="min-h-20 rounded-xl border border-white/10 bg-white/[0.035] p-3">
-                          <div className="flex items-center justify-between"><span className="mono text-[0.6rem] text-amber-300">0{index + 1}</span>{index === 3 ? <Check size={13} className="text-emerald-300" aria-hidden="true" /> : <ChevronRight size={13} className="text-zinc-600" aria-hidden="true" />}</div>
+                          <div className="flex items-center justify-between"><span className="mono text-[0.6rem] text-amber-300">0{index + 1}</span>{index === 3 ? <Check size={13} className="text-emerald-300" aria-hidden="true" /> : <ChevronRight size={13} className="text-zinc-400" aria-hidden="true" />}</div>
                           <p className="mt-3 text-xs font-medium leading-4 text-zinc-200">{stage}</p>
                         </div>
                       ))}
@@ -104,7 +104,7 @@ export function Hero() {
                 </AnimatePresence>
               </div>
               <div className="flex items-center justify-between gap-4 border-t border-white/10 px-5 py-3 sm:px-7">
-                <span className="mono text-[0.6rem] uppercase tracking-[0.14em] text-zinc-500">Principles drawn from shipped systems</span>
+                <span className="mono text-[0.6rem] uppercase tracking-[0.14em] text-zinc-400">Principles drawn from shipped systems</span>
                 <a href="#projects" className="shrink-0 text-xs font-medium text-amber-200 hover:text-amber-100">See the work ↗</a>
               </div>
             </div>

@@ -45,6 +45,7 @@ import { cameraFor, loadArtwork, paint } from "@/lib/arcade-painter";
 import { createPondSurface } from "@/lib/pond-surface";
 import { createArcadeSound } from "@/lib/arcade-sound";
 import styles from "./game-arcade.module.css";
+import { PlanetObservatory } from "./planet-observatory";
 
 const icons = [Waves, Flag, Leaf, Compass];
 const directions = { up: ArrowUp, left: ArrowLeft, down: ArrowDown, right: ArrowRight };
@@ -608,10 +609,10 @@ export function GameArcade() {
       <div className={styles.heading}>
         <div>
           <p className={styles.sectionLabel}>Explore / Interactive worlds</p>
-          <h2 id="arcade-title">Take a little detour.</h2>
+          <h2 id="arcade-title">A quieter place to explore.</h2>
         </div>
         <p>
-          Follow a school of koi, row at dusk, restore an island or chart a course through the stars.
+          Step away from the work for a moment. Explore a pond, a lake, an island, or a sky full of planets.
         </p>
       </div>
       <div className={styles.arcade}>
@@ -637,23 +638,29 @@ export function GameArcade() {
               </button>
             );
           })}
+          <button type="button" aria-pressed={selected === worlds.length} onClick={() => setSelected(worlds.length)}>
+            <span className={styles.thumb} style={{ backgroundImage: "url('/games/cosmos.webp')" }} />
+            <span><small>A quiet solar system</small><b>Planet Observatory</b></span>
+            {selected === worlds.length ? <Check size={14} /> : <Compass size={14} />}
+          </button>
         </div>
         <label className={styles.picker}>
           <Compass size={18} />
           <span>Choose a world</span>
           <select
             value={selected}
-            onChange={(e) => setSelected(clamp(Number(e.target.value), 0, worlds.length - 1))}
+            onChange={(e) => setSelected(clamp(Number(e.target.value), 0, worlds.length))}
           >
             {worlds.map((item, i) => (
               <option key={item.id} value={i}>
                 {item.title}
               </option>
             ))}
+            <option value={worlds.length}>Planet Observatory</option>
           </select>
           <ChevronDown size={16} />
         </label>
-        <GameSession key={world.id} world={world} run={sessions[selected]} />
+        {selected === worlds.length ? <PlanetObservatory /> : <GameSession key={world.id} world={world} run={sessions[selected]} />}
       </div>
     </section>
   );

@@ -6,7 +6,7 @@ const principles = [
   {
     number: "01",
     title: "Rules have an owner.",
-    detail: "Reference data and policy live in Master Service; operational events and results live in Transaction Service.",
+    detail: "I separate reference data, business rules, and transaction processing so each service has a clear responsibility.",
   },
   {
     number: "02",
@@ -15,7 +15,7 @@ const principles = [
   },
   {
     number: "03",
-    title: "Production should explain itself.",
+    title: "Investigate from evidence.",
     detail: "Request IDs, structured logs, metrics, and dashboards turn incidents into questions the team can answer.",
   },
 ];
@@ -27,7 +27,7 @@ export function About() {
         <Reveal>
           <div>
             <p className="mono mb-5 text-xs font-medium uppercase tracking-[0.22em] text-amber-400">About the engineer</p>
-            <h2 className="max-w-xl text-balance text-3xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">Backend first.<br /><span className="text-zinc-500">People and outcomes always.</span></h2>
+            <h2 className="max-w-xl text-balance text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl">Backend first.<br /><span className="text-zinc-400">People and outcomes always.</span></h2>
             <div className="mt-7 max-w-xl space-y-5 text-base leading-8 text-zinc-400">
               <p>I learned Go during my internship at PLABS.ID in 2023. Over the next two years, I progressed to Software Engineer and built backend systems for client operations, including travel requests and warehouse inventory.</p>
               <p>Today I work on backend services at Nusapala across HRIS, parking membership, asset tracking, and observability. My focus is the part users rarely see: rules that stay correct, integrations that recover, and behavior the team can investigate.</p>
@@ -40,7 +40,7 @@ export function About() {
           <div className="overflow-hidden rounded-[1.7rem] border border-white/10 bg-[#15130f]/90">
             <div className="flex items-center justify-between border-b border-white/10 px-6 py-5">
               <p className="mono text-[0.65rem] uppercase tracking-[0.2em] text-amber-300">Working principles</p>
-              <span className="mono text-[0.6rem] text-zinc-600">GO / SYSTEMS</span>
+              <span className="mono text-[0.6rem] text-zinc-400">GO / SYSTEMS</span>
             </div>
             <ol className="divide-y divide-white/[0.07]">
               {principles.map((item) => (
