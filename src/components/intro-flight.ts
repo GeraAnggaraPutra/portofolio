@@ -218,11 +218,19 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
 
   // Flight is deliberately retimed around each impact, instead of teleporting.
   const keys = [[0, 0], [1.4, 0], [2.8, -12.2], [3.05, -13.45], [3.4, -15.8], [4.15, -27], [4.4, -28.45], [4.9, -32], [6.25, -46.4]];
+  const slopes = keys.map((point, i) => {
+    if (i === 0 || i === keys.length - 1) return 0;
+    const before = (point[1] - keys[i - 1][1]) / (point[0] - keys[i - 1][0]);
+    const after = (keys[i + 1][1] - point[1]) / (keys[i + 1][0] - point[0]);
+    return before * after <= 0 ? 0 : 2 * before * after / (before + after);
+  });
   const travel = (t: number) => {
     for (let i = 1; i < keys.length; i++) {
       if (t <= keys[i][0]) {
         const [a, z] = keys[i - 1], [b, next] = keys[i];
-        return THREE.MathUtils.lerp(z, next, (t - a) / (b - a));
+        const u = (t - a) / (b - a), u2 = u * u, u3 = u2 * u;
+        return (2 * u3 - 3 * u2 + 1) * z + (u3 - 2 * u2 + u) * (b - a) * slopes[i - 1]
+          + (-2 * u3 + 3 * u2) * next + (u3 - u2) * (b - a) * slopes[i];
       }
     }
     return -46.4;
@@ -237,10 +245,11 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   const render = (now: number) => {
     if (stopped) return;
     frame = requestAnimationFrame(render);
-    if (compact && now - lastFrame < 1000 / 30) return;
-    lastFrame = now;
-    if (!started) started = now;
-    const t = (now - started) / 1000;
+    const delta = now - lastFrame;
+    if (compact && delta < 1000 / 30) return;
+    lastFrame = compact ? now - delta % (1000 / 30) : now;
+    // Shader compilation must not consume the first seconds of the film.
+    const t = started ? (now - started) / 1000 : 0;
     const z = travel(t);
     dust.position.y = Math.sin(t * .25) * .15;
     sculptures.forEach((object, i) => { object.rotation.y = t * .16 + i; object.rotation.x = .3; });
@@ -295,6 +304,7 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
     if (t > 1.4) overlay.dataset.flight = "true";
     if (t > 7.4) overlay.dataset.ending = "true";
     renderer.render(scene, camera);
+    if (!started) started = performance.now();
     overlay.dataset.ready = "true";
     if (t >= 8) { cancelAnimationFrame(frame); complete(); }
   };

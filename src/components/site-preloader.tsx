@@ -13,7 +13,7 @@ export function SitePreloader() {
     if (!visible || !root.current || !canvas.current) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     // Each document load starts a fresh film; never persist a "seen" flag.
-    if (motion.matches) { setVisible(false); return; }
+    if (motion.matches || performance.now() > 15000) { setVisible(false); return; }
     let cancelled = false;
     let dispose: (() => void) | undefined;
     const element = root.current;
@@ -63,7 +63,8 @@ export function SitePreloader() {
 
   if (!visible) return null;
   return (
-    <div ref={root} className={styles.intro} role="dialog" aria-modal="true" aria-label="Opening film: One precise journey">
+    <div id="opening-film" ref={root} className={styles.intro} role="dialog" aria-modal="true" aria-label="Opening film: One precise journey">
+      <noscript><style>{"#opening-film{display:none!important}"}</style></noscript>
       <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
       <div className={styles.vignette} aria-hidden="true" />
       <div className={styles.top}><span className={styles.brand}>GAP<span> / PORTFOLIO</span></span><button ref={skip} onClick={() => setVisible(false)}>Skip intro <span aria-hidden="true">↗</span></button></div>

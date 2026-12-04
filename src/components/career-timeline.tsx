@@ -97,7 +97,7 @@ function InfoCard({ stop, onClose }: { stop: typeof stops[0]; onClose: () => voi
 
 /* ─── Main ───────────────────────────────────────────────────── */
 export function CareerTimeline() {
-  const [selected, setSelected] = useState<number | null>(0);
+  const [selected, setSelected] = useState<number | null>(null);
   const [playing, setPlaying] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
