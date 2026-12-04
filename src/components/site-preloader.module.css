@@ -11,3 +11,9 @@
 
 
 @keyframes introFailOpen{to{visibility:hidden;pointer-events:none}}
+
+/* Hidden page decorations must not compete with the opening film's GPU work. */
+.intro[data-active=true] ~ :global([inert]) *,
+.intro[data-active=true] ~ :global([inert]) *::before,
+.intro[data-active=true] ~ :global([inert]) *::after{animation-play-state:paused!important}
+@media(pointer:coarse),(max-width:700px){.top button{backdrop-filter:none;background:#15191ce6}}

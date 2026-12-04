@@ -3,21 +3,42 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 /** A short, deterministic film. One renderer, no downloaded models or textures. */
 export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElement, complete: () => void) {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  const compact = innerWidth < 700 || !!connection?.saveData;
+  const device = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
+  const constrained = !!device.connection?.saveData || (device.deviceMemory !== undefined && device.deviceMemory <= 4);
+  const compact = innerWidth < 700 || matchMedia("(pointer: coarse)").matches || constrained;
+  let pixelRatio = Math.min(devicePixelRatio, compact ? 1 : 1.6);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !compact, alpha: false, powerPreference: "low-power" });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, compact ? 1.25 : 1.6));
+  renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.35;
   const scene = new THREE.Scene();
-  const studio = new RoomEnvironment();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(studio, .06);
-  scene.environment = environment.texture;
+  // Mobile uses a tiny softbox cubemap directly, avoiding the multi-pass PMREM
+  // capture/blur and PBR shader startup. Metal highlights remain part of the scene.
+  let environment: THREE.WebGLRenderTarget | undefined;
+  let softbox: THREE.CubeTexture | undefined;
+  if (compact) {
+    const faces = Array.from({ length: 6 }, (_, i) => {
+      const face = document.createElement("canvas"); face.width = face.height = 64;
+      const ctx = face.getContext("2d")!;
+      const gradient = ctx.createLinearGradient(0, 0, 64, 64);
+      gradient.addColorStop(0, i === 2 ? "#e4d6b6" : "#a3bdc4");
+      gradient.addColorStop(.35, "#60737a"); gradient.addColorStop(1, "#1c252b");
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = i % 2 ? "#c8dce0" : "#e7c99c"; ctx.fillRect(14, 8, 7, 40);
+      return face;
+    });
+    softbox = new THREE.CubeTexture(faces);
+    softbox.colorSpace = THREE.SRGBColorSpace; softbox.needsUpdate = true;
+  } else {
+    const studio = new RoomEnvironment();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    environment = pmrem.fromScene(studio, .06);
+    scene.environment = environment.texture;
+    studio.dispose(); pmrem.dispose();
+  }
   scene.environmentIntensity = .65;
-  studio.dispose(); pmrem.dispose();
   scene.background = new THREE.Color("#101c23");
   scene.fog = new THREE.FogExp2("#17262c", .023);
   const camera = new THREE.PerspectiveCamera(compact ? 61 : 49, innerWidth / innerHeight, .08, 120);
@@ -26,10 +47,25 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   const textures = new Set<THREE.Texture>();
   const geometry = <T extends THREE.BufferGeometry>(g: T) => { geometries.add(g); return g; };
   const material = (color: string, metalness = 0, roughness = .5) => {
-    const m = new THREE.MeshStandardMaterial({ color, metalness, roughness }); materials.add(m); return m;
+    const m = compact
+      ? new THREE.MeshPhongMaterial({ color, shininess: (1 - roughness) * 75,
+        specular: metalness > .3 ? "#c1b69e" : "#444444",
+        envMap: metalness > .3 ? softbox : null, reflectivity: metalness * .45,
+        combine: THREE.MixOperation })
+      : new THREE.MeshStandardMaterial({ color, metalness, roughness });
+    materials.add(m); return m;
   };
   const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = scene) => {
     const object = new THREE.Mesh(g, m); parent.add(object); return object;
+  };
+  const batches = new Map<string, { parent: THREE.Object3D; meshes: THREE.Mesh[] }>();
+  const instances: THREE.InstancedMesh[] = [];
+  const repeated = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = scene) => {
+    const object = mesh(g, m, parent);
+    const id = parent.uuid + g.uuid + m.uuid;
+    const batch = batches.get(id) ?? { parent, meshes: [] };
+    batch.meshes.push(object); batches.set(id, batch);
+    return object;
   };
   const brass = material("#bba476", .75, .27);
   const graphite = material("#252d31", .65, .3);
@@ -55,8 +91,9 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   grainContext.putImageData(grainData, 0, 0);
   const grain = new THREE.CanvasTexture(grainCanvas); textures.add(grain);
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(20, 40);
-  stone.bumpMap = grain; stone.bumpScale = .035; stone.roughnessMap = grain;
-  renderer.shadowMap.enabled = !compact; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  stone.bumpMap = grain; stone.bumpScale = .035;
+  if (stone instanceof THREE.MeshStandardMaterial) stone.roughnessMap = grain;
+  renderer.shadowMap.enabled = !compact; renderer.shadowMap.type = THREE.PCFShadowMap;
   key.castShadow = !compact; key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.left = -10; key.shadow.camera.right = 10;
   key.shadow.camera.top = 10; key.shadow.camera.bottom = -10;
@@ -64,15 +101,15 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   scene.add(key.target); floor.receiveShadow = true;
   const glow = new THREE.MeshBasicMaterial({ color: "#e7c899" }); materials.add(glow);
   const bar = geometry(new THREE.BoxGeometry(.045, .025, 100));
-  for (const x of [-3.6, 3.6]) { const strip = mesh(bar, glow); strip.position.set(x, -2.08, -35); }
+  for (const x of [-3.6, 3.6]) { const strip = repeated(bar, glow); strip.position.set(x, -2.08, -35); }
   const pillarG = geometry(new THREE.BoxGeometry(.42, 8, .5));
   const lintelG = geometry(new THREE.BoxGeometry(11, .42, .5));
   const seamG = geometry(new THREE.BoxGeometry(14, .008, .025));
   for (let i = 0; i < 13; i++) {
     const z = 5 - i * 6;
-    for (const x of [-5.3, 5.3]) { const p = mesh(pillarG, stone); p.position.set(x, 1.9, z); }
-    const l = mesh(lintelG, stone); l.position.set(0, 5.7, z);
-    const seam = mesh(seamG, graphite); seam.position.set(0, -2.09, z);
+    for (const x of [-5.3, 5.3]) { const p = repeated(pillarG, stone); p.position.set(x, 1.9, z); }
+    const l = repeated(lintelG, stone); l.position.set(0, 5.7, z);
+    const seam = repeated(seamG, graphite); seam.position.set(0, -2.09, z);
   }
   const dustG = geometry(new THREE.BufferGeometry());
   const dustPositions = new Float32Array((compact ? 100 : 240) * 3);
@@ -96,9 +133,9 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   for (let i = 0; i < 10; i++) {
     const depth = 1 - i * 6;
     for (const side of [-1, 1]) {
-      const wall = mesh(wallG, panelM); wall.position.set(side * 5.55, 1.2, depth - 2.5);
-      const rib = mesh(ribG, brass); rib.position.set(side * 5.38, .8, depth - 2.5);
-      const base = mesh(pedestalG, graphite); base.position.set(side * 4, -1.85, depth - 2);
+      const wall = repeated(wallG, panelM); wall.position.set(side * 5.55, 1.2, depth - 2.5);
+      const rib = repeated(ribG, brass); rib.position.set(side * 5.38, .8, depth - 2.5);
+      const base = repeated(pedestalG, graphite); base.position.set(side * 4, -1.85, depth - 2);
       const sculpture = mesh(sculptureG, brass); sculpture.position.set(side * 4, -.9, depth - 2);
       sculptures.push(sculpture);
     }
@@ -114,7 +151,7 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   materials.add(poolM);
   const poolG = geometry(new THREE.PlaneGeometry(5, 7));
   for (let i = 0; i < 10; i++) {
-    const pool = mesh(poolG, poolM); pool.rotation.x = -Math.PI / 2; pool.position.set(i % 2 ? 3 : -3, -2.075, -i * 6);
+    const pool = repeated(poolG, poolM); pool.rotation.x = -Math.PI / 2; pool.position.set(i % 2 ? 3 : -3, -2.075, -i * 6);
   }
   // Mechanical apertures: rotating trim and blades stay outside the safe center.
   const gates: THREE.Group[] = [];
@@ -125,7 +162,7 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
     mesh(ringG, brass, gate);
     for (let i = 0; i < 8; i++) {
       const angle = i * Math.PI / 4;
-      const blade = mesh(bladeG, graphite, gate);
+      const blade = repeated(bladeG, graphite, gate);
       blade.position.set(Math.cos(angle) * 2.12, Math.sin(angle) * 2.12, 0); blade.rotation.z = angle - Math.PI / 2;
     }
     gates.push(gate);
@@ -176,8 +213,8 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   const cordG = geometry(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -.8, -15), new THREE.Vector3(.05, -2.1, -15)]));
   const cord = new THREE.Line(cordG, stringM); scene.add(cord);
 
-  const glassM = new THREE.MeshStandardMaterial({ color: "#b9e3e7", transparent: true, opacity: .22, metalness: .65, roughness: .12, side: THREE.DoubleSide, depthWrite: false });
-  materials.add(glassM);
+  const glassM = material("#b9e3e7", .65, .12);
+  glassM.transparent = true; glassM.opacity = .22; glassM.side = THREE.DoubleSide; glassM.depthWrite = false;
   const glass = mesh(geometry(new THREE.PlaneGeometry(3.6, 3.5)), glassM); glass.position.set(0, .1, -30);
   const edges = new THREE.LineSegments(geometry(new THREE.EdgesGeometry(glass.geometry)), stringM);
   edges.position.copy(glass.position); scene.add(edges);
@@ -216,6 +253,14 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   const stand = mesh(geometry(new THREE.BoxGeometry(.14, 2, .18)), brass); stand.position.set(0, -1.7, -48.2);
   const halo = mesh(geometry(new THREE.TorusGeometry(2.25, .018, 8, 80)), glow); halo.position.z = -48.4;
 
+  // Retain every architectural object, but submit each repeated set in one call.
+  for (const { parent, meshes } of batches.values()) {
+    const batch = new THREE.InstancedMesh(meshes[0].geometry, meshes[0].material, meshes.length);
+    meshes.forEach((object, i) => { object.updateMatrix(); batch.setMatrixAt(i, object.matrix); parent.remove(object); });
+    batch.computeBoundingSphere(); parent.add(batch); instances.push(batch);
+  }
+  batches.clear();
+
   // Flight is deliberately retimed around each impact, instead of teleporting.
   const keys = [[0, 0], [1.4, 0], [2.8, -12.2], [3.05, -13.45], [3.4, -15.8], [4.15, -27], [4.4, -28.45], [4.9, -32], [6.25, -46.4]];
   const slopes = keys.map((point, i) => {
@@ -237,6 +282,9 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
   };
   const smooth = (v: number) => { const p = THREE.MathUtils.clamp(v, 0, 1); return p * p * (3 - 2 * p); };
   const cameraPosition = new THREE.Vector3(), look = new THREE.Vector3();
+  const finalCamera = new THREE.Vector3(compact ? .5 : 2.8, .8, compact ? -39.4 : -41);
+  const finalLook = new THREE.Vector3(0, 0, -48);
+  let measuredFrames = 0, measuredTime = 0, lastPresented = 0;
   let frame = 0, stopped = false, started = 0, lastFrame = 0;
   const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); };
   const lost = (e: Event) => { e.preventDefault(); complete(); };
@@ -250,6 +298,17 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
     lastFrame = compact ? now - delta % (1000 / 30) : now;
     // Shader compilation must not consume the first seconds of the film.
     const t = started ? (now - started) / 1000 : 0;
+    // Downshift only after sustained slow frames; never pump resolution up/down.
+    if (compact && lastPresented && t > .7 && t < 6.5) {
+      measuredTime += now - lastPresented; measuredFrames++;
+      if (measuredFrames >= 20) {
+        if (measuredTime / measuredFrames > 40 && pixelRatio > .8) {
+          pixelRatio = Math.max(.8, pixelRatio - .1); renderer.setPixelRatio(pixelRatio);
+        }
+        measuredFrames = 0; measuredTime = 0;
+      }
+    }
+    lastPresented = now;
     const z = travel(t);
     dust.position.y = Math.sin(t * .25) * .15;
     sculptures.forEach((object, i) => { object.rotation.y = t * .16 + i; object.rotation.x = .3; });
@@ -294,18 +353,18 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
     look.set(0, 0, z - 1);
     if (t > 6.25) {
       const settle = smooth((t - 6.25) / 1.2);
-      cameraPosition.lerp(new THREE.Vector3(compact ? .5 : 2.8, .8, compact ? -39.4 : -41), settle);
-      look.lerp(new THREE.Vector3(0, 0, -48), settle);
+      cameraPosition.lerp(finalCamera, settle);
+      look.lerp(finalLook, settle);
     }
     camera.position.copy(cameraPosition); camera.lookAt(look);
     followingLight.position.set(-1.5, 2, z + 1);
     key.position.set(-4, 8, z + 3); key.target.position.set(0, -1, z - 4);
     overlay.style.setProperty("--flight-progress", String(Math.min(t / 8, 1)));
-    if (t > 1.4) overlay.dataset.flight = "true";
-    if (t > 7.4) overlay.dataset.ending = "true";
+    if (t > 1.4 && !overlay.dataset.flight) overlay.dataset.flight = "true";
+    if (t > 7.4 && !overlay.dataset.ending) overlay.dataset.ending = "true";
     renderer.render(scene, camera);
     if (!started) started = performance.now();
-    overlay.dataset.ready = "true";
+    if (!overlay.dataset.ready) overlay.dataset.ready = "true";
     if (t >= 8) { cancelAnimationFrame(frame); complete(); }
   };
   frame = requestAnimationFrame(render);
@@ -313,6 +372,7 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
     stopped = true; cancelAnimationFrame(frame);
     window.removeEventListener("resize", resize); canvas.removeEventListener("webglcontextlost", lost);
     geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose());
-    environment.dispose(); renderer.dispose(); renderer.forceContextLoss();
+    instances.forEach(batch => batch.dispose());
+    environment?.dispose(); softbox?.dispose(); renderer.dispose(); renderer.forceContextLoss();
   };
 }
