@@ -17,3 +17,4 @@
 .intro[data-active=true] ~ :global([inert]) *::before,
 .intro[data-active=true] ~ :global([inert]) *::after{animation-play-state:paused!important}
 @media(pointer:coarse),(max-width:700px){.top button{backdrop-filter:none;background:#15191ce6}}
+.intro{background:radial-gradient(ellipse at 50% 42%,#293138 0%,#151b20 42%,#0b0e12 100%)}.intro[data-ending=true] .canvas{transform:scale(1.025);transition:transform .6s ease-out,opacity .6s ease-out}.top,.bottom{transition:opacity .35s}.intro[data-ending=true] .top,.intro[data-ending=true] .bottom{opacity:0}

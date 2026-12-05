@@ -61,7 +61,7 @@ for(let i=0;i<(compact?5:9);i++){
 }
 
 const rr=(a,b)=>a+Math.random()*(b-a);
-function tex(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);return new THREE.CanvasTexture(c)}
+function tex(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;return texture}
 
 const TX={
   sun:()=>tex(512,512,(g,w,h)=>{
@@ -158,7 +158,7 @@ if(!compact){
     import('three/addons/postprocessing/UnrealBloomPass.js'),
   ]);
   composer=new EffectComposer(renderer);
-  bloom=new UnrealBloomPass(new THREE.Vector2(W*.5,H*.5),1.3,.55,.72);
+  bloom=new UnrealBloomPass(new THREE.Vector2(W*.5,H*.5),.55,.4,.9);
   composer.addPass(new RenderPass(scene,cam));composer.addPass(bloom);
 }
 
@@ -221,7 +221,7 @@ const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(SUN_R,48,48),new THREE.Mes
 const cP=new Float32Array(1200*3);for(let i=0;i<1200;i++){const r=SUN_R+rr(1,20),th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1);cP[i*3]=r*Math.sin(ph)*Math.cos(th);cP[i*3+1]=r*Math.sin(ph)*Math.sin(th);cP[i*3+2]=r*Math.cos(ph)}
 const cG=new THREE.BufferGeometry();cG.setAttribute('position',new THREE.BufferAttribute(cP,3));
 scene.add(new THREE.Points(cG,new THREE.PointsMaterial({color:0xffdd44,size:.3,transparent:true,opacity:.6})));
-scene.add(Object.assign(new THREE.PointLight(0xfff5cc,5,3000,1.1)));
+scene.add(Object.assign(new THREE.PointLight(0xfff5cc,2.2,0,0)));
 // Subtle blue airglow keeps the far side readable without flattening sunlight.
 scene.add(new THREE.AmbientLight(0x26334f,1.25));
 scene.add(new THREE.HemisphereLight(0xa7c8ff,0x382b26,.72));
@@ -394,7 +394,7 @@ const ray=new THREE.Raycaster();const mouse=new THREE.Vector2();
 const tip=document.getElementById('tip'),tipN=document.getElementById('tip-n'),tipS=document.getElementById('tip-s');
 renderer.domElement.addEventListener('mousemove',e=>{
   mouse.x=(e.clientX/W)*2-1;mouse.y=-(e.clientY/H)*2+1;ray.setFromCamera(mouse,cam);
-  const hits=ray.intersectObjects(planetMeshes);
+  const hits=ray.intersectObjects(planetMeshes,false);
   if(hits.length){const ud=hits[0].object.userData;renderer.domElement.style.cursor='pointer';tip.style.display='block';tip.style.left=Math.min(e.clientX+16,W-160)+'px';tip.style.top=Math.max(8,e.clientY-48)+'px';tipN.textContent=ud.name;tipS.textContent='Select to explore'}
   else{renderer.domElement.style.cursor='default';tip.style.display='none'}
 });
@@ -403,7 +403,7 @@ renderer.domElement.addEventListener('pointerdown',e=>{pressPoint={x:e.clientX,y
 renderer.domElement.addEventListener('click',e=>{
   if(pressPoint&&Math.hypot(e.clientX-pressPoint.x,e.clientY-pressPoint.y)>7)return;
   mouse.x=(e.clientX/W)*2-1;mouse.y=-(e.clientY/H)*2+1;ray.setFromCamera(mouse,cam);
-  const hits=ray.intersectObjects(planetMeshes);
+  const hits=ray.intersectObjects(planetMeshes,false);
   if(hits.length)focusPlanet(hits[0].object.userData.key);
 });
 

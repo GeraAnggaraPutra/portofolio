@@ -297,7 +297,7 @@ export function createIntroFlight(canvas: HTMLCanvasElement, overlay: HTMLElemen
     if (compact && delta < 1000 / 30) return;
     lastFrame = compact ? now - delta % (1000 / 30) : now;
     // Shader compilation must not consume the first seconds of the film.
-    const t = started ? (now - started) / 1000 : 0;
+    const t = started ? (now - started) / 760 : 0;
     // Downshift only after sustained slow frames; never pump resolution up/down.
     if (compact && lastPresented && t > .7 && t < 6.5) {
       measuredTime += now - lastPresented; measuredFrames++;
