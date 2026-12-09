@@ -109,6 +109,73 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   }));
   scene.add(streaks);
 
+  // Blast doors frame the cold open; a hot seam glows before they part.
+  const doorMat = solid("#2a3036", .8, .35);
+  const doorGeo = keep(new THREE.BoxGeometry(2.45, 5.2, .25));
+  const trimMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#e2b980").multiplyScalar(1.2) }));
+  const trimGeo = keep(new THREE.BoxGeometry(.04, 5.2, .27));
+  const ribGeo = keep(new THREE.BoxGeometry(2.1, .05, .28));
+  const doors = [-1, 1].map(side => {
+    const door = new THREE.Mesh(doorGeo, doorMat); door.position.set(side * 1.225, 2.5, 5.4); scene.add(door);
+    const trim = new THREE.Mesh(trimGeo, trimMat); trim.position.x = -side * 1.2; door.add(trim);
+    for (let k = 0; k < 4; k++) { const rib = new THREE.Mesh(ribGeo, doorMat); rib.position.y = -1.8 + k * 1.2; door.add(rib); }
+    return door;
+  });
+  const seamMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffd9a0").multiplyScalar(3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const seam = new THREE.Mesh(keep(new THREE.PlaneGeometry(.05, 5.2)), seamMat);
+  seam.position.set(0, 2.5, 5.56); scene.add(seam);
+
+  // Holographic telemetry panels drift above the racks.
+  const holoTex = canvasTexture(256, 144, g => {
+    g.strokeStyle = "rgba(255,220,170,.9)"; g.lineWidth = 2; g.strokeRect(3, 3, 250, 138);
+    g.fillStyle = "rgba(255,220,170,.55)";
+    for (let i = 0; i < 14; i++) { const h = 10 + rand() * 60; g.fillRect(14 + i * 9, 128 - h, 5, h); }
+    g.beginPath(); g.moveTo(150, 110);
+    for (let x = 150; x < 246; x += 6) g.lineTo(x, 60 + Math.sin(x * .13) * 22 + rand() * 12);
+    g.stroke();
+    g.fillStyle = "rgba(255,220,170,.7)";
+    for (let i = 0; i < 5; i++) g.fillRect(150, 14 + i * 8, 30 + rand() * 60, 3);
+    g.fillRect(14, 14, 60, 6); g.fillRect(14, 26, 34, 3);
+  });
+  const HOLOS = compact ? 12 : 26;
+  const holos = keep(new THREE.InstancedMesh(keep(new THREE.PlaneGeometry(1.5, .85)),
+    keep(new THREE.MeshBasicMaterial({ map: holoTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })), HOLOS));
+  const holoZ = new Float32Array(HOLOS), holoTeal = new Uint8Array(HOLOS), holoSeed = new Float32Array(HOLOS);
+  const holoObj = new THREE.Object3D();
+  for (let i = 0; i < HOLOS; i++) {
+    const side = i % 2 ? 1 : -1, z = 1 - Math.floor(i / 2) * (54 / (HOLOS / 2)) - rand();
+    holoObj.position.set(side * (1.75 + rand() * .2), 2.7 + rand() * .9, z);
+    holoObj.rotation.set(0, -side * (.55 + rand() * .2), 0); holoObj.updateMatrix();
+    holos.setMatrixAt(i, holoObj.matrix); holos.setColorAt(i, new THREE.Color(0, 0, 0));
+    holoZ[i] = z; holoTeal[i] = rand() < .3 ? 1 : 0; holoSeed[i] = rand() * 20;
+  }
+  scene.add(holos);
+  const holoGold = new THREE.Color("#ffcf8f"), holoCyan = new THREE.Color("#8fe0d2");
+
+  // Overhead cable trays add density without extra lights.
+  const trays = keep(new THREE.InstancedMesh(keep(new THREE.BoxGeometry(.5, .12, 2.3)), solid("#15191d", .6, .5), 48));
+  for (let i = 0; i < 24; i++) for (const side of [-1, 1]) {
+    m4.makeTranslation(side * 1.85, 4.55, RACK_FIRST - .6 - i * 2.4); trays.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), m4);
+  }
+  scene.add(trays);
+
+  // Low ground fog: two large additive sheets with a scrolling soft texture.
+  const fogTex = canvasTexture(128, 128, g => {
+    for (let i = 0; i < 26; i++) {
+      const x = rand() * 128, y = rand() * 128, r = 14 + rand() * 30;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, "rgba(190,200,210,.22)"); gr.addColorStop(1, "rgba(190,200,210,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    }
+  });
+  fogTex.wrapS = fogTex.wrapT = THREE.RepeatWrapping; fogTex.repeat.set(2, 6);
+  const fogMat = keep(new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const fogGeo = keep(new THREE.PlaneGeometry(12, 95));
+  for (const y of [.15, .45]) {
+    const sheet = new THREE.Mesh(fogGeo, fogMat);
+    sheet.rotation.x = -Math.PI / 2; sheet.position.set(0, y, -40); scene.add(sheet);
+  }
+
   // ── Core chamber ─────────────────────────────────────────────────────────
   const core = new THREE.Group(); core.position.copy(CORE); scene.add(core);
   const heart = new THREE.Mesh(keep(new THREE.SphereGeometry(.75, 32, 24)), keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffd49a").multiplyScalar(1.8) })));
@@ -139,12 +206,53 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     shaft.position.set(-4 + i * 2, 5.2, CORE.z - 1.5 + (i % 2) * 2); shaft.rotation.z = (i - 2) * .12;
     scene.add(shaft);
   }
-  const DUST = compact ? 120 : 320;
+  const DUST = compact ? 200 : 600;
   const dustPos = new Float32Array(DUST * 3);
-  for (let i = 0; i < DUST; i++) { dustPos[i * 3] = (rand() - .5) * 16; dustPos[i * 3 + 1] = rand() * 5; dustPos[i * 3 + 2] = CORE.z + 10 - rand() * 18; }
+  for (let i = 0; i < DUST; i++) { dustPos[i * 3] = (rand() - .5) * 16; dustPos[i * 3 + 1] = rand() * 5; dustPos[i * 3 + 2] = i % 3 ? CORE.z + 10 - rand() * 18 : 4 - rand() * 60; }
   const dustGeo = keep(new THREE.BufferGeometry()); dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
   const dust = new THREE.Points(dustGeo, keep(new THREE.PointsMaterial({ map: glowTexture, size: .07, color: "#f5dcb0", transparent: true, opacity: .6, depthWrite: false, blending: THREE.AdditiveBlending })));
   scene.add(dust);
+
+  // A data network surrounds the core: nodes, links and packets travelling along them.
+  const NODES = compact ? 22 : 40;
+  const nodePos: THREE.Vector3[] = [];
+  for (let i = 0; i < NODES; i++) {
+    const u = rand() * Math.PI * 2, y = (rand() - .35) * 1.4, r = 5 + rand() * 3.5;
+    nodePos.push(new THREE.Vector3(CORE.x + Math.cos(u) * r, CORE.y + y * 2.2, CORE.z - Math.abs(Math.sin(u)) * r * .9 + 1));
+  }
+  const edges: [number, number][] = [];
+  nodePos.forEach((a, i) => {
+    nodePos.map((b, j) => [j, a.distanceTo(b)] as const).filter(([j]) => j !== i).sort((x, y) => x[1] - y[1]).slice(0, 2)
+      .forEach(([j]) => { if (!edges.some(([p, q]) => p === j && q === i)) edges.push([i, j]); });
+  });
+  const linkPos = new Float32Array(edges.length * 6);
+  edges.forEach(([a, b], k) => { nodePos[a].toArray(linkPos, k * 6); nodePos[b].toArray(linkPos, k * 6 + 3); });
+  const linkGeo = keep(new THREE.BufferGeometry()); linkGeo.setAttribute("position", new THREE.BufferAttribute(linkPos, 3));
+  const linkMat = keep(new THREE.LineBasicMaterial({ color: "#c9a26b", transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scene.add(new THREE.LineSegments(linkGeo, linkMat));
+  const nodeArr = new Float32Array(NODES * 3); nodePos.forEach((v, i) => v.toArray(nodeArr, i * 3));
+  const nodeGeo = keep(new THREE.BufferGeometry()); nodeGeo.setAttribute("position", new THREE.BufferAttribute(nodeArr, 3));
+  const nodeMat = keep(new THREE.PointsMaterial({ map: glowTexture, size: .5, color: new THREE.Color("#ffd8a0").multiplyScalar(1.6), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  scene.add(new THREE.Points(nodeGeo, nodeMat));
+  const packetArr = new Float32Array(edges.length * 3), packetPhase = edges.map(() => rand()), packetSpeed = edges.map(() => .5 + rand() * .9);
+  const packetGeo = keep(new THREE.BufferGeometry()); packetGeo.setAttribute("position", new THREE.BufferAttribute(packetArr, 3));
+  const packetMat = keep(new THREE.PointsMaterial({ map: glowTexture, size: .35, color: new THREE.Color("#fff0d0").multiplyScalar(2), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const packets = new THREE.Points(packetGeo, packetMat); packets.frustumCulled = false; scene.add(packets);
+
+  // Anamorphic streak + shockwave sell the moment the core breaks.
+  const streakTex = canvasTexture(256, 32, g => {
+    const gr = g.createLinearGradient(0, 0, 256, 0);
+    gr.addColorStop(0, "rgba(255,200,130,0)"); gr.addColorStop(.5, "rgba(255,236,200,1)"); gr.addColorStop(1, "rgba(255,200,130,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 32);
+    const v = g.createLinearGradient(0, 0, 0, 32);
+    v.addColorStop(0, "rgba(0,0,0,1)"); v.addColorStop(.5, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,1)");
+    g.globalCompositeOperation = "destination-out"; g.fillStyle = v; g.fillRect(0, 0, 256, 32);
+  });
+  const flare = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: streakTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 })));
+  flare.position.copy(CORE).add(new THREE.Vector3(0, 0, 1.5)); flare.scale.set(24, .7, 1); scene.add(flare);
+  const shockMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffd6a0").multiplyScalar(2), transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const shock = new THREE.Mesh(keep(new THREE.RingGeometry(.92, 1, 96)), shockMat);
+  shock.position.copy(CORE); scene.add(shock);
 
   // ── GAP monogram: sampled from text, particles fly from the core surface ──
   const textCanvas = document.createElement("canvas"); textCanvas.width = 600; textCanvas.height = 220;
@@ -197,7 +305,7 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   // ── Timeline ─────────────────────────────────────────────────────────────
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
   const smooth = (a: number, b: number, v: number) => { const s = clamp01((v - a) / (b - a)); return s * s * (3 - 2 * s); };
-  const keys = [[0, 7], [1.3, 3.2], [2.5, -20], [3.5, -50], [4.5, -60.5], [7, -62.6]];
+  const keys = [[0, 8.2], [1.3, 4.6], [2.5, -20], [3.5, -50], [4.5, -60.5], [7, -62.6]];
   const slopes = keys.map((p, i) => {
     if (i === 0 || i === keys.length - 1) return 0;
     const a = (p[1] - keys[i - 1][1]) / (p[0] - keys[i - 1][0]), b = (keys[i + 1][1] - p[1]) / (keys[i + 1][0] - p[0]);
@@ -211,7 +319,7 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     return keys[keys.length - 1][1];
   };
   const END = 7;
-  const look = new THREE.Vector3(), corridorLook = new THREE.Vector3(), tmpColor = new THREE.Color();
+  const shakeOffset = new THREE.Vector3(), look = new THREE.Vector3(), corridorLook = new THREE.Vector3(), tmpColor = new THREE.Color();
   const ledGold = new THREE.Color("#ffc679"), ledTeal = new THREE.Color("#7fd3c4");
 
   let frame = 0, stopped = false, started = 0, lastFrame = 0;
@@ -237,14 +345,30 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     camera.position.set(Math.sin(t * .7) * .22 + arrive * Math.sin((t - 3.4) * .45) * 1.1, 1.35 + Math.sin(t * 1.1) * .05 + arrive * .15, z);
     corridorLook.set(0, 1.55, z - 10);
     look.copy(corridorLook).lerp(CORE, arrive);
+    // Impact shake when the core breaks (deterministic, decays fast).
+    const kick = smooth(4.68, 4.72, t) * (1 - smooth(4.72, 5.2, t));
+    if (kick > 0) camera.position.add(shakeOffset.set(Math.sin(t * 91) * .06, Math.cos(t * 77) * .05, 0).multiplyScalar(kick));
     camera.lookAt(look);
     camera.rotateZ(Math.sin(t * .8) * .015 - smooth(1.6, 2.6, t) * (1 - smooth(3, 3.8, t)) * .035);
     camera.fov = 52 + 11 * smooth(1.4, 2.8, t) * (1 - smooth(3.2, 4.4, t)) - 6 * smooth(4.4, 6.6, t);
     camera.updateProjectionMatrix();
     follow.position.set(.4, 2.6, z - 2.5);
 
-    // LEDs wake in a wave that races ahead of the camera.
-    const front = 6 - t * 46;
+    // Cold open: seam heats up, doors part.
+    const open = smooth(.35, 1.35, t);
+    doors[0].position.x = -1.225 - open * 2.6; doors[1].position.x = 1.225 + open * 2.6;
+    seamMat.opacity = smooth(0, .35, t) * (1 - smooth(.45, .9, t));
+
+    // LEDs and holograms wake in a wave that races ahead of the camera.
+    const front = 6 - Math.max(0, t - .6) * 50;
+    for (let i = 0; i < HOLOS; i++) {
+      const on = smooth(front, front + 3, holoZ[i]);
+      const flick = on < 1 ? (Math.sin(t * 60 + holoSeed[i]) > 0 ? 1 : .3) : .8 + .2 * Math.sin(t * 4 + holoSeed[i]);
+      tmpColor.copy(holoTeal[i] ? holoCyan : holoGold).multiplyScalar(on * flick * .9);
+      holos.setColorAt(i, tmpColor);
+    }
+    holos.instanceColor!.needsUpdate = true;
+    fogTex.offset.set(t * .02, t * .05);
     for (let i = 0; i < ledCount; i++) {
       const lit = smooth(front, front + 2.5, ledZ[i]);
       const blink = .55 + .45 * Math.sin(t * (3 + ledSeed[i] % 5) + ledSeed[i]);
@@ -279,6 +403,24 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     shaftMat.opacity = .5 * arrive;
     for (let i = 0; i < DUST; i++) dustPos[i * 3 + 1] = (dustPos[i * 3 + 1] + .003) % 5;
     dustGeo.attributes.position.needsUpdate = true;
+
+    // Network wakes on arrival; packets flow along links.
+    const net = arrive * (1 - smooth(5.6, 6.6, t) * .5);
+    linkMat.opacity = .35 * net; nodeMat.opacity = net; packetMat.opacity = net;
+    if (net > 0) {
+      for (let k = 0; k < edges.length; k++) {
+        const u = (packetPhase[k] + t * packetSpeed[k]) % 1, A = nodePos[edges[k][0]], B = nodePos[edges[k][1]];
+        packetArr[k * 3] = A.x + (B.x - A.x) * u; packetArr[k * 3 + 1] = A.y + (B.y - A.y) * u; packetArr[k * 3 + 2] = A.z + (B.z - A.z) * u;
+      }
+      packetGeo.attributes.position.needsUpdate = true;
+    }
+    const burst = smooth(4.62, 4.74, t) * (1 - smooth(4.74, 5.5, t));
+    flare.material.opacity = arrive * .35 * (1 - dissolve * .4) + burst * .9;
+    flare.scale.set(24 + burst * 18, .7 + burst * .5, 1);
+    const wave = smooth(4.7, 5.6, t);
+    shock.visible = wave > 0 && wave < 1;
+    shock.scale.setScalar(1 + wave * 15); shock.lookAt(camera.position);
+    shockMat.opacity = (1 - wave) * .9;
 
     const form = t - 4.75;
     pMat.opacity = smooth(4.6, 5, t);
