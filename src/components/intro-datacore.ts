@@ -436,14 +436,82 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     if (t > 4.95 && !overlay.dataset.title) overlay.dataset.title = "true";
     if (t > 6.25 && !overlay.dataset.ending) overlay.dataset.ending = "true";
     if (composer) composer.render(); else renderer.render(scene, camera);
-    if (!started) started = performance.now();
+    if (!started) { started = performance.now(); score(); }
     if (!overlay.dataset.ready) overlay.dataset.ready = "true";
     if (t >= END) { cancelAnimationFrame(frame); complete(); }
   };
+
+  // ── Score: synthesized live with Web Audio, cued to the film timeline ────
+  // Browsers block sound until a gesture, so it joins at the first click/tap/key.
+  let audio: AudioContext | undefined;
+  try { audio = new AudioContext(); } catch { audio = undefined; }
+  let master: GainNode | undefined, scored = false;
+  const filmTime = () => started ? (performance.now() - started) / 1000 : 0;
+  const score = () => {
+    if (!audio || scored || stopped || audio.state !== "running") return;
+    scored = true;
+    const ac = audio, from = filmTime(), base = ac.currentTime - from;
+    const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination);
+    master = ac.createGain(); master.gain.setValueAtTime(0, ac.currentTime);
+    master.gain.linearRampToValueAtTime(.55, ac.currentTime + .4); master.connect(comp);
+    const out = master;
+    const noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const ch = noiseBuf.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+    const env = (g: GainNode, at: number, dur: number, peak: number, attack = .05) => {
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(peak, at + attack);
+      g.gain.exponentialRampToValueAtTime(.0001, at + dur);
+    };
+    const when = (cue: number) => cue >= from - .02 ? base + Math.max(cue, from) : -1;
+    const tone = (cue: number, dur: number, type: OscillatorType, f0: number, f1: number, peak: number, attack?: number, cutoff = 20000) => {
+      const at = when(cue); if (at < 0) return;
+      const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+      o.type = type; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + dur);
+      lp.frequency.value = cutoff; env(g, at, dur, peak, attack);
+      o.connect(lp).connect(g).connect(out); o.start(at); o.stop(at + dur + .05);
+    };
+    const noise = (cue: number, dur: number, kind: BiquadFilterType, f0: number, f1: number, peak: number, attack?: number) => {
+      const at = when(cue); if (at < 0) return;
+      const n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      n.buffer = noiseBuf; n.loop = true; f.type = kind; f.Q.value = 1.2;
+      f.frequency.setValueAtTime(f0, at); f.frequency.exponentialRampToValueAtTime(f1, at + dur);
+      env(g, at, dur, peak, attack);
+      n.connect(f).connect(g).connect(out); n.start(at); n.stop(at + dur + .05);
+    };
+    // Bed: detuned low drone for the whole film.
+    const bedAt = base + from, bedEnd = base + END + .6;
+    for (const f of [55, 55.6, 82.4]) {
+      const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+      o.type = "sawtooth"; o.frequency.value = f; lp.frequency.value = 260;
+      g.gain.setValueAtTime(0, bedAt); g.gain.linearRampToValueAtTime(.08, bedAt + .8); g.gain.linearRampToValueAtTime(0, bedEnd);
+      o.connect(lp).connect(g).connect(out); o.start(bedAt); o.stop(bedEnd + .05);
+    }
+    tone(0, .9, "sine", 110, 220, .12, .4);                         // seam heats
+    tone(.35, .9, "sine", 70, 32, .5, .01);                         // door unlock thud
+    noise(.35, 1.1, "bandpass", 300, 1400, .22, .2);                // doors slide
+    for (let i = 0; i < 9; i++) tone(.7 + i * .11, .08, "sine", 1400 + (i % 3) * 420, 1400 + (i % 3) * 420, .05, .005); // racks wake
+    noise(1.2, 2.4, "lowpass", 250, 5000, .32, 1.2);                // speed-ramp whoosh
+    tone(1.4, 2, "sawtooth", 60, 140, .06, 1, 900);                 // engine swell
+    tone(3.1, 1.6, "sawtooth", 90, 520, .09, 1.4, 1800);            // riser into the core
+    noise(3.3, 1.4, "highpass", 2000, 9000, .06, 1.3);              // riser air
+    tone(4.68, 1.8, "sine", 80, 28, .9, .01);                       // impact
+    noise(4.68, 1.4, "lowpass", 3000, 150, .45, .01);               // shock debris
+    [440, 554.4, 659.3, 880].forEach((f, i) => tone(4.85 + i * .06, 2.4, "triangle", f, f, .045, .5)); // galaxy shimmer
+  };
+  const unlock = () => { audio?.resume().then(score, () => undefined); };
+  const gestures = ["pointerdown", "keydown", "touchstart"] as const;
+  gestures.forEach(ev => window.addEventListener(ev, unlock, { capture: true }));
+  audio?.resume().then(() => undefined, () => undefined);
   frame = requestAnimationFrame(render);
 
   return () => {
     stopped = true; cancelAnimationFrame(frame);
+    gestures.forEach(ev => window.removeEventListener(ev, unlock, { capture: true }));
+    if (audio) {
+      const ac = audio;
+      master?.gain.cancelScheduledValues(ac.currentTime);
+      master?.gain.setTargetAtTime(0, ac.currentTime, .15);
+      window.setTimeout(() => { ac.close().catch(() => undefined); }, 700);
+    }
     window.removeEventListener("resize", resize); canvas.removeEventListener("webglcontextlost", lost);
     composer?.dispose();
     disposables.forEach(d => d.dispose());
