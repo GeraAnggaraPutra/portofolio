@@ -3,7 +3,7 @@ import * as THREE from "three";
 /**
  * "Data Core": a ~7s cinematic opener rendered live. Dark server corridor wakes up,
  * the camera speed-ramps through it with data streaks, settles in a core chamber,
- * and the core dissolves into the GAP monogram. Procedural only: no downloads.
+ * and the core bursts into a spinning data galaxy. Procedural only: no downloads.
  */
 export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLElement, complete: () => void) {
   const device = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
@@ -254,27 +254,21 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   const shock = new THREE.Mesh(keep(new THREE.RingGeometry(.92, 1, 96)), shockMat);
   shock.position.copy(CORE); scene.add(shock);
 
-  // ── GAP monogram: sampled from text, particles fly from the core surface ──
-  const textCanvas = document.createElement("canvas"); textCanvas.width = 600; textCanvas.height = 220;
-  const tg = textCanvas.getContext("2d", { willReadFrequently: true })!;
-  tg.fillStyle = "#fff"; tg.font = "700 200px system-ui, -apple-system, 'Segoe UI', sans-serif";
-  tg.textAlign = "center"; tg.textBaseline = "middle"; tg.fillText("GAP", 300, 115);
-  const pixels = tg.getImageData(0, 0, 600, 220).data;
-  const filled: number[] = [];
-  for (let y = 0; y < 220; y += 2) for (let x = 0; x < 600; x += 2) if (pixels[(y * 600 + x) * 4 + 3] > 128) filled.push(x, y);
-  const P = compact ? 2200 : 4800;
+  // ── Data galaxy: the core bursts into a spinning spiral disk of particles ──
+  const P = compact ? 2600 : 5600;
   const start = new Float32Array(P * 3), target = new Float32Array(P * 3), delay = new Float32Array(P);
   const pPos = new Float32Array(P * 3), pCol = new Float32Array(P * 3);
-  const textWidth = Math.min(7.2, 5.2 * camera.aspect + 1.2);
+  const radius = Math.min(4.6, 3 * camera.aspect + 1.4);
   for (let i = 0; i < P; i++) {
-    const k = (Math.floor(rand() * filled.length / 2)) * 2;
-    target[i * 3] = CORE.x + (filled[k] / 600 - .5) * textWidth;
-    target[i * 3 + 1] = CORE.y + (.5 - filled[k + 1] / 220) * textWidth * (220 / 600);
-    target[i * 3 + 2] = CORE.z + 2 + (rand() - .5) * .15;
-    const u = rand() * Math.PI * 2, v = Math.acos(2 * rand() - 1), r = .7 + rand() * .8;
-    start[i * 3] = CORE.x + r * Math.sin(v) * Math.cos(u);
-    start[i * 3 + 1] = CORE.y + r * Math.sin(v) * Math.sin(u);
-    start[i * 3 + 2] = CORE.z + r * Math.cos(v);
+    const arm = i % 3, d = Math.pow(rand(), .7), ang = arm * Math.PI * 2 / 3 + d * 5.2 + (rand() - .5) * .5 * (1 - d * .5);
+    const r = .25 + d * radius;
+    target[i * 3] = Math.cos(ang) * r + (rand() - .5) * .25;
+    target[i * 3 + 1] = (rand() - .5) * .22 * (1 - d);
+    target[i * 3 + 2] = Math.sin(ang) * r + (rand() - .5) * .25;
+    const u = rand() * Math.PI * 2, v = Math.acos(2 * rand() - 1), sr = .7 + rand() * .8;
+    start[i * 3] = sr * Math.sin(v) * Math.cos(u);
+    start[i * 3 + 1] = sr * Math.sin(v) * Math.sin(u);
+    start[i * 3 + 2] = sr * Math.cos(v);
     delay[i] = rand() * .45;
     const warm = rand() < .82;
     pCol[i * 3] = warm ? 1 : .95; pCol[i * 3 + 1] = warm ? .78 : .92; pCol[i * 3 + 2] = warm ? .48 : .85;
@@ -283,8 +277,8 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   const pGeo = keep(new THREE.BufferGeometry());
   pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
   pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
-  const pMat = keep(new THREE.PointsMaterial({ map: glowTexture, size: compact ? .075 : .055, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-  const monogram = new THREE.Points(pGeo, pMat); monogram.frustumCulled = false; scene.add(monogram);
+  const pMat = keep(new THREE.PointsMaterial({ map: glowTexture, size: compact ? .1 : .08, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const monogram = new THREE.Points(pGeo, pMat); monogram.frustumCulled = false; monogram.position.copy(CORE); scene.add(monogram);
 
   // ── Post: half-res bloom on capable devices only ─────────────────────────
   let composer: { render(): void; setSize(w: number, h: number): void; dispose(): void } | undefined;
@@ -390,7 +384,7 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
       streaks.instanceMatrix.needsUpdate = true;
     }
 
-    // Core: dormant pulse, flares on arrival, then dissolves into the monogram.
+    // Core: dormant pulse, flares on arrival, then bursts into the galaxy.
     const dissolve = smooth(4.7, 5.4, t);
     const pulse = 1 + Math.sin(t * 5) * .04;
     heart.scale.setScalar(pulse * (1 + arrive * .25) * (1 - dissolve));
@@ -422,6 +416,7 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     shock.scale.setScalar(1 + wave * 15); shock.lookAt(camera.position);
     shockMat.opacity = (1 - wave) * .9;
 
+    monogram.rotation.set(.42 + smooth(5, 7, t) * .25, t * .55, -.12);
     const form = t - 4.75;
     pMat.opacity = smooth(4.6, 5, t);
     if (form > -.2) {
