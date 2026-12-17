@@ -1,7 +1,36 @@
 .intro{--gold:#e2b980;--cream:#eee7d9;position:fixed;inset:0;z-index:10000;isolation:isolate;background:#06080a;color:var(--cream);overflow:hidden;opacity:1;transition:opacity .7s ease;animation:introFailOpen 0s 15s forwards}
 .intro[data-active=true]{animation:none}
 .intro[data-ending=true]{opacity:0;pointer-events:none}
-.canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .8s ease}
+.canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .42s ease}
+.lock {
+  position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
+  background:linear-gradient(90deg, transparent 49.9%,#f8c47c66 50%,transparent 50.1%),
+    radial-gradient(ellipse at center,#473421 0%,#181c20 32%,#07090c 75%);
+  transition:opacity .52s ease;
+}
+.dial {
+  width:clamp(176px,32vmin,320px); aspect-ratio:1; border-radius:50%;
+  display:grid; place-items:center; position:relative; border:1px solid #dfb67780;
+  background:radial-gradient(circle,#191918 34%,#080a0c 35%,#967953 35.5%,#101418 36%,#151516 50%,#b4946666 50.5%,#080a0cc9 51%);
+  box-shadow:0 0 0 8px #090b0e,0 0 0 9px #d3ad6b59,0 0 70px #f1973426;
+  transition:transform .62s cubic-bezier(.7,0,.35,1);
+}
+.dial::before,.dial::after {
+  content:"";position:absolute;inset:3%;border-radius:50%;
+  background:repeating-conic-gradient(#f7d298 0deg .65deg,transparent .65deg 5deg);
+  mask-image:radial-gradient(circle,transparent 62%,black 63%);
+  animation:unlock 18s linear infinite;
+}
+.dial::after {
+  inset:15%;background:repeating-conic-gradient(#e4bb7d 0deg 23deg,transparent 23deg 30deg);
+  mask-image:radial-gradient(circle,transparent 66%,black 67%);
+  animation:unlock 6s linear reverse infinite;
+}
+.dial span{font-size:clamp(22px,4vmin,40px);letter-spacing:-.06em;font-weight:600;color:#f8dbad}
+@keyframes unlock{to{transform:rotate(1turn)}}
+.intro[data-ready=true] .lock{opacity:0}
+.intro[data-ready=true] .dial{transform:scale(1.45)}
+.intro[data-ready=true] .dial::before,.intro[data-ready=true] .dial::after{animation-play-state:paused}
 .intro[data-ready=true] .canvas{opacity:1}
 .intro[data-ending=true] .canvas{transform:scale(1.04);transition:transform .7s ease-out,opacity .7s}
 .vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 50%,transparent 45%,rgba(0,0,0,.6) 100%)}
@@ -21,6 +50,7 @@
 
 .title{position:absolute;left:0;right:0;bottom:calc(9vh + 5vh);text-align:center;pointer-events:none;opacity:0;transform:translateY(12px);transition:opacity .8s ease,transform .9s cubic-bezier(.22,1,.36,1)}
 .intro[data-title=true] .title{opacity:1;transform:translateY(0)}
+.title::before{content:"";position:absolute;inset:-9vh 0 -5vh;z-index:-1;background:radial-gradient(ellipse at 50% 68%,#06080af5 8%,#06080ac9 32%,transparent 71%)}
 .eyebrow{display:block;font-size:10px;letter-spacing:.34em;text-transform:uppercase;color:var(--gold)}
 .title p{margin-top:10px;font-size:clamp(14px,1.6vw,20px);letter-spacing:.42em;text-transform:uppercase;padding-left:.42em;font-weight:500}
 .intro[data-ending=true] .title,.intro[data-ending=true] .top{opacity:0}
@@ -33,6 +63,7 @@
 @keyframes introFailOpen{to{visibility:hidden;pointer-events:none}}
 
 @media(max-width:600px){
+  .grain{inset:0;animation:none}
   .brand span{display:none}.top{left:6%;right:6%}
   .bar{height:7vh}.progress{bottom:7vh}.title{bottom:calc(7vh + 6vh)}
   .title p{letter-spacing:.28em;padding-left:.28em}

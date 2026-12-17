@@ -54,7 +54,12 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     g.fillStyle = "#c9a46a"; g.fillRect(8, 118, 10, 3);
   });
   const rackMat = solid("#ffffff", .7, .42);
-  (rackMat as THREE.MeshLambertMaterial).map = vents;
+  rackMat.map = vents;
+  if (compact) {
+    rackMat.emissiveMap = vents;
+    rackMat.emissive.set("#98b6cc");
+    rackMat.emissiveIntensity = .65;
+  }
   const rackGeo = keep(new THREE.BoxGeometry(1.2, 4, 1.1));
   const racks = keep(new THREE.InstancedMesh(rackGeo, rackMat, RACKS * 2));
   const m4 = new THREE.Matrix4();
@@ -159,6 +164,41 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   }
   scene.add(trays);
 
+  // Chamfered steel arches and inset running lights share two draw calls.
+  const spans = 12;
+  const block = keep(new THREE.BoxGeometry());
+  const arches = keep(new THREE.InstancedMesh(block, solid("#45505b", .52, .32), spans * 6));
+  const inlays = keep(new THREE.InstancedMesh(block, keep(new THREE.MeshBasicMaterial({
+    color: "#ffffff", toneMapped: false,
+  })), spans * 8));
+  const beam = new THREE.Object3D();
+  let steel = 0, light = 0;
+  const amber = new THREE.Color("#ffca83"), ice = new THREE.Color("#86c7cc");
+  for (let i = 0; i < spans; i++) {
+    const z = 2 - i * 4.8;
+    for (const side of [-1, 1]) {
+      const rib = (x: number, y: number, length: number, angle: number) => {
+        beam.position.set(side * x, y, z);
+        beam.rotation.z = side * angle;
+        beam.scale.set(.16, length, .24);
+        beam.updateMatrix();
+        arches.setMatrixAt(steel++, beam.matrix);
+        beam.position.z += .125;
+        beam.scale.set(.028, length * .91, .012);
+        beam.updateMatrix();
+        inlays.setMatrixAt(light, beam.matrix);
+        inlays.setColorAt(light++, i % 3 === 1 ? ice : amber);
+      };
+      rib(2.16, 1.63, 3.46, 0);
+      rib(1.66, 3.86, 1.43, Math.PI / 4);
+      rib(.58, 4.36, 1.17, Math.PI / 2);
+      m4.makeScale(.032, .01, 4.64).setPosition(side * 1.46, -.085, z - 2.4);
+      inlays.setMatrixAt(light, m4);
+      inlays.setColorAt(light++, amber);
+    }
+  }
+  scene.add(arches, inlays);
+
   // Low ground fog: two large additive sheets with a scrolling soft texture.
   const fogTex = canvasTexture(128, 128, g => {
     for (let i = 0; i < 26; i++) {
@@ -193,7 +233,9 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
 
   const shaftTex = canvasTexture(16, 128, g => {
     const l = g.createLinearGradient(0, 0, 0, 128);
-    l.addColorStop(0, "rgba(255,214,160,.55)"); l.addColorStop(1, "rgba(255,214,160,0)");
+    l.addColorStop(0, "rgba(255,214,160,0)");
+    l.addColorStop(.42, "rgba(255,214,160,.45)");
+    l.addColorStop(1, "rgba(255,214,160,0)");
     g.fillStyle = l; g.fillRect(0, 0, 16, 128);
     const s = g.createLinearGradient(0, 0, 16, 0);
     s.addColorStop(0, "rgba(0,0,0,1)"); s.addColorStop(.5, "rgba(0,0,0,0)"); s.addColorStop(1, "rgba(0,0,0,1)");
@@ -255,30 +297,62 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   shock.position.copy(CORE); scene.add(shock);
 
   // ── Data galaxy: the core bursts into a spinning spiral disk of particles ──
-  const P = compact ? 2600 : 5600;
-  const start = new Float32Array(P * 3), target = new Float32Array(P * 3), delay = new Float32Array(P);
-  const pPos = new Float32Array(P * 3), pCol = new Float32Array(P * 3);
-  const radius = Math.min(4.6, 3 * camera.aspect + 1.4);
-  for (let i = 0; i < P; i++) {
-    const arm = i % 3, d = Math.pow(rand(), .7), ang = arm * Math.PI * 2 / 3 + d * 5.2 + (rand() - .5) * .5 * (1 - d * .5);
-    const r = .25 + d * radius;
-    target[i * 3] = Math.cos(ang) * r + (rand() - .5) * .25;
-    target[i * 3 + 1] = (rand() - .5) * .22 * (1 - d);
-    target[i * 3 + 2] = Math.sin(ang) * r + (rand() - .5) * .25;
-    const u = rand() * Math.PI * 2, v = Math.acos(2 * rand() - 1), sr = .7 + rand() * .8;
-    start[i * 3] = sr * Math.sin(v) * Math.cos(u);
-    start[i * 3 + 1] = sr * Math.sin(v) * Math.sin(u);
-    start[i * 3 + 2] = sr * Math.cos(v);
-    delay[i] = rand() * .45;
-    const warm = rand() < .82;
-    pCol[i * 3] = warm ? 1 : .95; pCol[i * 3 + 1] = warm ? .78 : .92; pCol[i * 3 + 2] = warm ? .48 : .85;
+  // Each star keeps its radius, angle and height on the GPU. The spiral
+  // unwinds from the heart without streaming thousands of positions per frame.
+  const count = compact ? 3200 : 7800;
+  const stars = new Float32Array(count * 3), seeds = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) {
+    const d = Math.pow(rand(), .8);
+    const scatter = rand() + rand() + rand() - 1.5;
+    const diffuse = i % 5 === 0;
+    stars[i * 3] = d;
+    stars[i * 3 + 1] = i % 3 * Math.PI * 2 / 3 + d * 5.6 + scatter * (diffuse ? 3 : .48);
+    stars[i * 3 + 2] = (rand() - .5) * (.1 + (1 - d) * .55) * (diffuse ? 3 : 1);
+    seeds[i * 2] = rand();
+    seeds[i * 2 + 1] = rand();
   }
-  pPos.set(start);
-  const pGeo = keep(new THREE.BufferGeometry());
-  pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
-  pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
-  const pMat = keep(new THREE.PointsMaterial({ map: glowTexture, size: compact ? .1 : .08, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-  const monogram = new THREE.Points(pGeo, pMat); monogram.frustumCulled = false; monogram.position.copy(CORE); scene.add(monogram);
+  const starGeo = keep(new THREE.BufferGeometry());
+  starGeo.setAttribute("position", new THREE.BufferAttribute(stars, 3));
+  starGeo.setAttribute("seeds", new THREE.BufferAttribute(seeds, 2));
+  const starMat = keep(new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { age: { value: 0 }, scale: { value: 1 }, pixel: { value: 1 } },
+    vertexShader: `
+      attribute vec2 seeds;
+      uniform float age, scale, pixel;
+      varying vec3 tint;
+      void main() {
+        float d = position.x;
+        float u = smoothstep(0., 1.24, age - seeds.x * .26);
+        float spread = 1. - pow(1. - u, 3.);
+        float a = position.y + (1. - spread) * (seeds.y * 6.28 + 2.)
+                  + age * (.36 + .48 * (1. - d));
+        float r = mix(.18 + seeds.y * .7, .06 + d * scale, spread);
+        float y = mix((seeds.x - .5) * 1.65, position.z, spread);
+        vec3 p = vec3(cos(a) * r, y, sin(a) * r);
+        vec4 view = modelViewMatrix * vec4(p, 1.);
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp(pixel * (1.85 + 5. * pow(seeds.y, 8.)) / -view.z, 1.2, 10.);
+        tint = mix(vec3(1.,.54,.17), vec3(.32,.76,1.), smoothstep(.42,.96,d + seeds.x * .16));
+        tint = mix(tint,vec3(1.,.91,.69),1. - smoothstep(.02,.37,d));
+        tint *= smoothstep(0.,.35,age) * (.48 + .52 * seeds.y);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 tint;
+      void main() {
+        vec2 p = gl_PointCoord - .5;
+        float glow = max(0., 1. - dot(p,p) * 4.);
+        gl_FragColor = vec4(tint, glow * glow * .76);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  }));
+  const galaxy = new THREE.Points(starGeo, starMat);
+  galaxy.frustumCulled = false;
+  galaxy.position.copy(CORE);
+  scene.add(galaxy);
 
   // ── Post: half-res bloom on capable devices only ─────────────────────────
   let composer: { render(): void; setSize(w: number, h: number): void; dispose(): void } | undefined;
@@ -291,8 +365,8 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     ]);
     const c = new EffectComposer(renderer);
     c.addPass(new RenderPass(scene, camera));
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .85, .55, .82));
-    c.addPass(new OutputPass());
+    c.addPass(keep(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .65, .5, .88)));
+    c.addPass(keep(new OutputPass()));
     composer = c;
   }
 
@@ -331,12 +405,17 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     frame = requestAnimationFrame(render);
     if (compact && now - lastFrame < 1000 / 30) return;
     lastFrame = now;
-    const t = started ? (now - started) / 1000 : 0;
+    const t = started ? Math.max(0, (now - started) / 1000) : 0;
     const z = travel(t);
+    const inside = z > -57;
+    racks.visible = arches.visible = inlays.visible = trays.visible = strips.visible = inside;
+    holos.visible = leds.visible = inside;
 
     // Camera: gentle handheld drift, speed-ramp FOV breathing, then settle on the core.
     const arrive = smooth(3.4, 4.8, t);
-    camera.position.set(Math.sin(t * .7) * .22 + arrive * Math.sin((t - 3.4) * .45) * 1.1, 1.35 + Math.sin(t * 1.1) * .05 + arrive * .15, z);
+    const bank = smooth(1.1, 2.4, t) * (1 - smooth(2.4, 3.9, t));
+    camera.position.set(Math.sin(t * .7) * .22 + arrive * Math.sin((t - 3.4) * .45) * 1.1 - bank * .54,
+      1.35 + Math.sin(t * 1.1) * .05 + arrive * .15 + bank * .52, z);
     corridorLook.set(0, 1.55, z - 10);
     look.copy(corridorLook).lerp(CORE, arrive);
     // Impact shake when the core breaks (deterministic, decays fast).
@@ -355,15 +434,20 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
 
     // LEDs and holograms wake in a wave that races ahead of the camera.
     const front = 6 - Math.max(0, t - .6) * 50;
-    for (let i = 0; i < HOLOS; i++) {
+    for (let i = 0; inside && i < HOLOS; i++) {
       const on = smooth(front, front + 3, holoZ[i]);
       const flick = on < 1 ? (Math.sin(t * 60 + holoSeed[i]) > 0 ? 1 : .3) : .8 + .2 * Math.sin(t * 4 + holoSeed[i]);
       tmpColor.copy(holoTeal[i] ? holoCyan : holoGold).multiplyScalar(on * flick * .9);
       holos.setColorAt(i, tmpColor);
     }
     holos.instanceColor!.needsUpdate = true;
+    // The corridor opens into a much taller chamber, clearing the outer rings.
+    const chamber = smooth(3.34, 4.26, t);
+    floor.position.y = -.1 - chamber * 5;
+    ceiling.position.y = 5 + chamber * 6;
+    fogMat.opacity = .13 * (1 - chamber);
     fogTex.offset.set(t * .02, t * .05);
-    for (let i = 0; i < ledCount; i++) {
+    for (let i = 0; inside && i < ledCount; i++) {
       const lit = smooth(front, front + 2.5, ledZ[i]);
       const blink = .55 + .45 * Math.sin(t * (3 + ledSeed[i] % 5) + ledSeed[i]);
       const b = lit * (ledHue[i] ? 1.3 : 1.5) * (.55 + .45 * blink);
@@ -390,11 +474,15 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     heart.scale.setScalar(pulse * (1 + arrive * .25) * (1 - dissolve));
     shell.scale.setScalar(1 + dissolve * .8); (shell.material as THREE.LineBasicMaterial).opacity = .8 * (1 - dissolve); shell.visible = dissolve < .99;
     shell.rotation.y = t * .5; shell.rotation.x = t * .22;
-    rings.forEach((ring, i) => { ring.rotation.z += .012 * (i + 1); ring.rotation.x += .004 * (i - 1); ring.scale.setScalar(1 + dissolve * (1.4 + i * .4)); });
+    rings.forEach((ring, i) => {
+      ring.rotation.x = .4 + i * .9 + t * .32 * (i - 1);
+      ring.rotation.y = i * .6 + t * (.3 + i * .16) + arrive * 1.1;
+      ring.scale.setScalar(1 + dissolve * (1.4 + i * .4));
+    });
     ringMat.opacity = .85 * (1 - dissolve); rings.forEach(ring => { ring.visible = dissolve < .99; });
     halo.material.opacity = arrive * (1 - dissolve * .6);
     coreLight.intensity = 140 * arrive * (1 - dissolve * .5);
-    shaftMat.opacity = .5 * arrive;
+    shaftMat.opacity = .42 * arrive * (1 - dissolve * .8);
     for (let i = 0; i < DUST; i++) dustPos[i * 3 + 1] = (dustPos[i * 3 + 1] + .003) % 5;
     dustGeo.attributes.position.needsUpdate = true;
 
@@ -416,20 +504,18 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     shock.scale.setScalar(1 + wave * 15); shock.lookAt(camera.position);
     shockMat.opacity = (1 - wave) * .9;
 
-    monogram.rotation.set(.42 + smooth(5, 7, t) * .25, t * .55, -.12);
-    const form = t - 4.75;
-    pMat.opacity = smooth(4.6, 5, t);
-    if (form > -.2) {
-      for (let i = 0; i < P; i++) {
-        const u = smooth(0, 1.15, form - delay[i]), e = 1 - Math.pow(1 - u, 3);
-        const swirl = Math.sin(u * Math.PI) * .45;
-        const j = i * 3;
-        pPos[j] = start[j] + (target[j] - start[j]) * e + Math.cos(i + t * 2) * swirl;
-        pPos[j + 1] = start[j + 1] + (target[j + 1] - start[j + 1]) * e + Math.sin(i * 1.7 + t * 2) * swirl;
-        pPos[j + 2] = start[j + 2] + (target[j + 2] - start[j + 2]) * e;
-        if (u >= 1) pPos[j + 1] += Math.sin(t * 2 + i) * .006;
-      }
-      pGeo.attributes.position.needsUpdate = true;
+    galaxy.visible = t > 4.56;
+    if (galaxy.visible) {
+      galaxy.rotation.set(.28 + smooth(4.7, 6.8, t) * .47, 0, -.26 + dissolve * .1);
+      starMat.uniforms.age.value = t - 4.56;
+      // Leave the lower letterbox clear for the name as the disk tilts.
+      starMat.uniforms.scale.value = Math.min(4.25, camera.aspect * 4.3);
+      galaxy.position.y = CORE.y + dissolve * .42;
+      halo.position.y = dissolve * .42;
+      flare.position.y = CORE.y + dissolve * .42;
+      starMat.uniforms.pixel.value = Math.min(21, canvas.height / (compact ? 63 : 48));
+      halo.scale.setScalar(10 - dissolve * 5);
+      halo.material.opacity = .4 + .52 * dissolve;
     }
 
     overlay.style.setProperty("--flight-progress", String(clamp01(t / END)));

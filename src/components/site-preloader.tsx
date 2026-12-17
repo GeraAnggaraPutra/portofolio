@@ -39,8 +39,9 @@ export function SitePreloader() {
     document.addEventListener("visibilitychange", hidden);
     motion.addEventListener("change", finish);
     import("./intro-datacore")
-      .then(({ createDataCore }) => createDataCore(surface, element, finish))
+      .then(({ createDataCore }) => cancelled ? undefined : createDataCore(surface, element, finish))
       .then(stop => {
+        if (!stop) return;
         if (cancelled) { stop(); return; }
         dispose = stop;
         window.clearTimeout(startup);
@@ -66,6 +67,11 @@ export function SitePreloader() {
     <div id="opening-film" ref={root} className={styles.intro} role="dialog" aria-modal="true" aria-label="Opening film: Data Core">
       <noscript><style>{"#opening-film{display:none!important}"}</style></noscript>
       <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
+      <div className={styles.lock} aria-hidden="true">
+        <div className={styles.dial}>
+          <span>GAP</span>
+        </div>
+      </div>
       <div className={styles.vignette} aria-hidden="true" />
       <div className={styles.grain} aria-hidden="true" />
       <div className={`${styles.bar} ${styles.barTop}`} aria-hidden="true" />
