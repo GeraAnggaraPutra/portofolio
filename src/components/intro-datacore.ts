@@ -114,6 +114,58 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   }));
   scene.add(streaks);
 
+  // Two bundles of fibre optics thread the aisle and wind into the reactor.
+  // Bake their paths once. A travelling pulse is driven by a single uniform.
+  const fibres = compact ? 8 : 14;
+  const steps = compact ? 112 : 192;
+  const paths = new THREE.BufferGeometry();
+  const vertices: number[] = [], coords: number[] = [], faces: number[] = [];
+  for (let i = 0; i < fibres; i++) {
+    const side = i % 2 ? 1 : -1;
+    const strand = Math.floor(i / 2);
+    const width = strand === 0 ? .023 : .008;
+    for (let j = 0; j <= steps; j++) {
+      const d = j / steps;
+      const twist = d * 13 + strand * .085 + Math.sin(d * 9) * .65;
+      const radius = (1.42 + strand * .055) * (1 - Math.pow(d, 12));
+      const x = side * radius * Math.cos(twist);
+      const y = 1.95 + side * radius * .87 * Math.sin(twist) - .45 * d;
+      const k = vertices.length / 3;
+      for (const edge of [-1, 1]) {
+        vertices.push(x + edge * width * Math.cos(twist), y + edge * width * Math.sin(twist), 4 - d * 78);
+        coords.push(d, side * (1 + strand));
+      }
+      if (j) faces.push(k - 2, k - 1, k, k, k - 1, k + 1);
+    }
+  }
+  paths.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  paths.setAttribute("uv", new THREE.Float32BufferAttribute(coords, 2));
+  paths.setIndex(faces);
+  const fibreMat = keep(new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { time: { value: 0 }, strength: { value: 0 } },
+    vertexShader: `
+      varying vec2 path;
+      void main(){
+        path = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 path;
+      uniform float time, strength;
+      void main(){
+        float wave = fract(path.x * 3.5 - time * 1.7 + abs(path.y) * .031);
+        float pulse = pow(wave, 8.) * (1. - smoothstep(.96, 1., wave));
+        vec3 color = path.y > 0. ? vec3(.19,.65,.8) : vec3(1.,.51,.13);
+        gl_FragColor = vec4(color * (1. + 4. * pulse), strength * (.34 + pulse));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  fibreMat.forceSinglePass = true;
+  const stream = new THREE.Mesh(keep(paths), fibreMat);
+  scene.add(stream);
+
   // Blast doors frame the cold open; a hot seam glows before they part.
   const doorMat = solid("#2a3036", .8, .35);
   const doorGeo = keep(new THREE.BoxGeometry(2.45, 5.2, .25));
@@ -218,7 +270,36 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
 
   // ── Core chamber ─────────────────────────────────────────────────────────
   const core = new THREE.Group(); core.position.copy(CORE); scene.add(core);
-  const heart = new THREE.Mesh(keep(new THREE.SphereGeometry(.75, 32, 24)), keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffd49a").multiplyScalar(1.8) })));
+  coreLight.position.copy(CORE);
+  const plasma = keep(new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0 }, charge: { value: 0 } },
+    vertexShader: `
+      varying vec3 p;
+      varying vec3 n;
+      void main() {
+        p = normal;
+        n = normalMatrix * normal;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec3 p, n;
+      uniform float time, charge;
+      void main(){
+        vec3 q = p * 3.;
+        for(int i = 0; i < 3; i++) {
+          q += .54 * sin(q.yzx * 1.64 + time) + .3 * cos(q.zxy * 2.3 - time);
+        }
+        float field = abs(sin(3. * q.x + q.y) + sin(q.z * 4.2));
+        float veins = exp(-field * 4.);
+        float rim = pow(1. - clamp(normalize(n).z, 0., 1.), 2.);
+        vec3 tint = mix(vec3(.16,.028,.006), vec3(1.7,.48,.045), veins);
+        tint += vec3(2.,1.25,.54) * (rim + charge * charge);
+        gl_FragColor = vec4(tint, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  const heart = new THREE.Mesh(keep(new THREE.SphereGeometry(.92, 40, 28)), plasma);
   core.add(heart);
   const shell = new THREE.LineSegments(keep(new THREE.EdgesGeometry(keep(new THREE.IcosahedronGeometry(1.45, 1)))),
     keep(new THREE.LineBasicMaterial({ color: new THREE.Color("#e2b980").multiplyScalar(1.5), transparent: true, opacity: .8 })));
@@ -230,6 +311,23 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   });
   const halo = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: glowTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 })));
   halo.scale.setScalar(10); core.add(halo);
+
+  // Echo the engraved dial on the opening doors with a suspended brass iris.
+  const teeth = compact ? 72 : 144;
+  const brass = keep(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+  const iris = keep(new THREE.InstancedMesh(block, brass, teeth));
+  const bronze = new THREE.Color("#a16c36"), ivory = new THREE.Color("#ffe2aa");
+  for (let i = 0; i < teeth; i++) {
+    const a = i * Math.PI * 2 / teeth;
+    const major = i % (teeth / 12) === 0;
+    beam.position.set(1.86 * Math.cos(a), 1.86 * Math.sin(a), 0);
+    beam.rotation.set(0, 0, a);
+    beam.scale.set(major ? .29 : .1, major ? .052 : .023, .08);
+    beam.updateMatrix();
+    iris.setMatrixAt(i, beam.matrix);
+    iris.setColorAt(i, major ? ivory : bronze);
+  }
+  core.add(iris);
 
   const shaftTex = canvasTexture(16, 128, g => {
     const l = g.createLinearGradient(0, 0, 0, 128);
@@ -333,9 +431,15 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
         vec4 view = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * view;
         gl_PointSize = clamp(pixel * (1.85 + 5. * pow(seeds.y, 8.)) / -view.z, 1.2, 10.);
+        #ifdef STARDUST
+          gl_PointSize = clamp(pixel * (14. + 24. * seeds.y) / -view.z, 4., 52.);
+        #endif
         tint = mix(vec3(1.,.54,.17), vec3(.32,.76,1.), smoothstep(.42,.96,d + seeds.x * .16));
         tint = mix(tint,vec3(1.,.91,.69),1. - smoothstep(.02,.37,d));
         tint *= smoothstep(0.,.35,age) * (.48 + .52 * seeds.y);
+        #ifdef STARDUST
+          tint *= smoothstep(.62,1.2,age);
+        #endif
       }
     `,
     fragmentShader: `
@@ -344,6 +448,9 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
         vec2 p = gl_PointCoord - .5;
         float glow = max(0., 1. - dot(p,p) * 4.);
         gl_FragColor = vec4(tint, glow * glow * .76);
+        #ifdef STARDUST
+          gl_FragColor = vec4(tint, glow * glow * glow * .052);
+        #endif
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -353,6 +460,36 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   galaxy.frustumCulled = false;
   galaxy.position.copy(CORE);
   scene.add(galaxy);
+
+  // Soft dust follows the very same spiral, using a subset of the star buffer.
+  const hazeGeo = keep(new THREE.BufferGeometry());
+  hazeGeo.setAttribute("position", starGeo.attributes.position);
+  hazeGeo.setAttribute("seeds", starGeo.attributes.seeds);
+  hazeGeo.setDrawRange(0, compact ? 550 : 1550);
+  const hazeMat = keep(new THREE.ShaderMaterial({
+    defines: { STARDUST: 1 }, uniforms: starMat.uniforms,
+    vertexShader: starMat.vertexShader, fragmentShader: starMat.fragmentShader,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  const haze = new THREE.Points(hazeGeo, hazeMat);
+  haze.frustumCulled = false;
+  galaxy.add(haze);
+
+  // A distant star field is revealed as the chamber lights fall away.
+  const skyGeo = keep(new THREE.BufferGeometry());
+  const skyPoints = new Float32Array((compact ? 480 : 1400) * 3);
+  for (let i = 0; i < skyPoints.length; i += 3) {
+    skyPoints[i] = (rand() - .5) * 58;
+    skyPoints[i + 1] = (rand() - .5) * 32;
+    skyPoints[i + 2] = -6 - rand() * 20;
+  }
+  skyGeo.setAttribute("position", new THREE.BufferAttribute(skyPoints, 3));
+  const sky = new THREE.Points(skyGeo, keep(new THREE.PointsMaterial({
+    color: "#adc9e5", transparent: true, opacity: 0, fog: false, depthWrite: false,
+    size: .085, blending: THREE.AdditiveBlending,
+  })));
+  sky.position.copy(CORE);
+  scene.add(sky);
 
   // ── Post: half-res bloom on capable devices only ─────────────────────────
   let composer: { render(): void; setSize(w: number, h: number): void; dispose(): void } | undefined;
@@ -403,10 +540,14 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
   const render = (now: number) => {
     if (stopped) return;
     frame = requestAnimationFrame(render);
-    if (compact && now - lastFrame < 1000 / 30) return;
+    if (compact && now - lastFrame < 1000 / 30 - 1) return;
+    const delta = Math.min(.08, (now - lastFrame) / 1000);
     lastFrame = now;
     const t = started ? Math.max(0, (now - started) / 1000) : 0;
-    const z = travel(t);
+    const approach = smooth(3.48, 4.64, t);
+    const release = smooth(4.68, 5.78, t);
+    const closeUp = approach * (1 - release);
+    const z = travel(t) - closeUp * (camera.aspect < .85 ? 5.1 : 6.9);
     const inside = z > -57;
     racks.visible = arches.visible = inlays.visible = trays.visible = strips.visible = inside;
     holos.visible = leds.visible = inside;
@@ -414,15 +555,15 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
     // Camera: gentle handheld drift, speed-ramp FOV breathing, then settle on the core.
     const arrive = smooth(3.4, 4.8, t);
     const bank = smooth(1.1, 2.4, t) * (1 - smooth(2.4, 3.9, t));
-    camera.position.set(Math.sin(t * .7) * .22 + arrive * Math.sin((t - 3.4) * .45) * 1.1 - bank * .54,
-      1.35 + Math.sin(t * 1.1) * .05 + arrive * .15 + bank * .52, z);
+    camera.position.set(Math.sin(t * .7) * .22 + arrive * Math.sin((t - 3.4) * .45) * 1.1 - bank * .54 + closeUp * 1.45,
+      1.35 + Math.sin(t * 1.1) * .05 + arrive * .15 + bank * .52 - closeUp * .75, z);
     corridorLook.set(0, 1.55, z - 10);
     look.copy(corridorLook).lerp(CORE, arrive);
     // Impact shake when the core breaks (deterministic, decays fast).
     const kick = smooth(4.68, 4.72, t) * (1 - smooth(4.72, 5.2, t));
     if (kick > 0) camera.position.add(shakeOffset.set(Math.sin(t * 91) * .06, Math.cos(t * 77) * .05, 0).multiplyScalar(kick));
     camera.lookAt(look);
-    camera.rotateZ(Math.sin(t * .8) * .015 - smooth(1.6, 2.6, t) * (1 - smooth(3, 3.8, t)) * .035);
+    camera.rotateZ(Math.sin(t * .8) * .015 - bank * .078 + closeUp * .085);
     camera.fov = 52 + 11 * smooth(1.4, 2.8, t) * (1 - smooth(3.2, 4.4, t)) - 6 * smooth(4.4, 6.6, t);
     camera.updateProjectionMatrix();
     follow.position.set(.4, 2.6, z - 2.5);
@@ -458,6 +599,9 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
 
     // Data streaks only during the ramp.
     const streakAmt = smooth(1.2, 1.8, t) * (1 - smooth(3.6, 4.3, t));
+    stream.visible = t > .72 && t < 4.65;
+    fibreMat.uniforms.time.value = t;
+    fibreMat.uniforms.strength.value = smooth(.72, 1.65, t) * (1 - smooth(3.74, 4.65, t));
     streaks.visible = streakAmt > 0.01;
     if (streaks.visible) {
       for (let i = 0; i < STREAKS; i++) {
@@ -470,7 +614,14 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
 
     // Core: dormant pulse, flares on arrival, then bursts into the galaxy.
     const dissolve = smooth(4.7, 5.4, t);
-    const pulse = 1 + Math.sin(t * 5) * .04;
+    const charge = smooth(4.26, 4.7, t);
+    plasma.uniforms.time.value = t * 1.25 + charge * .65;
+    plasma.uniforms.charge.value = charge;
+    iris.rotation.set(.15 * Math.sin(t), -.38 * closeUp, t * .34 + charge * .63);
+    iris.scale.setScalar(1 - charge * .24 + dissolve * 2);
+    brass.opacity = .94 * (1 - dissolve);
+    iris.visible = dissolve < .99;
+    const pulse = (1 + Math.sin(t * 5) * .04) * (1 - charge * .42);
     heart.scale.setScalar(pulse * (1 + arrive * .25) * (1 - dissolve));
     shell.scale.setScalar(1 + dissolve * .8); (shell.material as THREE.LineBasicMaterial).opacity = .8 * (1 - dissolve); shell.visible = dissolve < .99;
     shell.rotation.y = t * .5; shell.rotation.x = t * .22;
@@ -480,10 +631,10 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
       ring.scale.setScalar(1 + dissolve * (1.4 + i * .4));
     });
     ringMat.opacity = .85 * (1 - dissolve); rings.forEach(ring => { ring.visible = dissolve < .99; });
-    halo.material.opacity = arrive * (1 - dissolve * .6);
-    coreLight.intensity = 140 * arrive * (1 - dissolve * .5);
+    halo.material.opacity = arrive * (.52 + charge * .46);
+    coreLight.intensity = 35 * arrive * (1 - dissolve);
     shaftMat.opacity = .42 * arrive * (1 - dissolve * .8);
-    for (let i = 0; i < DUST; i++) dustPos[i * 3 + 1] = (dustPos[i * 3 + 1] + .003) % 5;
+    for (let i = 0; i < DUST; i++) dustPos[i * 3 + 1] = (dustPos[i * 3 + 1] + .18 * delta) % 5;
     dustGeo.attributes.position.needsUpdate = true;
 
     // Network wakes on arrival; packets flow along links.
@@ -497,22 +648,26 @@ export async function createDataCore(canvas: HTMLCanvasElement, overlay: HTMLEle
       packetGeo.attributes.position.needsUpdate = true;
     }
     const burst = smooth(4.62, 4.74, t) * (1 - smooth(4.74, 5.5, t));
-    flare.material.opacity = arrive * .35 * (1 - dissolve * .4) + burst * .9;
-    flare.scale.set(24 + burst * 18, .7 + burst * .5, 1);
+    flare.material.opacity = arrive * .16 * (1 - dissolve * .4) + burst * .58;
+    flare.scale.set(24 + burst * 18, .42 + burst * .27, 1);
     const wave = smooth(4.7, 5.6, t);
     shock.visible = wave > 0 && wave < 1;
     shock.scale.setScalar(1 + wave * 15); shock.lookAt(camera.position);
     shockMat.opacity = (1 - wave) * .9;
 
+    sky.visible = t > 4.4;
+    sky.material.opacity = smooth(4.4, 5.65, t) * .44;
     galaxy.visible = t > 4.56;
+    haze.visible = t > 5.18;
     if (galaxy.visible) {
       galaxy.rotation.set(.28 + smooth(4.7, 6.8, t) * .47, 0, -.26 + dissolve * .1);
       starMat.uniforms.age.value = t - 4.56;
       // Leave the lower letterbox clear for the name as the disk tilts.
       starMat.uniforms.scale.value = Math.min(4.25, camera.aspect * 4.3);
-      galaxy.position.y = CORE.y + dissolve * .42;
-      halo.position.y = dissolve * .42;
-      flare.position.y = CORE.y + dissolve * .42;
+      const rise = smooth(5.04, 5.9, t) * .66;
+      galaxy.position.y = CORE.y + rise;
+      halo.position.y = rise;
+      flare.position.y = CORE.y + rise;
       starMat.uniforms.pixel.value = Math.min(21, canvas.height / (compact ? 63 : 48));
       halo.scale.setScalar(10 - dissolve * 5);
       halo.material.opacity = .4 + .52 * dissolve;
