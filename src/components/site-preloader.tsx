@@ -3,22 +3,34 @@
 import { useEffect, useRef, useState } from "react";
 import styles from "./site-preloader.module.css";
 
+const steps = [
+  "Resolving service boundaries",
+  "Validating session at the gateway",
+  "Loading company rules",
+  "Replaying offline clock events",
+  "Reconciling payroll results",
+  "Warming read models",
+] as const;
+const GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#$%&/<>";
+const STEP_MS = 360;
+const TOTAL_MS = steps.length * STEP_MS + 420;
+
+/** DOM-only "thinking" opener: no WebGL, so nothing can stall it. */
 export function SitePreloader() {
   const [visible, setVisible] = useState(true);
+  const [leaving, setLeaving] = useState(false);
+  const [step, setStep] = useState(0);
+  const [scrambled, setScrambled] = useState("");
+  const [done, setDone] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const percent = useRef<HTMLSpanElement>(null);
+  const bar = useRef<HTMLElement>(null);
   const skip = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!visible || !root.current || !canvas.current) return;
-    const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    // Each document load plays the film; very late hydration skips it.
-    if (motion.matches || performance.now() > 15000) { setVisible(false); return; }
-    let cancelled = false;
-    let dispose: (() => void) | undefined;
+    if (!visible || !root.current) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || performance.now() > 15000) { setVisible(false); return; }
     const element = root.current;
-    const surface = canvas.current;
-    const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     const siblings = Array.from(document.body.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el !== element);
     const inertStates = siblings.map(el => el.inert);
@@ -26,65 +38,72 @@ export function SitePreloader() {
     document.body.style.overflow = "hidden";
     element.dataset.active = "true";
     skip.current?.focus({ preventScroll: true });
-    const finish = () => { if (!cancelled) setVisible(false); };
-    const keys = (event: KeyboardEvent) => {
-      if (event.key === "Escape") finish();
-      if (event.key === "Tab") { event.preventDefault(); skip.current?.focus(); }
+
+    let frame = 0, ended = false;
+    const timers: number[] = [];
+    const leave = () => {
+      if (ended) return; ended = true;
+      setLeaving(true);
+      timers.push(window.setTimeout(() => setVisible(false), 650));
     };
-    const hidden = () => { if (document.hidden) finish(); };
-    // A slow chunk, failed WebGL or stalled renderer must never trap visitors.
-    let watchdog: number | undefined;
-    const startup = window.setTimeout(finish, 6000);
+    const start = performance.now();
+    let shown = -1;
+    const tick = (now: number) => {
+      const t = now - start;
+      const p = Math.min(1, t / TOTAL_MS);
+      const eased = 1 - Math.pow(1 - p, 2.2);
+      if (percent.current) percent.current.textContent = String(Math.round(eased * 100)).padStart(2, "0");
+      bar.current?.style.setProperty("transform", `scaleX(${eased})`);
+      const current = Math.min(steps.length - 1, Math.floor(t / STEP_MS));
+      if (current !== shown) { shown = current; setStep(current); }
+      // Scramble the active line, resolving left to right across its time slot.
+      const local = Math.min(1, (t - current * STEP_MS) / (STEP_MS * .8));
+      const text = steps[current], fixed = Math.floor(text.length * local);
+      setScrambled(text.slice(0, fixed) + Array.from(text.slice(fixed), c => c === " " ? " " : GLYPHS[(Math.random() * GLYPHS.length) | 0]).join(""));
+      if (p < 1) frame = requestAnimationFrame(tick);
+      else { setDone(true); timers.push(window.setTimeout(leave, 520)); }
+    };
+    frame = requestAnimationFrame(tick);
+    // Even a throttled tab or a slow device must never be trapped.
+    timers.push(window.setTimeout(leave, TOTAL_MS + 2500));
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === "Escape") leave();
+      if (e.key === "Tab") { e.preventDefault(); skip.current?.focus(); }
+    };
     document.addEventListener("keydown", keys);
-    document.addEventListener("visibilitychange", hidden);
-    motion.addEventListener("change", finish);
-    import("./intro-datacore")
-      .then(({ createDataCore }) => cancelled ? undefined : createDataCore(surface, element, finish))
-      .then(stop => {
-        if (!stop) return;
-        if (cancelled) { stop(); return; }
-        dispose = stop;
-        window.clearTimeout(startup);
-        watchdog = window.setTimeout(finish, 11000);
-      })
-      .catch(finish);
+    element.addEventListener("leave", leave);
     return () => {
-      cancelled = true;
-      window.clearTimeout(startup);
-      window.clearTimeout(watchdog);
+      cancelAnimationFrame(frame); timers.forEach(clearTimeout);
       document.removeEventListener("keydown", keys);
-      document.removeEventListener("visibilitychange", hidden);
-      motion.removeEventListener("change", finish);
-      dispose?.();
+      element.removeEventListener("leave", leave);
       siblings.forEach((el, i) => { el.inert = inertStates[i]; });
       document.body.style.overflow = previousOverflow;
-      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   }, [visible]);
 
   if (!visible) return null;
   return (
-    <div id="opening-film" ref={root} className={styles.intro} role="dialog" aria-modal="true" aria-label="Opening film: Data Core">
+    <div id="opening-film" ref={root} className={styles.intro} data-leaving={leaving} role="dialog" aria-modal="true" aria-label="Loading portfolio">
       <noscript><style>{"#opening-film{display:none!important}"}</style></noscript>
-      <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
-      <div className={styles.lock} aria-hidden="true">
-        <div className={styles.dial}>
-          <span>GAP</span>
-        </div>
-      </div>
-      <div className={styles.vignette} aria-hidden="true" />
-      <div className={styles.grain} aria-hidden="true" />
-      <div className={`${styles.bar} ${styles.barTop}`} aria-hidden="true" />
-      <div className={`${styles.bar} ${styles.barBottom}`} aria-hidden="true" />
+      <i ref={bar} className={styles.bar} aria-hidden="true" />
       <div className={styles.top}>
-        <span className={styles.brand}>GAP<span> / Portfolio</span></span>
-        <button ref={skip} type="button" onClick={() => setVisible(false)}>Skip intro <span aria-hidden="true">↗</span></button>
+        <span className={styles.brand}>Gera Anggara<span>/ Backend engineer</span></span>
+        <button ref={skip} type="button" onClick={() => root.current?.dispatchEvent(new Event("leave"))}>Skip <span aria-hidden="true">↗</span></button>
       </div>
-      <div className={styles.title} aria-hidden="true">
-        <span className={styles.eyebrow}>Backend Engineer · Go</span>
-        <p>Gera Anggara Putra</p>
+      <div className={styles.log} aria-hidden="true">
+        <p className={styles.head}>{done ? <>Thought for {(TOTAL_MS / 1000).toFixed(1)}s</> : <><b className={styles.pulse} /> Thinking</>}</p>
+        <ol>
+          {steps.map((label, i) => i > step ? null : (
+            <li key={label} data-state={i < step || done ? "done" : "active"}>
+              <span className={styles.mark}>{i < step || done ? "✓" : "›"}</span>
+              {i < step || done ? label : scrambled}
+            </li>
+          ))}
+        </ol>
+        {done && <p className={styles.ready}>Ready. Opening the work.</p>}
       </div>
-      <div className={styles.progress} aria-hidden="true"><i /></div>
+      <p className="sr-only" role="status">{done ? "Portfolio ready" : "Loading portfolio"}</p>
+      <div className={styles.counter} aria-hidden="true"><span ref={percent}>00</span>%</div>
     </div>
   );
 }
