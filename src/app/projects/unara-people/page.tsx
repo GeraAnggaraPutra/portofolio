@@ -228,9 +228,8 @@ const designDecisions = [
 const scale = [
   ["4", "Go services behind one gateway"],
   ["5", "request types on one approval lifecycle"],
-  ["26K+", "attendance rows in a single streamed export"],
+  ["Tens of thousands", "records streamed in a single export"],
   ["14", "report types: Excel, PDF, bank, DJP"],
-  ["11", "KPI metrics computed from attendance"],
   ["50", "per-employee PAYFIELD slots for formulas"],
 ] as const;
 
@@ -295,7 +294,6 @@ const payrollOutputs = [
 const peopleCards = [
   { title: "Career history with effective dates", detail: "Promotions, transfers, status changes, and resignations are recorded as career transitions, individually or by bulk upload, instead of editing an employee's department in place." },
   { title: "Contracts and offboarding", detail: "Contract PDFs are generated from templates with placeholders, expiring contracts are reported and notified to HR, and offboarding uses a pay-through date. Employees are deactivated, never hard-deleted." },
-  { title: "KPI hierarchy", detail: "Strategic objectives break down into KPIs and metrics in a balanced-scorecard structure. Scores are pro-rated for mid-period joiners and leavers, and KPI values cannot be edited by hand." },
   { title: "Notifications that lead somewhere", detail: "Push notifications through FCM, an in-app inbox with unread badges and deep links, and email for invitations, OTP, and resets. A device registers for push when the user signs in on it." },
 ];
 
@@ -344,9 +342,9 @@ export default function UnaraPeopleCaseStudy() {
             <div><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">My scope</span><p className="mt-2 text-sm font-medium text-zinc-200">Four application services</p></div>
             <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0"><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">Operations</span><p className="mt-2 text-sm font-medium text-zinc-200">One observability stack</p></div>
           </div>
-          <dl className="mt-4 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:grid-cols-3">
+          <dl className="mt-4 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 lg:grid-cols-6">
             {scale.map(([value, label]) => (
-              <div key={label} className="bg-[#100e0b] p-4 sm:p-5">
+              <div key={label} className={`bg-[#100e0b] p-4 sm:p-5 ${value.length > 4 ? "col-span-2" : ""}`}>
                 <dt className="sr-only">{label}</dt>
                 <dd><span className="block text-2xl font-semibold tracking-tight text-amber-200 sm:text-3xl">{value}</span><span className="mt-1 block text-xs leading-5 text-zinc-400">{label}</span></dd>
               </div>
@@ -381,7 +379,7 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="security-title">
-          <SectionHeading id="security-title" eyebrow="Security and tenancy" title="Every request proves where it came from." description="Clients reach the system only through the gateway. Trust is established once at the edge, carried as signed context, and enforced again in every company-scoped query." />
+          <SectionHeading id="security-title" eyebrow="Security and tenancy" title="Every request proves where it came from." description="I built the gateway as the only way into the system. Trust is established once at the edge, carried as signed context, and enforced again in every company-scoped query." />
           <div className="mt-9 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {securityCards.map(({ title, detail }) => (
               <article key={title} className="rounded-2xl border border-white/10 bg-[#111612]/80 p-6 transition-colors hover:border-amber-400/30">
@@ -437,7 +435,7 @@ export default function UnaraPeopleCaseStudy() {
         <SystemExplorer />
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="attendance-title">
-          <SectionHeading id="attendance-title" eyebrow="Daily operations" title="Attendance that follows the real working day." description="Clock-in and clock-out use shift and location context, support connectivity gaps, and produce records that can be audited and used by payroll. Offline attendance follows the same business processing path when the device reconnects." />
+          <SectionHeading id="attendance-title" eyebrow="Daily operations" title="Attendance that follows the real working day." description="I built clock-in and clock-out around shift and location context, support connectivity gaps, and produce records that can be audited and used by payroll. Offline attendance follows the same business processing path when the device reconnects." />
           <div className="mt-9 grid gap-3 lg:grid-cols-3">
             {attendanceSteps.map(({ number, title, detail }) => (
               <article key={number} className="rounded-2xl border border-white/10 bg-white/[0.025] p-6">
@@ -479,7 +477,7 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="performance-title">
-          <SectionHeading id="performance-title" eyebrow="Transaction Service" title="Performance moves from events to evidence." description="The worker maintains performance periods and recalculates affected employees in the background. Its database-backed inbox, jobs, and outbox separate calculation from delivery; payroll follows its own processing path." />
+          <SectionHeading id="performance-title" eyebrow="Transaction Service" title="Performance moves from events to evidence." description="I built a worker that maintains performance periods and recalculates affected employees in the background. Its database-backed inbox, jobs, and outbox separate calculation from delivery; payroll follows its own processing path." />
           <div className="mt-9 grid gap-3 lg:grid-cols-3">
             {performanceSteps.map(({ number, title, detail }) => (
               <article key={number} className="rounded-2xl border border-white/10 bg-white/[0.025] p-6">
@@ -492,7 +490,7 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="payroll-title">
-          <div className="flex items-start gap-4"><Calculator className="mt-1 shrink-0 text-amber-400" size={25} aria-hidden="true" /><SectionHeading id="payroll-title" eyebrow="Accuracy at scale" title="Payroll is a process, not a sum." description="The calculation path combines dated HR data, attendance, formulas, tax rules, and an auditable result. I worked on this flow and fixed cases that affected result accuracy, including attendance status interpretation and duplicate overtime payment." /></div>
+          <div className="flex items-start gap-4"><Calculator className="mt-1 shrink-0 text-amber-400" size={25} aria-hidden="true" /><SectionHeading id="payroll-title" eyebrow="Accuracy at scale" title="Payroll is a process, not a sum." description="The calculation path combines dated HR data, attendance, formulas, tax rules, and an auditable result. I built this flow and fixed cases that affected result accuracy, including attendance status interpretation and duplicate overtime payment." /></div>
           <ol className="mt-9 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {payrollSteps.map(([number, title, detail]) => (
               <li key={number} className="rounded-2xl border border-white/10 bg-white/[0.025] p-5 sm:p-6">
@@ -524,7 +522,7 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="report-title">
-          <SectionHeading id="report-title" eyebrow="Report Service" title="Calculated once. Presented where it matters." description="This service owns its reporting data and document workflow. It receives published results through internal contracts and also assembles overtime reports using service APIs." />
+          <SectionHeading id="report-title" eyebrow="Report Service" title="Calculated once. Presented where it matters." description="I built this service to own its reporting data and document workflow. It receives published results through internal contracts and also assembles overtime reports using service APIs." />
           <div className="mt-9 grid gap-3 lg:grid-cols-3">
             {reportCapabilities.map(({ number, title, detail }) => (
               <article key={number} className="rounded-2xl border border-white/10 bg-[#111612]/80 p-6">
@@ -538,7 +536,7 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="people-title">
-          <SectionHeading id="people-title" eyebrow="Around the core workflows" title="The records that make HR decisions defensible." description="Employee history, contracts, performance structure, and notifications connect the daily workflows to the people they affect." />
+          <SectionHeading id="people-title" eyebrow="Around the core workflows" title="The records that make HR decisions defensible." description="I also built the employee history, contract, and notification flows that connect the daily workflows to the people they affect." />
           <div className="mt-9 grid gap-3 md:grid-cols-2">
             {peopleCards.map(({ title, detail }) => (
               <article key={title} className="rounded-2xl border border-white/10 bg-white/[0.025] p-6">
@@ -550,10 +548,10 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="hard-problem-title">
-          <SectionHeading id="hard-problem-title" eyebrow="Debugging story" title="When a 26K-row export stopped halfway." description="Large exports and payroll progress stream over SSE through the gateway. Long streams were being cut off mid-response, although the upstream service was still working." />
+          <SectionHeading id="hard-problem-title" eyebrow="Debugging story" title="When a large export stopped halfway." description="Large exports and payroll progress stream over SSE through the gateway I built. Long streams were being cut off mid-response, although the upstream service was still working." />
           <ol className="mt-9 grid gap-3 lg:grid-cols-3">
             {[
-              ["Symptom", "Exports of 26K+ attendance rows take more than a minute. Streams through the gateway ended early, and users received an incomplete download or a stalled progress bar."],
+              ["Symptom", "Exports covering tens of thousands of attendance records take more than a minute. Streams through the gateway ended early, and users received an incomplete download or a stalled progress bar."],
               ["Cause", "The HTTP server's write timeout applies to the whole response. For a stream that legitimately runs longer than the timeout, Go closed the connection mid-stream."],
               ["Fix", "Only for GET stream and download paths, the gateway clears the write deadline through http.ResponseController. The logging wrapper implements Unwrap() so the controller still reaches the real connection; every other route keeps its timeout."],
             ].map(([title, detail], index) => (
@@ -611,7 +609,7 @@ export default function UnaraPeopleCaseStudy() {
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="practice-title">
-          <SectionHeading id="practice-title" eyebrow="Engineering practice" title="Conventions that keep four services readable." description="The services share one structure and one set of rules, so a change in one domain looks familiar in the others." />
+          <SectionHeading id="practice-title" eyebrow="Engineering practice" title="Conventions that keep four services readable." description="I gave the services one structure and one set of rules, so a change in one domain looks familiar in the others." />
           <div className="mt-9 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
             {practice.map(([title, detail]) => (
               <article key={title} className="rounded-2xl border border-white/10 bg-white/[0.025] p-6">
