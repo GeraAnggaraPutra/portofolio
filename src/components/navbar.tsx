@@ -16,7 +16,7 @@ export function Navbar() {
     <header className="fixed inset-x-0 top-5 z-50 px-4 sm:px-8 xl:px-14">
       {/* Floating bar */}
       <div className="mx-auto max-w-screen-2xl">
-        <nav className={`${styles.bar} flex h-14 items-center justify-between rounded-xl border border-white/[0.1] bg-[#111111]/90 px-5 shadow-[0_8px_32px_rgba(0, 0, 0,0.5)] backdrop-blur-md sm:px-8`}>
+        <nav className={`${styles.bar} flex h-14 items-center justify-between rounded-xl border border-white/[0.1] bg-[#eeeeee]/90 px-5 shadow-[0_8px_32px_rgba(255, 255, 255,0.5)] backdrop-blur-md sm:px-8`}>
           <span className={styles.mist} aria-hidden="true" />
           {/* Logo */}
           <a
@@ -66,7 +66,7 @@ export function Navbar() {
           id="mobile-navigation"
           aria-hidden={!open}
           className={cn(
-            "overflow-hidden rounded-b-xl border-x border-b border-white/[0.12] bg-[#111111] transition-all duration-300 lg:hidden",
+            "overflow-hidden rounded-b-xl border-x border-b border-white/[0.12] bg-[#eeeeee] transition-all duration-300 lg:hidden",
             open ? "max-h-72 opacity-100" : "max-h-0 opacity-0",
           )}
         >

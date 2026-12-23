@@ -12,14 +12,14 @@ function Tracks({ activeX }: { activeX: number }) {
     <svg className={styles.tracks} viewBox="0 0 1200 240" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <defs>
         <pattern id="stack-grid" width="100" height="48" patternUnits="userSpaceOnUse">
-          <path d="M0 48 V0 H100" fill="none" stroke="#959595" strokeOpacity=".13" />
-          <path d="M-3 0 H3 M0 -3 V3" stroke="#a8a8a8" strokeOpacity=".32" />
+          <path d="M0 48 V0 H100" fill="none" stroke="#6a6a6a" strokeOpacity=".13" />
+          <path d="M-3 0 H3 M0 -3 V3" stroke="#575757" strokeOpacity=".32" />
         </pattern>
         <linearGradient id="stack-track-ink">
-          <stop offset="24%" stopColor="#a8a8a8" />
-          <stop offset="41%" stopColor="#9f9f9f" />
-          <stop offset="72%" stopColor="#9f9f9f" />
-          <stop offset="85%" stopColor="#8c8c8c" />
+          <stop offset="24%" stopColor="#575757" />
+          <stop offset="41%" stopColor="#606060" />
+          <stop offset="72%" stopColor="#606060" />
+          <stop offset="85%" stopColor="#737373" />
         </linearGradient>
         <clipPath id="stack-signal">
           <rect className={styles.signal} x="-6" width="12" height="240" rx="5" style={{ transform: `translateX(${activeX}px)` }} />
@@ -27,11 +27,11 @@ function Tracks({ activeX }: { activeX: number }) {
       </defs>
       <rect width="1200" height="240" fill="url(#stack-grid)" />
       <g fill="none" strokeWidth="3" strokeLinecap="round">
-        <path d="M0 154 H46 C67 154 69 139 91 139 M1100 159 H1200" stroke="#868686" />
-        <path d="M0 147 H51 C71 147 71 139 92 139 M1098 159 C1123 159 1120 171 1148 171 H1200" stroke="#8f8f8f" />
-        <path d="M300 139 V172 Q300 202 331 202 H852 Q900 202 900 150" stroke="#888888" />
+        <path d="M0 154 H46 C67 154 69 139 91 139 M1100 159 H1200" stroke="#797979" />
+        <path d="M0 147 H51 C71 147 71 139 92 139 M1098 159 C1123 159 1120 171 1148 171 H1200" stroke="#707070" />
+        <path d="M300 139 V172 Q300 202 331 202 H852 Q900 202 900 150" stroke="#777777" />
         <path d={mainTrack} stroke="url(#stack-track-ink)" />
-        <path d={mainTrack} stroke="#e8e8e8" strokeWidth="6" clipPath="url(#stack-signal)" />
+        <path d={mainTrack} stroke="#171717" strokeWidth="6" clipPath="url(#stack-signal)" />
       </g>
     </svg>
   );

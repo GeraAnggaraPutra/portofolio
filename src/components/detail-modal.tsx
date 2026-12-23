@@ -82,7 +82,7 @@ export function DetailModal({ problem, impact, open, title, subtitle, stack, bul
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 60 }}
             transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed bottom-0 left-0 right-0 z-[9991] mx-auto max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-t-[2rem] border border-white/10 bg-[#131313] p-6 pb-10 shadow-2xl scrollbar-hide md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:rounded-[2rem] md:p-8 md:pb-8"
+            className="fixed bottom-0 left-0 right-0 z-[9991] mx-auto max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-t-[2rem] border border-white/10 bg-[#ececec] p-6 pb-10 shadow-2xl scrollbar-hide md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:rounded-[2rem] md:p-8 md:pb-8"
             onClick={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
           >

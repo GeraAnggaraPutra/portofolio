@@ -37,7 +37,7 @@ export function About() {
         </Reveal>
 
         <Reveal delay={0.1}>
-          <div className="overflow-hidden rounded-[1.7rem] border border-white/10 bg-[#131313]/90">
+          <div className="overflow-hidden rounded-[1.7rem] border border-white/10 bg-[#ececec]/90">
             <div className="flex items-center justify-between border-b border-white/10 px-6 py-5">
               <p className="mono text-[0.65rem] uppercase tracking-[0.2em] text-amber-300">Working principles</p>
               <span className="mono text-[0.6rem] text-zinc-400">GO / SYSTEMS</span>

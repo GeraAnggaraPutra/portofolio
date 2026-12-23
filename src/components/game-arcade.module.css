@@ -11,11 +11,11 @@
   letter-spacing: -0.04em;
   line-height: 1.05;
   font-weight: 550;
-  color: #fff7e9;
+  color: #0a0a0a;
 }
 .heading > p {
   max-width: 23rem;
-  color: #c4c0b7;
+  color: #525252;
   line-height: 1.65;
   font-size: 0.94rem;
 }
@@ -34,7 +34,7 @@
   font-weight: 600;
 }
 .sectionLabel {
-  color: #eac479;
+  color: #737373;
 }
 .arcade {
   border: 1px solid #ffffff24;

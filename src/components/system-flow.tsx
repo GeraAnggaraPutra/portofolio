@@ -81,7 +81,7 @@ export function SystemFlow() {
                     className="mx-5 hidden h-px bg-gradient-to-r from-amber-500/40 to-transparent lg:absolute lg:left-[calc(100%-1.25rem)] lg:top-24 lg:block lg:w-8 relative"
                   >
                     <motion.span
-                      className="absolute top-1/2 left-0 -translate-y-1/2 size-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_2px_rgba(193, 193, 193,0.5)]"
+                      className="absolute top-1/2 left-0 -translate-y-1/2 size-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_2px_rgba(62, 62, 62,0.5)]"
                       style={{ x: 0 }}
                       animate={{ x: ["0%", "100%"] }}
                       transition={{ duration: 1.8, repeat: Infinity, repeatDelay: 1.2, ease: "easeInOut", delay: index * 0.4 }}

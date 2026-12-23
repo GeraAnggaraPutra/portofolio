@@ -125,7 +125,7 @@ export function AskBackend() {
 
   return (
     <section id="ask" className="container-x pt-24 sm:pt-32" aria-labelledby="ask-heading">
-      <div className="grid gap-8 rounded-[1.75rem] border border-white/10 bg-[#111111]/90 p-6 sm:p-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-12">
+      <div className="grid gap-8 rounded-[1.75rem] border border-white/10 bg-[#eeeeee]/90 p-6 sm:p-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-12">
         <div>
           <p className="mono text-[0.68rem] font-medium uppercase tracking-[0.24em] text-amber-400">Ask my backend</p>
           <h2 id="ask-heading" className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">How I think about backend work.</h2>
@@ -180,7 +180,7 @@ export function GatewayTrace() {
     }
   });
   return (
-    <div ref={ref} className="mt-6 rounded-2xl border border-white/10 bg-[#111111]/80 p-5 sm:p-6">
+    <div ref={ref} className="mt-6 rounded-2xl border border-white/10 bg-[#eeeeee]/80 p-5 sm:p-6">
       <p className="mono text-[0.62rem] uppercase tracking-[0.2em] text-amber-300">Live request trace · illustrative</p>
       <ol className="mt-4 flex gap-1.5 sm:gap-2" aria-label="Gateway steps">
         {trace.map(([label], k) => <li key={label} className={styles.stage} data-on={k === at} data-done={k < at}>{label}</li>)}

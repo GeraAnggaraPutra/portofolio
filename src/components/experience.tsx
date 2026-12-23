@@ -33,7 +33,7 @@ export function ExperienceTimeline() {
               className="relative sm:pl-14"
             >
               {/* Timeline dot — desktop, amber */}
-              <span className="absolute left-0 top-6 hidden sm:flex size-[2.25rem] items-center justify-center rounded-full border border-amber-500/30 bg-[#0f0f0f] shadow-[0_0_16px_rgba(166, 166, 166,0.12)]">
+              <span className="absolute left-0 top-6 hidden sm:flex size-[2.25rem] items-center justify-center rounded-full border border-amber-500/30 bg-[#f0f0f0] shadow-[0_0_16px_rgba(89, 89, 89,0.12)]">
                 <span className="size-2 rounded-full bg-amber-500/70" />
               </span>
 

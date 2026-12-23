@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
+import { IBM_Plex_Mono, Manrope } from "next/font/google";
 import { SitePreloader } from "@/components/site-preloader";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"] });
+const plexMono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
   title: "Gera Anggara Putra | Backend Engineer",
@@ -27,7 +25,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="scroll-smooth">
-      <body className={geistSans.variable}>
+      <body className={`${manrope.variable} ${plexMono.variable}`}>
         <SitePreloader />
         <a href="#main-content" className="skip-link">Skip to content</a>
         {/* Film-grain texture overlay — subtle premium feel */}

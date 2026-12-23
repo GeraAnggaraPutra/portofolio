@@ -12,7 +12,7 @@ export function SectionHeader({ eyebrow, title, description }: SectionHeaderProp
       <p className="mono mb-3 text-xs font-medium uppercase tracking-[0.24em] text-amber-400">
         {eyebrow}
       </p>
-      <h2 className="text-balance text-3xl font-semibold leading-tight tracking-[-0.035em] text-[#ededed] sm:text-4xl">
+      <h2 className="text-balance text-3xl font-semibold leading-tight tracking-[-0.035em] text-[#121212] sm:text-4xl">
         {title}
       </h2>
       <p className="mt-4 text-base leading-7 text-zinc-300 sm:text-lg">

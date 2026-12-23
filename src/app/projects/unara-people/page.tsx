@@ -326,7 +326,7 @@ function SectionHeading({ id, eyebrow, title, description }: { id: string; eyebr
 export default function UnaraPeopleCaseStudy() {
   return (
     <main id="main-content" className="relative z-10 min-h-screen overflow-x-clip pb-20">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[660px] bg-[radial-gradient(ellipse_at_52%_0%,rgba(120, 120, 120,0.17),transparent_62%)]" aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[660px] bg-[radial-gradient(ellipse_at_52%_0%,rgba(135, 135, 135,0.17),transparent_62%)]" aria-hidden="true" />
 
       <div className="container-x relative">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 py-6">
@@ -347,13 +347,13 @@ export default function UnaraPeopleCaseStudy() {
           <p className="mt-5 max-w-3xl text-sm leading-7 text-zinc-400 sm:text-base">
             I designed, built, and integrated the API Gateway, Master Service, Transaction Service, Report Service, and observability stack. My work spans the approval lifecycle, online and offline attendance, patrol from setup to field evidence, payroll accuracy, data import/export, access control, reporting, and production visibility.
           </p>
-          <div className="mt-8 grid max-w-4xl gap-3 rounded-2xl border border-amber-300/20 bg-[radial-gradient(circle_at_0%_0%,rgba(193, 193, 193,0.12),transparent_55%)] p-5 sm:grid-cols-2 sm:p-6">
+          <div className="mt-8 grid max-w-4xl gap-3 rounded-2xl border border-amber-300/20 bg-[radial-gradient(circle_at_0%_0%,rgba(62, 62, 62,0.12),transparent_55%)] p-5 sm:grid-cols-2 sm:p-6">
             <div><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">My scope</span><p className="mt-2 text-sm font-medium text-zinc-200">Four application services</p></div>
             <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0"><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">Operations</span><p className="mt-2 text-sm font-medium text-zinc-200">One observability stack</p></div>
           </div>
           <dl className="mt-4 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 lg:grid-cols-6">
             {scale.map(([value, label]) => (
-              <div key={label} className={`bg-[#0e0e0e] p-4 sm:p-5 ${value.length > 4 ? "col-span-2" : ""}`}>
+              <div key={label} className={`bg-[#f1f1f1] p-4 sm:p-5 ${value.length > 4 ? "col-span-2" : ""}`}>
                 <dt className="sr-only">{label}</dt>
                 <dd><span className="block text-2xl font-semibold tracking-tight text-amber-200 sm:text-3xl">{value}</span><span className="mt-1 block text-xs leading-5 text-zinc-400">{label}</span></dd>
               </div>
@@ -365,7 +365,7 @@ export default function UnaraPeopleCaseStudy() {
           <div className="mt-8"><ProjectLinks links={project.links} projectTitle={project.title} /></div>
         </section>
 
-        <nav aria-label="Case study sections" className="sticky top-0 z-30 -mx-4 flex items-center gap-4 overflow-x-auto border-y border-white/10 bg-[#0e0e0e]/95 px-4 py-3 backdrop-blur-md scrollbar-hide sm:mx-0 sm:rounded-xl sm:border sm:px-5">
+        <nav aria-label="Case study sections" className="sticky top-0 z-30 -mx-4 flex items-center gap-4 overflow-x-auto border-y border-white/10 bg-[#f1f1f1]/95 px-4 py-3 backdrop-blur-md scrollbar-hide sm:mx-0 sm:rounded-xl sm:border sm:px-5">
           <span className="mono shrink-0 text-[0.6rem] uppercase tracking-[0.17em] text-amber-300">Explore</span>
           {caseSections.map(([label, id]) => (
             <a key={id} href={`#${id}`} className="shrink-0 rounded-full px-3 py-2 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">{label}</a>
@@ -376,7 +376,7 @@ export default function UnaraPeopleCaseStudy() {
           <SectionHeading id="architecture-title" eyebrow="System architecture" title="Four application services, one observability stack." description="The gateway controls public access. Master Service owns rules and reference data; Transaction Service owns business events and results. Report Service owns reporting read models and payslip documents, while observability monitors the service boundaries." />
           <div className="mt-9 grid gap-3 md:grid-cols-2 lg:grid-cols-6">
             {services.map(({ number, title, icon: Icon, purpose, detail }, index) => (
-              <article key={title} className={`rounded-2xl border border-white/10 bg-[#151515]/80 p-6 transition-colors hover:border-amber-400/30 ${index < 3 ? "lg:col-span-2" : "lg:col-span-3"} ${index === 4 ? "md:col-span-2 lg:col-span-3" : ""}`}>
+              <article key={title} className={`rounded-2xl border border-white/10 bg-[#eaeaea]/80 p-6 transition-colors hover:border-amber-400/30 ${index < 3 ? "lg:col-span-2" : "lg:col-span-3"} ${index === 4 ? "md:col-span-2 lg:col-span-3" : ""}`}>
                 <div className="flex items-center justify-between text-amber-300"><Icon size={22} aria-hidden="true" /><span className="mono text-xs text-zinc-600">{number} / 05</span></div>
                 <h3 className="mt-7 text-xl font-semibold text-white">{title}</h3>
                 <p className="mono mt-1 text-[0.62rem] uppercase tracking-[0.16em] text-amber-400/80">{purpose}</p>
@@ -391,7 +391,7 @@ export default function UnaraPeopleCaseStudy() {
           <SectionHeading id="security-title" eyebrow="Security and tenancy" title="Every request proves where it came from." description="I built the gateway as the only way into the system. Trust is established once at the edge, carried as signed context, and enforced again in every company-scoped query." />
           <div className="mt-9 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {securityCards.map(({ title, detail }) => (
-              <article key={title} className="rounded-2xl border border-white/10 bg-[#151515]/80 p-6 transition-colors hover:border-amber-400/30">
+              <article key={title} className="rounded-2xl border border-white/10 bg-[#eaeaea]/80 p-6 transition-colors hover:border-amber-400/30">
                 <ShieldCheck size={20} className="text-amber-300" aria-hidden="true" />
                 <h3 className="mt-4 text-base font-semibold text-white">{title}</h3>
                 <p className="mt-2 text-sm leading-7 text-zinc-400">{detail}</p>
@@ -417,7 +417,7 @@ export default function UnaraPeopleCaseStudy() {
           </div>
           <div className="mt-9 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {approvalSteps.map(({ number, title, detail }) => (
-              <article key={number} className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#131313]/90 p-6 transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-amber-400/35 motion-reduce:transform-none">
+              <article key={number} className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#ececec]/90 p-6 transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-amber-400/35 motion-reduce:transform-none">
                 <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-amber-300/70 via-amber-300/15 to-transparent" aria-hidden="true" />
                 <span className="mono text-xs text-amber-400">{number} / 04</span>
                 <h3 className="mt-5 text-lg font-semibold text-white">{title}</h3>
@@ -522,7 +522,7 @@ export default function UnaraPeopleCaseStudy() {
           <h3 className="mt-12 text-xl font-semibold text-white">After the numbers are right</h3>
           <div className="mt-5 grid gap-3 lg:grid-cols-3">
             {payrollOutputs.map(({ title, detail }) => (
-              <article key={title} className="rounded-2xl border border-white/10 bg-[#131313]/90 p-6">
+              <article key={title} className="rounded-2xl border border-white/10 bg-[#ececec]/90 p-6">
                 <h4 className="text-base font-semibold text-white">{title}</h4>
                 <p className="mt-2 text-sm leading-7 text-zinc-400">{detail}</p>
               </article>
@@ -535,7 +535,7 @@ export default function UnaraPeopleCaseStudy() {
           <SectionHeading id="report-title" eyebrow="Report Service" title="Calculated once. Presented where it matters." description="I built this service to own its reporting data and document workflow. It receives published results through internal contracts and also assembles overtime reports using service APIs." />
           <div className="mt-9 grid gap-3 lg:grid-cols-3">
             {reportCapabilities.map(({ number, title, detail }) => (
-              <article key={number} className="rounded-2xl border border-white/10 bg-[#151515]/80 p-6">
+              <article key={number} className="rounded-2xl border border-white/10 bg-[#eaeaea]/80 p-6">
                 <span className="mono text-xs text-amber-400">{number} / 03</span>
                 <h3 className="mt-5 text-lg font-semibold text-white">{title}</h3>
                 <p className="mt-3 text-sm leading-7 text-zinc-400">{detail}</p>
@@ -565,7 +565,7 @@ export default function UnaraPeopleCaseStudy() {
               ["Cause", "The HTTP server's write timeout applies to the whole response. For a stream that legitimately runs longer than the timeout, Go closed the connection mid-stream."],
               ["Fix", "Only for GET stream and download paths, the gateway clears the write deadline through http.ResponseController. The logging wrapper implements Unwrap() so the controller still reaches the real connection; every other route keeps its timeout."],
             ].map(([title, detail], index) => (
-              <li key={title} className="rounded-2xl border border-white/10 bg-[#151515]/80 p-6">
+              <li key={title} className="rounded-2xl border border-white/10 bg-[#eaeaea]/80 p-6">
                 <span className="mono text-xs text-amber-400">0{index + 1} / {title}</span>
                 <p className="mt-4 text-sm leading-7 text-zinc-300">{detail}</p>
               </li>
@@ -577,7 +577,7 @@ export default function UnaraPeopleCaseStudy() {
           <SectionHeading id="decisions-title" eyebrow="Engineering decisions" title="What the implementation had to get right." description="These choices connect the architecture to the real constraints of multi-company HR workflows: changing policy, unreliable connections, and results that must be explainable." />
           <div className="mt-9 space-y-3">
             {designDecisions.map((item) => (
-              <article key={item.number} className="overflow-hidden rounded-2xl border border-white/10 bg-[#131313]/85">
+              <article key={item.number} className="overflow-hidden rounded-2xl border border-white/10 bg-[#ececec]/85">
                 <div className="grid gap-5 p-6 sm:p-8 lg:grid-cols-[0.8fr_1fr_1fr] lg:gap-8">
                   <div>
                     <p className="mono text-[0.65rem] uppercase tracking-[0.2em] text-amber-300">{item.number} / {item.category}</p>
@@ -596,22 +596,22 @@ export default function UnaraPeopleCaseStudy() {
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="integrity-title">
           <SectionHeading id="integrity-title" eyebrow="Cross-service consistency" title="The details behind a reliable HR workflow." description="Several smaller decisions matter as much as the headline features: who owns a rule, what happens on retry, and how an administrator investigates an exception." />
           <div className="mt-9 grid gap-3 md:grid-cols-2">
-            <article className="rounded-2xl border border-white/10 bg-[#151515]/70 p-6 sm:p-7">
+            <article className="rounded-2xl border border-white/10 bg-[#eaeaea]/70 p-6 sm:p-7">
               <Fingerprint className="text-amber-400" size={23} aria-hidden="true" />
               <h3 className="mt-5 text-xl font-semibold text-white">Trust at the service boundary</h3>
               <p className="mt-3 text-sm leading-7 text-zinc-400">The gateway introspects sessions, enriches identity context, asks Master Service for menu-level RBAC decisions, and signs upstream requests. Rate limits, timeouts, upload limits, and a circuit breaker guard traffic when dependencies degrade.</p>
             </article>
-            <article className="rounded-2xl border border-white/10 bg-[#151515]/70 p-6 sm:p-7">
+            <article className="rounded-2xl border border-white/10 bg-[#eaeaea]/70 p-6 sm:p-7">
               <Database className="text-amber-400" size={23} aria-hidden="true" />
               <h3 className="mt-5 text-xl font-semibold text-white">Employee history with effective dates</h3>
               <p className="mt-3 text-sm leading-7 text-zinc-400">Master Service records career transitions with effective dates and history. Employment endings and reinstatements publish events that can trigger performance recalculation in Transaction Service.</p>
             </article>
-            <article className="rounded-2xl border border-white/10 bg-[#151515]/70 p-6 sm:p-7">
+            <article className="rounded-2xl border border-white/10 bg-[#eaeaea]/70 p-6 sm:p-7">
               <ArrowUpRight className="text-amber-400" size={23} aria-hidden="true" />
               <h3 className="mt-5 text-xl font-semibold text-white">Bulk operations with a review step</h3>
               <p className="mt-3 text-sm leading-7 text-zinc-400">Employee and HR reference imports use templates, row validation, and confirmation. Attendance, PAYFIELD, and payroll component uploads expose per-row outcomes and async progress so an uploaded file is not mistaken for a fully applied change.</p>
             </article>
-            <article className="rounded-2xl border border-white/10 bg-[#151515]/70 p-6 sm:p-7">
+            <article className="rounded-2xl border border-white/10 bg-[#eaeaea]/70 p-6 sm:p-7">
               <Activity className="text-amber-400" size={23} aria-hidden="true" />
               <h3 className="mt-5 text-xl font-semibold text-white">Evidence in production</h3>
               <p className="mt-3 text-sm leading-7 text-zinc-400">I built a provisioned Grafana, Prometheus, Loki, and Alloy stack with service and host metrics, clock and payroll panels, searchable logs, and alerts for availability, a 5xx rate above 5%, p95 latency above 2 seconds, and disk capacity. Eleven dashboards are provisioned from JSON, and a propagated request ID connects one request across services in Loki. Performance panels track ready jobs, oldest queue age, version lag, worker cycles, delivery outcomes, and calculation-to-delivery latency.</p>

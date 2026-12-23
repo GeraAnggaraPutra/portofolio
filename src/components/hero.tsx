@@ -37,7 +37,7 @@ export function Hero() {
 
   return (
     <section id="home" className="relative isolate overflow-hidden pt-28 sm:pt-32">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[780px] bg-[radial-gradient(ellipse_at_72%_15%,rgba(193, 193, 193,0.12),transparent_52%)]" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[780px] bg-[radial-gradient(ellipse_at_72%_15%,rgba(62, 62, 62,0.12),transparent_52%)]" />
       <div className="container-x relative pb-16 sm:pb-24">
         <div className="grid items-start gap-8 lg:grid-cols-[1.06fr_0.94fr] lg:gap-12">
           <div className="max-w-3xl">
@@ -55,7 +55,7 @@ export function Hero() {
               I&apos;m Gera Anggara Putra. I build Go services for HRIS, payments, and operations where correctness, resilience, and clear production signals matter.
             </p>
             <div className="mt-8 flex flex-wrap gap-3 sm:mt-10">
-              <a href="#projects" className="group inline-flex min-h-12 items-center gap-2 rounded-full bg-amber-300 px-5 text-sm font-semibold text-[#131313] transition-colors hover:bg-amber-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
+              <a href="#projects" className="group inline-flex min-h-12 items-center gap-2 rounded-full bg-amber-300 px-5 text-sm font-semibold text-[#ececec] transition-colors hover:bg-amber-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
                 Explore selected work <ArrowDownRight size={17} className="transition-transform group-hover:translate-x-0.5 group-hover:translate-y-0.5" aria-hidden="true" />
               </a>
               <a href="#contact" className="inline-flex min-h-12 items-center gap-2 rounded-full border border-white/20 bg-white/[0.035] px-5 text-sm font-medium text-white transition-colors hover:border-white/40 hover:bg-white/[0.07] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
@@ -70,9 +70,9 @@ export function Hero() {
 
           <div className="relative min-w-0">
             <div aria-hidden="true" className="absolute -inset-5 -z-10 rounded-[2.4rem] bg-amber-400/[0.05] blur-3xl" />
-            <div className="overflow-hidden rounded-[1.6rem] border border-amber-200/20 bg-[#131313]/95 shadow-[0_34px_100px_rgba(0, 0, 0,0.4)]">
+            <div className="overflow-hidden rounded-[1.6rem] border border-amber-200/20 bg-[#ececec]/95 shadow-[0_34px_100px_rgba(255, 255, 255,0.4)]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 sm:px-6">
-                <div className="flex items-center gap-2"><span className="size-2 rounded-full bg-amber-300 shadow-[0_0_18px_rgba(210, 210, 210,0.7)]" /><p className="mono text-[0.65rem] uppercase tracking-[0.2em] text-amber-200">How I build</p></div>
+                <div className="flex items-center gap-2"><span className="size-2 rounded-full bg-amber-300 shadow-[0_0_18px_rgba(45, 45, 45,0.7)]" /><p className="mono text-[0.65rem] uppercase tracking-[0.2em] text-amber-200">How I build</p></div>
                 <span className="mono text-[0.6rem] uppercase tracking-[0.16em] text-zinc-400">Across selected work</span>
               </div>
               <div className="flex gap-1 overflow-x-auto border-b border-white/10 p-2 scrollbar-hide" role="tablist" aria-label="Explore backend engineering approach">
@@ -83,7 +83,7 @@ export function Hero() {
                     const next = (index + (event.key === "ArrowRight" ? 1 : workflows.length - 1)) % workflows.length;
                     setSelected(next);
                     document.getElementById(`workflow-tab-${workflows[next].id}`)?.focus();
-                  }} className={`flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 sm:text-sm ${selected === index ? "bg-amber-300 text-[#131313]" : "text-zinc-400 hover:bg-white/[0.06] hover:text-white"}`}>
+                  }} className={`flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 sm:text-sm ${selected === index ? "bg-amber-300 text-[#ececec]" : "text-zinc-400 hover:bg-white/[0.06] hover:text-white"}`}>
                     <span className="mono text-[0.6rem] opacity-60">{item.number}</span>{item.label}
                   </button>
                 ))}
