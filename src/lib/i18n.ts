@@ -59,6 +59,10 @@ export const id: Record<string, string> = {
   "Back to the top": "Kembali ke atas",
   "Back to home": "Kembali ke beranda",
   "Social links": "Tautan media sosial",
+  "Reliable systems": "Sistem yang andal",
+  "Clear APIs": "API yang jelas",
+  "Calm production": "Production yang tenang",
+  "Built in Go": "Dibangun dengan Go",
   "Email anggaragera@gmail.com": "Kirim email ke anggaragera@gmail.com",
   // Intro
   "Reading the problem first.": "Pahami dulu masalahnya.",

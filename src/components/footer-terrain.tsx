@@ -27,26 +27,31 @@ export function FooterTerrain() {
       ctx.clearRect(0, 0, w, h);
       const horizon = h * 0.34, fov = h * 0.9;
       const glow = ctx.createRadialGradient(w / 2, horizon, 0, w / 2, horizon, w * 0.45);
-      glow.addColorStop(0, "rgba(31,111,235,0.14)");
+      glow.addColorStop(0, "rgba(31,111,235,0.32)");
+      glow.addColorStop(0.45, "rgba(31,111,235,0.10)");
       glow.addColorStop(1, "rgba(31,111,235,0)");
       ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+      const ground = ctx.createLinearGradient(0, horizon, 0, h);
+      ground.addColorStop(0, "rgba(10,10,10,0)");
+      ground.addColorStop(1, "rgba(10,10,10,0.10)");
+      ctx.fillStyle = ground; ctx.fillRect(0, horizon, w, h - horizon);
       const flow = (t * 0.35) % 1;
       for (let r = ROWS; r >= 1; r--) {
         const z = (r - flow) * 0.9 + 1.4;
         const depth = 1 - r / ROWS;
         ctx.beginPath();
         for (let c = 0; c <= COLS; c++) {
-          const x = (c / COLS - 0.5) * z * 2.4;
+          const x = (c / COLS - 0.5) * z * (w / fov) * 1.2;
           const y = 1.8 - height(x, z + t * 0.35, t);
           const sx = w / 2 + (x / z) * fov, sy = horizon + (y / z) * fov;
           if (c) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy);
         }
-        ctx.strokeStyle = `rgba(10,10,10,${0.04 + depth * depth * 0.32})`;
+        ctx.strokeStyle = r % 6 === 0 ? `rgba(31,111,235,${0.15 + depth * 0.55})` : `rgba(10,10,10,${0.08 + depth * depth * 0.5})`;
         ctx.lineWidth = 0.6 + depth;
         ctx.stroke();
       }
-      ctx.fillStyle = "rgba(31,111,235,.9)";
-      ctx.fillRect(w / 2 - 1, horizon - 1, 2, 2);
+      ctx.fillStyle = "rgba(31,111,235,.95)";
+      ctx.beginPath(); ctx.arc(w / 2, horizon, 2.5 + Math.sin(t * 2) * 1, 0, Math.PI * 2); ctx.fill();
     };
     const loop = (ms: number) => { draw(ms); if (running) raf = requestAnimationFrame(loop); };
     resize();

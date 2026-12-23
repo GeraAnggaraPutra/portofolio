@@ -20,16 +20,16 @@ function BackToTop() {
 
 export function Footer({ variant = "default" }: { variant?: "default" | "contact" }) {
   if (variant === "contact") {
-    const line = "anggaragera@gmail.com";
+    const words = ["Reliable systems", "Clear APIs", "Calm production", "Built in Go"];
     return (
       <footer className={styles.contactFooter}>
-        <a href="mailto:anggaragera@gmail.com" className={styles.mailBand} aria-label="Email anggaragera@gmail.com">
-          <span className={styles.mailTrack} aria-hidden="true">
-            {Array.from({ length: 6 }, (_, i) => <span key={i}>{line}<i>✳</i></span>)}
+        <div className={styles.mailBand} aria-hidden="true">
+          <span className={styles.mailTrack}>
+            {[0, 1, 2].flatMap(n => words.map(w => <span key={`${n}-${w}`}>{w}<i>✳</i></span>))}
           </span>
-        </a>
+        </div>
         <div className={styles.contactRow}>
-          <BackToTop />
+          <p className={styles.sign}>Gera Anggara Putra · Go backend engineer</p>
           <nav aria-label="Social links" className={styles.socials}>
             {channels.map(c => (
               <a key={c.label} href={c.href} target="_blank" rel="noopener noreferrer">

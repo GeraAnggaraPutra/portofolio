@@ -10,17 +10,17 @@
 
 .contactFooter { padding-block: clamp(3rem, 8vw, 7rem) 3rem; overflow: hidden; }
 .mailBand { display: block; overflow: hidden; border-block: 1px solid rgb(10 10 10 / 12%); padding-block: clamp(1rem, 2.5vw, 2rem); }
-.mailTrack { display: flex; width: max-content; animation: mail 32s linear infinite; }
-.mailBand:hover .mailTrack { animation-duration: 12s; }
+.mailTrack { display: flex; width: max-content; animation: mail 40s linear infinite; }
+.mailBand:hover .mailTrack { animation-play-state: paused; }
 .mailTrack span {
   display: flex; align-items: center; gap: .5em; padding-right: .5em;
   font-size: clamp(3rem, 9vw, 9rem); line-height: 1; letter-spacing: -.05em; font-weight: 400;
   color: transparent; -webkit-text-stroke: 1px #0a0a0a; transition: color .5s;
 }
-.mailBand:hover .mailTrack span { color: #0a0a0a; }
+.mailTrack span:hover { color: #0a0a0a; }
 .mailTrack i { font-style: normal; font-size: .4em; color: #1f6feb; -webkit-text-stroke: 0; animation: spin 6s linear infinite; }
 .contactRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2rem; padding: clamp(2rem, 5vw, 4rem) clamp(1.5rem, 8vw, 10rem) 0; }
-.contactRow .backToTop { font-size: clamp(1.5rem, 2.6vw, 2.6rem); }
+.sign { font-family: var(--font-plex-mono), monospace; font-size: .8rem; letter-spacing: .08em; color: #525252; }
 .socials { display: flex; gap: clamp(1rem, 3vw, 2.5rem); }
 .socials a { display: inline-flex; align-items: center; gap: .3rem; font-family: var(--font-plex-mono), monospace; font-size: .8rem; text-transform: uppercase; letter-spacing: .14em; color: #0a0a0a; }
 .socials a svg { transition: transform .3s; }
