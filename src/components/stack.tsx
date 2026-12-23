@@ -32,6 +32,7 @@ function Tracks({ activeX }: { activeX: number }) {
         <path d="M300 139 V172 Q300 202 331 202 H852 Q900 202 900 150" stroke="#777777" />
         <path d={mainTrack} stroke="url(#stack-track-ink)" />
         <path d={mainTrack} stroke="#171717" strokeWidth="6" clipPath="url(#stack-signal)" />
+        <path className={styles.pulse} d={mainTrack} stroke="#171717" strokeWidth="3" pathLength={1000} strokeDasharray="60 940" />
       </g>
     </svg>
   );
@@ -81,7 +82,7 @@ export function TechStack() {
                   <div id={panelId} hidden={!active} className={styles.panel}>
                     <div className={styles.ticket} aria-hidden="true"><Icon size={18} />{group.title}</div>
                     <ul className={styles.tools} aria-label={`${group.title} tools`}>
-                      {group.items.map(item => <li key={item}>{item}</li>)}
+                      {group.items.map((item, i) => <li key={item} style={{ "--i": i } as CSSProperties}>{item}</li>)}
                     </ul>
                   </div>
                 </div>

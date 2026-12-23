@@ -227,3 +227,12 @@
   .signal, .mobileSignal, .marker, .name { transition: none; }
   .tools { animation: none; }
 }
+
+/* A data packet that keeps travelling the line. */
+.pulse { animation: stack-pulse 4.5s linear infinite; filter: drop-shadow(0 0 4px #0006); }
+@keyframes stack-pulse { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+/* Tools arrive one by one, like stops being announced. */
+.tools li { animation: tool-in 520ms cubic-bezier(.22,1,.36,1) both; animation-delay: calc(var(--i, 0) * 55ms); }
+@keyframes tool-in { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.control:hover .marker, .control input:checked + .face .marker { transform: scale(1.25); transition: transform .3s cubic-bezier(.22,1,.36,1); }
+@media (prefers-reduced-motion: reduce) { .pulse, .tools li { animation: none; } }

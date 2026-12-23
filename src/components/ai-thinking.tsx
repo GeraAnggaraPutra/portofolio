@@ -27,7 +27,7 @@ function Shimmer({ text }: { text: string }) {
   return <span className={styles.shimmer} aria-hidden="true">{[...text].map((c, i) => <span key={i} style={{ animationDelay: `${i * .035}s` }}>{c}</span>)}</span>;
 }
 
-const heroThoughts = ["Thinking about payroll edge cases…", "Reconciling offline clock events…", "Checking approval boundaries…", "Tracing a request across four services…"];
+const heroThoughts = ["Reading the failure modes…", "Making retries idempotent…", "Drawing service boundaries…", "Adding the signals to debug it…"];
 
 export function HeroThinking() {
   const [i, setI] = useState(0);
@@ -44,7 +44,7 @@ export function HeroThinking() {
     <div ref={ref} className="mono mt-6 flex min-h-6 items-center gap-2 text-[0.78rem] sm:text-sm" role="status" aria-live="polite">
       <Sparkles size={15} className="shrink-0 text-amber-300" aria-hidden="true" />
       {done
-        ? <span className="text-zinc-400">Thought for 7.2s <span className="text-zinc-600">·</span> <span className="text-zinc-300">4 services, retry-safe by design</span></span>
+        ? <span className="text-zinc-400">Thought for 7.2s <span className="text-zinc-600">·</span> <span className="text-zinc-300">correct, observable, recoverable</span></span>
         : <><span className="sr-only">Thinking</span><Shimmer text={heroThoughts[i]} /></>}
     </div>
   );

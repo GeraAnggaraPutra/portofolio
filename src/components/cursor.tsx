@@ -22,7 +22,6 @@ export function Cursor() {
     const canvas = canvasRef.current;
     if (!dot || !ring || !canvas) return;
 
-    document.documentElement.style.cursor = "none";
 
     // Canvas setup
     const ctx = canvas.getContext("2d")!;
@@ -53,7 +52,7 @@ export function Cursor() {
         p.vy += 0.04; // slight gravity
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r * (1 - t * 0.6), 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(251,191,36,${(1 - t) * 0.65})`;
+        ctx.fillStyle = `rgba(23,23,23,${(1 - t) * 0.45})`;
         ctx.fill();
       }
       raf = requestAnimationFrame(drawParticles);

@@ -6,13 +6,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Check,
-  ChevronDown,
-  Compass,
   Crosshair,
   Droplets,
-  Flag,
-  Leaf,
   Pause,
   Play,
   RotateCcw,
@@ -26,7 +21,6 @@ import {
 import {
   actionLabel,
   advance,
-  clamp,
   distance,
   newRun,
   objective,
@@ -49,7 +43,6 @@ import { PlanetObservatory } from "./planet-observatory";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { HoverScramble } from "./scramble-text";
 
-const icons = [Waves, Flag, Leaf, Compass];
 const directions = { up: ArrowUp, left: ArrowLeft, down: ArrowDown, right: ArrowRight };
 const keys: Record<string, Direction> = {
   ArrowUp: "up",
@@ -669,50 +662,6 @@ export function GameArcade() {
         </p>
       </div>
       <div className={styles.arcade}>
-        <div className={styles.shelf} role="group" aria-label="Choose a game">
-          {worlds.map((item, i) => {
-            const Icon = icons[i];
-            return (
-              <button
-                type="button"
-                key={item.id}
-                aria-pressed={i === selected}
-                onClick={() => setSelected(i)}
-              >
-                <span
-                  className={styles.thumb}
-                  style={{ backgroundImage: `url('/games/${item.image}.webp')` }}
-                />
-                <span>
-                  <small>{item.region}</small>
-                  <b>{item.title}</b>
-                </span>
-                {i === selected ? <Check size={14} /> : <Icon size={14} />}
-              </button>
-            );
-          })}
-          <button type="button" aria-pressed={selected === worlds.length} onClick={() => setSelected(worlds.length)}>
-            <span className={styles.thumb} style={{ backgroundImage: "url('/games/cosmos.webp')" }} />
-            <span><small>A quiet solar system</small><b>Planet Observatory</b></span>
-            {selected === worlds.length ? <Check size={14} /> : <Compass size={14} />}
-          </button>
-        </div>
-        <label className={styles.picker}>
-          <Compass size={18} />
-          <span>Choose a world</span>
-          <select
-            value={selected}
-            onChange={(e) => setSelected(clamp(Number(e.target.value), 0, worlds.length))}
-          >
-            {worlds.map((item, i) => (
-              <option key={item.id} value={i}>
-                {item.title}
-              </option>
-            ))}
-            <option value={worlds.length}>Planet Observatory</option>
-          </select>
-          <ChevronDown size={16} />
-        </label>
         {selected === worlds.length ? <PlanetObservatory /> : <GameSession key={world.id} world={world} run={sessions[selected]} />}
       </div>
     </section>

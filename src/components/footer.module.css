@@ -87,7 +87,8 @@
   align-items: center;
   gap: 0.42em;
   width: fit-content;
-  color: #0d0d0d;
+  color: #ffffff;
+  text-shadow: 0 2px 24px rgb(0 0 0 / 45%);
   font-size: clamp(2rem, 3.55vw, 4.25rem);
   font-weight: 550;
   line-height: 1.12;
@@ -106,7 +107,7 @@
   flex: none;
   width: max(44px, 1.12em);
   aspect-ratio: 1;
-  border: 1px solid rgb(255 241 220 / 68%);
+  border: 1px solid rgb(255 255 255 / 85%);
   border-radius: 50%;
 }
 

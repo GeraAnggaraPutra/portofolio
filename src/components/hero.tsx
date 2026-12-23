@@ -1,5 +1,7 @@
 "use client";
 
+import { HoverScramble } from "./scramble-text";
+
 import { HeroThinking } from "./ai-thinking";
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -42,8 +44,12 @@ export function Hero() {
         <div className="grid items-start gap-8 lg:grid-cols-[1.06fr_0.94fr] lg:gap-12">
           <div className="max-w-3xl">
             <div className="mb-7 flex flex-wrap items-center gap-3 text-[0.65rem] font-medium uppercase tracking-[0.23em] text-zinc-400 sm:mb-9">
-              <span className="flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2 text-emerald-300">
-                <span className="size-1.5 rounded-full bg-emerald-400" /> Open to opportunities
+              <span className="open-badge relative flex items-center gap-2.5 overflow-hidden rounded-full border border-white/20 bg-white/[0.04] px-3.5 py-2 text-white">
+                <span className="relative flex size-2" aria-hidden="true">
+                  <span className="absolute inset-0 animate-ping rounded-full bg-[#16a34a] opacity-60 motion-reduce:animate-none" />
+                  <span className="relative size-2 rounded-full bg-[#16a34a]" />
+                </span>
+                <HoverScramble text="Open to opportunities" />
               </span>
               <span className="mono">Go backend engineer</span>
             </div>
