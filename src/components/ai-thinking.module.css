@@ -1,0 +1,12 @@
+.shimmer span{animation:wave 1.7s ease-in-out infinite;color:#8a826f}
+@keyframes wave{0%,100%{color:#8a826f}40%{color:#f3d59b;text-shadow:0 0 14px #e2b98055}}
+.dot{display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:#e2b980;animation:blink 1s ease-in-out infinite;vertical-align:middle}
+.dot:nth-child(2){animation-delay:.18s}.dot:nth-child(3){animation-delay:.36s}
+@keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+.line{opacity:0;transform:translateY(5px);transition:opacity .45s ease,transform .45s ease}
+.line[data-on=true]{opacity:1;transform:none}
+.caret::after{content:"";display:inline-block;width:.5em;height:1em;margin-left:2px;vertical-align:-.15em;background:#e2b980;animation:blink 1s steps(2) infinite}
+.stage{flex:1 1 0;min-width:0;border:1px solid #ffffff1a;border-radius:.75rem;padding:.7rem .5rem;text-align:center;font-size:.72rem;color:#a1a1aa;transition:border-color .3s,background-color .3s,color .3s}
+.stage[data-on=true]{border-color:#e2b98088;background:#e2b9801a;color:#f5deb0}
+.stage[data-done=true]{color:#d4d4d8}
+@media(prefers-reduced-motion:reduce){.shimmer span,.dot,.caret::after{animation:none}.line{transition:none}}

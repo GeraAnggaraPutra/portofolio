@@ -1,5 +1,6 @@
 "use client";
 
+import { HeroThinking } from "./ai-thinking";
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight } from "lucide-react";
@@ -49,6 +50,7 @@ export function Hero() {
             <h1 className="max-w-[12ch] text-balance text-[clamp(3.15rem,6.2vw,6.2rem)] font-semibold leading-[0.91] tracking-[-0.075em] text-white">
               <span className={editorial.line}>Complex rules.</span><span className={`${editorial.line} ${editorial.gold}`}>Calm systems.</span>
             </h1>
+            <HeroThinking />
             <p className="mt-7 max-w-xl text-base leading-8 text-zinc-300 sm:mt-9 sm:text-lg sm:leading-9">
               I&apos;m Gera Anggara Putra. I build Go services for HRIS, payments, and operations where correctness, resilience, and clear production signals matter.
             </p>

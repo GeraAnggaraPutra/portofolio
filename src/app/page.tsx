@@ -2,6 +2,7 @@ import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import { GameArcade } from "@/components/game-arcade";
 import { About } from "@/components/about";
 import { Contact } from "@/components/contact";
+import { AskBackend } from "@/components/ai-thinking";
 import { CareerTimeline } from "@/components/career-timeline";
 import { Footer } from "@/components/footer";
 import { Hero } from "@/components/hero";
@@ -24,6 +25,7 @@ export default function Home() {
           <TechStack />
           <Education />
           <GameArcade />
+          <AskBackend />
           <Contact />
         </main>
         <Footer />

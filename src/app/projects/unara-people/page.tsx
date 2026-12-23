@@ -17,6 +17,7 @@ import { ProjectStory } from "@/components/project-preview";
 import { ProjectLinks } from "@/components/project-links";
 import { ApprovalDemo } from "@/components/approval-demo";
 import { SystemExplorer } from "@/components/system-explorer";
+import { GatewayTrace, ThoughtProcess } from "@/components/ai-thinking";
 import { projects } from "@/data/portfolio";
 
 export const metadata: Metadata = {
@@ -204,24 +205,32 @@ const designDecisions = [
     constraint: "An employee's shift, location rules, approval route, and company context can change. A transaction needs the rules effective for that decision.",
     decision: "Master Service owns policy and reference data. Transaction Service requests that context and stores the event or result it produces.",
     consequence: "Operational records do not depend on a second, drifting copy of HR policy.",
+    seconds: "3.1s",
+    thoughts: ["Shift, location, approver, and company can all change after setup.", "Copying policy into Transaction Service would drift silently.", "So Transaction asks Master for the rules in effect at decision time.", "And stores only the event or result it produced."],
   },
   {
     number: "02", category: "Offline attendance", title: "Reconnect without rewriting the rules.",
     constraint: "A clock event may arrive after capture, out of network order, or more than once after a retry.",
     decision: "Use a scoped offline token, signed event data, time and identity checks, and a client event ID. Valid events enter the shared clock processing path.",
     consequence: "The system preserves when the action happened and when it was received, while rejecting duplicate submissions.",
+    seconds: "3.4s",
+    thoughts: ["A device can reconnect late, out of order, or retry the same event.", "A separate offline rule path would be a second source of truth.", "Sign the event, scope the token, check age and identity.", "Deduplicate by client event ID, then reuse the normal clock path."],
   },
   {
     number: "03", category: "Payroll accuracy", title: "Make the result explainable.",
     constraint: "Effective-dated pay, attendance, dependent formulas, tax modes, and partial failures all affect the final amount.",
     decision: "Order formula dependencies, save calculated components and context as a snapshot, expose progress, and allow failed employees to be retried.",
     consequence: "Reports and exports use the stored payroll result instead of silently recalculating it later.",
+    seconds: "4.2s",
+    thoughts: ["Formulas depend on each other, and tax can change the gross-up bracket.", "A wrong order or a hidden recalculation changes money quietly.", "Sort dependencies, iterate the tax allowance, round by rule.", "Persist components with their context, so every amount can be explained."],
   },
   {
     number: "04", category: "Performance processing", title: "Why PostgreSQL jobs instead of RabbitMQ?",
     constraint: "Repeated changes for one employee and period must merge into the latest requested calculation, while results and delivery state remain traceable.",
     decision: "Keep versioned jobs in PostgreSQL, claim batches with SKIP LOCKED, and save each calculated result with its outbox entry in one SQL statement.",
     consequence: "A broker could distribute messages, but would not replace the calculation state or the result-to-outbox consistency boundary. Queue age and delivery failures remain visible in metrics.",
+    seconds: "3.6s",
+    thoughts: ["Ten changes for one employee should mean one calculation, not ten.", "A broker moves messages but keeps no calculation state.", "Versioned jobs in PostgreSQL, claimed with SKIP LOCKED.", "Result and outbox saved in one statement: no lost or phantom delivery."],
   },
 ];
 
@@ -389,6 +398,7 @@ export default function UnaraPeopleCaseStudy() {
               </article>
             ))}
           </div>
+          <GatewayTrace />
           <p className="mt-5 text-sm leading-7 text-zinc-400">Permissions are modelled as menu and control pairs per role. The gateway checks them before proxying, the web app builds its sidebar from the same rules, and Report Service applies separate read and export levels.</p>
         </section>
 
@@ -577,6 +587,7 @@ export default function UnaraPeopleCaseStudy() {
                   <div><p className="mono text-[0.6rem] uppercase tracking-[0.2em] text-zinc-500">Decision</p><p className="mt-2 text-sm leading-7 text-zinc-300">{item.decision}</p></div>
                 </div>
                 <div className="border-t border-white/[0.07] bg-amber-300/[0.045] px-6 py-4 text-sm leading-6 text-amber-100/80 sm:px-8"><span className="mono mr-3 text-[0.6rem] uppercase tracking-[0.16em] text-amber-300">Why it matters</span>{item.consequence}</div>
+                <ThoughtProcess thoughts={item.thoughts} seconds={item.seconds} />
               </article>
             ))}
           </div>
