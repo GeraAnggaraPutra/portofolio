@@ -35,15 +35,7 @@ export function ContactHero() {
 
   return (
     <section className="container-x relative flex min-h-[100svh] flex-col justify-center pb-16 pt-32" aria-labelledby="contact-page-title">
-      <motion.div {...fade(.1)} className="mono flex items-center gap-3 text-xs uppercase tracking-[0.2em] text-zinc-500">
-        <span className="relative flex size-2" aria-hidden="true">
-          <span className="absolute inset-0 animate-ping rounded-full bg-[#16a34a] opacity-60 motion-reduce:animate-none" />
-          <span className="relative size-2 rounded-full bg-[#16a34a]" />
-        </span>
-        Available for backend roles
-      </motion.div>
-
-      <h1 id="contact-page-title" className="mt-8 text-[clamp(4.5rem,17vw,16rem)] font-normal leading-[0.88] tracking-[-0.07em] text-white">
+      <h1 id="contact-page-title" className="text-[clamp(4.5rem,17vw,16rem)] font-normal leading-[0.88] tracking-[-0.07em] text-white">
         {HEADLINE.map((word, w) => (
           <span key={word} className="block overflow-hidden pb-[0.06em]">
             <span className="inline-flex">
