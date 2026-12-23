@@ -29,6 +29,7 @@ const project = projects[0];
 
 const caseSections = [
   ["Architecture", "architecture-title"],
+  ["Security", "security-title"],
   ["Explore the system", "system-explorer"],
   ["Approvals", "approvals-title"],
   ["Try the workflow", "approval-demo"],
@@ -37,8 +38,11 @@ const caseSections = [
   ["Performance", "performance-title"],
   ["Payroll", "payroll-title"],
   ["Report", "report-title"],
+  ["People", "people-title"],
+  ["Hard problem", "hard-problem-title"],
   ["Decisions", "decisions-title"],
   ["Reliability", "integrity-title"],
+  ["Practice", "practice-title"],
 ] as const;
 
 const services = [
@@ -221,6 +225,87 @@ const designDecisions = [
   },
 ];
 
+const scale = [
+  ["4", "Go services behind one gateway"],
+  ["5", "request types on one approval lifecycle"],
+  ["26K+", "attendance rows in a single streamed export"],
+  ["14", "report types: Excel, PDF, bank, DJP"],
+  ["11", "KPI metrics computed from attendance"],
+  ["50", "per-employee PAYFIELD slots for formulas"],
+] as const;
+
+const securityCards = [
+  {
+    title: "Identity is injected, never trusted",
+    detail: "The gateway strips any identity headers a client sends, introspects the session with Master Service under a short timeout, then injects user, company, session, and employee context. Upstream services rely on that context instead of re-validating tokens.",
+  },
+  {
+    title: "Signed, replay-resistant service calls",
+    detail: "Every upstream request carries an HMAC-SHA256 signature over method, path, timestamp, and a random nonce, so services reject requests that bypass the gateway or replay an old one. Internal endpoints additionally require an internal API key, and the gateway refuses to start without its secret.",
+  },
+  {
+    title: "Revocable sessions, not stateless JWTs",
+    detail: "Sessions live in Master Service, so logout and access removal take effect immediately. Login issues access and refresh tokens; password recovery uses OTP, onboarding uses invitations, and administrators sign in through a separate flow.",
+  },
+  {
+    title: "Tenancy enforced in every query",
+    detail: "Company scope comes only from the gateway's company header, never from a request body, and every repository filters by it. One user can work across several companies through explicit company access, while each company's data stays isolated.",
+  },
+  {
+    title: "Traffic that degrades gracefully",
+    detail: "A two-layer token bucket limits per client IP (using the trusted right-most forwarded address) and per user. Per-upstream circuit breakers, proxy timeouts, upload limits, and a connection pool keep one slow dependency from taking the gateway down with it.",
+  },
+  {
+    title: "Files through short-lived URLs",
+    detail: "Services stay stateless with no local disk. Clients receive signed URLs that expire in minutes, uploads go through presigned PUT or server-side multipart, and the database stores paths, never URLs. Exports land in a temporary location and are promoted only on success, so a failed job never exposes a corrupt file.",
+  },
+];
+
+const payrollEngine = [
+  ["Exact money arithmetic", "The formula engine evaluates with decimal arithmetic instead of floats, supports comparisons, AND/OR, IIF, DATEDIFF, and date helpers, and resolves conditional $VARIABLES by first match."],
+  ["Dependency-ordered components", "Components reference each other with @CODE. A dependency graph is sorted with Kahn's algorithm before evaluation, and a cycle is rejected with an explicit error instead of producing a wrong amount."],
+  ["Overrides with an audit trail", "Per-employee overrides follow a fixed priority (fixed value, default, override formula, master formula) and every change keeps a before-and-after log."],
+  ["Tax mode per employee", "GROSS deducts PPh21, TAX_BORNE calculates without deducting, and NET grosses up iteratively, capped at ten passes, because the allowance can move income into another TER bracket."],
+  ["One run per period", "A second process request for a running period returns 409. Employees are processed independently, so one failure is recorded and retried without stopping the rest."],
+  ["Missing data is a failure, not zero", "An employee without attendance results fails visibly. Results are upserted per cycle with formula context, attendance breakdown, PTKP, TER category, and rate stored as a snapshot."],
+] as const;
+
+const attendanceMetrics = [
+  "Day metrics such as TCD, TWD, and AWD respect join and end dates, holidays, OFF days, and attendance statuses; admin overrides win over raw facts.",
+  "Overtime is converted per approved day: minimum minutes, deductions, rounding with a cap, then hours, with separate rules for holidays and normal days.",
+  "Lateness and early leave are stored as TARDINESS and UNDERTIME minutes, both before and after overrides.",
+  "Metrics are stored as key-value rows, so a new attendance code becomes a formula token without a schema change.",
+];
+
+const payrollOutputs = [
+  {
+    title: "Period close and the next cycle",
+    detail: "Closing checks that no run is active and every eligible employee has a result, then locks the cycle, advances dates by the period frequency with end-of-month handling (31 Aug becomes 30 Sep), opens the next cycle, and resets one-off overrides such as bonuses or THR.",
+  },
+  {
+    title: "Bank transfer files",
+    detail: "A four-step flow filters, selects, previews, and exports files in BCA, BRI, and MCM formats, split per company account, with an exception report for rows that cannot be paid.",
+  },
+  {
+    title: "Coretax reporting",
+    detail: "Tax exports produce BPMP XML or Excel, use NPWP with NIK as fallback, and split files per tax location into a ZIP archive when a company reports under several employer IDs.",
+  },
+];
+
+const peopleCards = [
+  { title: "Career history with effective dates", detail: "Promotions, transfers, status changes, and resignations are recorded as career transitions, individually or by bulk upload, instead of editing an employee's department in place." },
+  { title: "Contracts and offboarding", detail: "Contract PDFs are generated from templates with placeholders, expiring contracts are reported and notified to HR, and offboarding uses a pay-through date. Employees are deactivated, never hard-deleted." },
+  { title: "KPI hierarchy", detail: "Strategic objectives break down into KPIs and metrics in a balanced-scorecard structure. Scores are pro-rated for mid-period joiners and leavers, and KPI values cannot be edited by hand." },
+  { title: "Notifications that lead somewhere", detail: "Push notifications through FCM, an in-app inbox with unread badges and deep links, and email for invitations, OTP, and resets. A device registers for push when the user signs in on it." },
+];
+
+const practice = [
+  ["Clean architecture", "Domain, application, presentation, and infrastructure layers in every service; one use case per file and no interface that has only one implementation."],
+  ["Service-owned data", "Each service has its own PostgreSQL database and module. Cross-service data moves through internal APIs, never direct queries."],
+  ["Safe writes", "Every create, update, and delete runs inside a transaction helper that rolls back on error; soft delete is the default, with hard delete reserved for deliberate, guarded cases."],
+  ["Repeatable changes", "golang-migrate up/down migrations, generated Swagger aggregated at the gateway, race-detector tests, and a pull request checklist."],
+] as const;
+
 function SectionHeading({ id, eyebrow, title, description }: { id: string; eyebrow: string; title: string; description: string }) {
   return (
     <div className="max-w-3xl">
@@ -259,6 +344,14 @@ export default function UnaraPeopleCaseStudy() {
             <div><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">My scope</span><p className="mt-2 text-sm font-medium text-zinc-200">Four application services</p></div>
             <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0"><span className="mono text-[0.62rem] uppercase tracking-[0.18em] text-amber-300">Operations</span><p className="mt-2 text-sm font-medium text-zinc-200">One observability stack</p></div>
           </div>
+          <dl className="mt-4 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:grid-cols-3">
+            {scale.map(([value, label]) => (
+              <div key={label} className="bg-[#100e0b] p-4 sm:p-5">
+                <dt className="sr-only">{label}</dt>
+                <dd><span className="block text-2xl font-semibold tracking-tight text-amber-200 sm:text-3xl">{value}</span><span className="mt-1 block text-xs leading-5 text-zinc-400">{label}</span></dd>
+              </div>
+            ))}
+          </dl>
           <div className="mt-8 flex flex-wrap gap-2">
             {project.stack.map((item) => <span key={item} className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-300">{item}</span>)}
           </div>
@@ -285,6 +378,20 @@ export default function UnaraPeopleCaseStudy() {
             ))}
           </div>
           <p className="mt-5 text-xs leading-6 text-zinc-500">Client → API Gateway → domain service · Master outbox → Transaction inbox → recalculation job → result + outbox → Report read model · metrics and logs → observability</p>
+        </section>
+
+        <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="security-title">
+          <SectionHeading id="security-title" eyebrow="Security and tenancy" title="Every request proves where it came from." description="Clients reach the system only through the gateway. Trust is established once at the edge, carried as signed context, and enforced again in every company-scoped query." />
+          <div className="mt-9 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {securityCards.map(({ title, detail }) => (
+              <article key={title} className="rounded-2xl border border-white/10 bg-[#111612]/80 p-6 transition-colors hover:border-amber-400/30">
+                <ShieldCheck size={20} className="text-amber-300" aria-hidden="true" />
+                <h3 className="mt-4 text-base font-semibold text-white">{title}</h3>
+                <p className="mt-2 text-sm leading-7 text-zinc-400">{detail}</p>
+              </article>
+            ))}
+          </div>
+          <p className="mt-5 text-sm leading-7 text-zinc-400">Permissions are modelled as menu and control pairs per role. The gateway checks them before proxying, the web app builds its sidebar from the same rules, and Report Service applies separate read and export levels.</p>
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="approvals-title">
@@ -319,9 +426,10 @@ export default function UnaraPeopleCaseStudy() {
             <article className="rounded-2xl border border-emerald-400/15 bg-emerald-400/[0.045] p-5 sm:p-6">
               <Database size={20} className="text-emerald-300" aria-hidden="true" />
               <h3 className="mt-4 text-base font-semibold text-white">Leave balance follows the decision</h3>
-              <p className="mt-2 text-sm leading-7 text-zinc-400">Master Service keeps the balance ledger: submitted days are held, final approval commits them, rejection or cancellation releases them, and revisions adjust the allocation.</p>
+              <p className="mt-2 text-sm leading-7 text-zinc-400">Master Service keeps the balance ledger: submitted days are held, final approval commits them, rejection or cancellation releases them, and revisions adjust the allocation. The hold, commit, and release protocol spans two services, so a balance cannot be booked twice.</p>
             </article>
           </div>
+          <p className="mt-5 text-sm leading-7 text-zinc-400">Approval flows are configured per company and request type, with levels resolved by position, specific employee, or company scope. Drafts stay private to the employee, submitted requests can be cancelled until a decision, and HR sees every request type in one submission view with export.</p>
         </section>
 
         <ProjectStory project={project} />
@@ -338,6 +446,18 @@ export default function UnaraPeopleCaseStudy() {
                 <p className="mt-3 text-sm leading-7 text-zinc-400">{detail}</p>
               </article>
             ))}
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <article className="rounded-2xl border border-cyan-400/15 bg-cyan-400/[0.045] p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">The shift is fixed at clock-in</h3>
+              <p className="mt-2 text-sm leading-7 text-zinc-400">Clock-in reads fresh shift context, bypassing the cache, and stores the shift it used. Clock-out evaluates against that stored shift, so a schedule edit in the middle of the day cannot rewrite how the day is judged. GPS radius rules apply unless an approved WFH or a flexible-location rule says otherwise.</p>
+            </article>
+            <article className="rounded-2xl border border-white/10 bg-white/[0.025] p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">From raw clocks to payroll metrics</h3>
+              <ul className="mt-3 space-y-2 text-sm leading-7 text-zinc-400">
+                {attendanceMetrics.map((item) => <li key={item} className="flex gap-3"><span className="mt-3 h-1 w-1 shrink-0 rounded-full bg-cyan-300" aria-hidden="true" />{item}</li>)}
+              </ul>
+            </article>
           </div>
           <p className="mt-5 text-sm leading-7 text-zinc-400">Daily summaries, attendance reports, and audited corrections complete the operational flow; attendance metrics also feed payroll calculation.</p>
         </section>
@@ -382,6 +502,24 @@ export default function UnaraPeopleCaseStudy() {
               </li>
             ))}
           </ol>
+          <h3 className="mt-12 text-xl font-semibold text-white">Inside the calculation engine</h3>
+          <div className="mt-5 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {payrollEngine.map(([title, detail]) => (
+              <article key={title} className="rounded-2xl border border-amber-300/15 bg-amber-300/[0.04] p-5 sm:p-6">
+                <h4 className="text-base font-semibold text-white">{title}</h4>
+                <p className="mt-2 text-sm leading-7 text-zinc-400">{detail}</p>
+              </article>
+            ))}
+          </div>
+          <h3 className="mt-12 text-xl font-semibold text-white">After the numbers are right</h3>
+          <div className="mt-5 grid gap-3 lg:grid-cols-3">
+            {payrollOutputs.map(({ title, detail }) => (
+              <article key={title} className="rounded-2xl border border-white/10 bg-[#14130f]/90 p-6">
+                <h4 className="text-base font-semibold text-white">{title}</h4>
+                <p className="mt-2 text-sm leading-7 text-zinc-400">{detail}</p>
+              </article>
+            ))}
+          </div>
           <p className="mt-5 text-xs leading-6 text-zinc-500">NET mode iterates the tax allowance because gross-up can move taxable income into a different TER bracket. A failed employee can be inspected and reprocessed before the period is closed.</p>
         </section>
 
@@ -396,7 +534,35 @@ export default function UnaraPeopleCaseStudy() {
               </article>
             ))}
           </div>
-          <p className="mt-5 text-sm leading-7 text-zinc-400">If a ready payslip file is missing, the file endpoint schedules regeneration and responds that the document is being recreated.</p>
+          <p className="mt-5 text-sm leading-7 text-zinc-400">Payslips are available only for closed cycles and sit behind a second password that issues a short-lived token. A wrong payslip password returns 422 rather than 401, so the app does not sign the employee out. A database unique constraint prevents duplicate publication, the worker pool skips employees already published, and if a ready file is missing, the endpoint schedules regeneration and reports that the document is being recreated.</p>
+        </section>
+
+        <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="people-title">
+          <SectionHeading id="people-title" eyebrow="Around the core workflows" title="The records that make HR decisions defensible." description="Employee history, contracts, performance structure, and notifications connect the daily workflows to the people they affect." />
+          <div className="mt-9 grid gap-3 md:grid-cols-2">
+            {peopleCards.map(({ title, detail }) => (
+              <article key={title} className="rounded-2xl border border-white/10 bg-white/[0.025] p-6">
+                <h3 className="text-lg font-semibold text-white">{title}</h3>
+                <p className="mt-3 text-sm leading-7 text-zinc-400">{detail}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="hard-problem-title">
+          <SectionHeading id="hard-problem-title" eyebrow="Debugging story" title="When a 26K-row export stopped halfway." description="Large exports and payroll progress stream over SSE through the gateway. Long streams were being cut off mid-response, although the upstream service was still working." />
+          <ol className="mt-9 grid gap-3 lg:grid-cols-3">
+            {[
+              ["Symptom", "Exports of 26K+ attendance rows take more than a minute. Streams through the gateway ended early, and users received an incomplete download or a stalled progress bar."],
+              ["Cause", "The HTTP server's write timeout applies to the whole response. For a stream that legitimately runs longer than the timeout, Go closed the connection mid-stream."],
+              ["Fix", "Only for GET stream and download paths, the gateway clears the write deadline through http.ResponseController. The logging wrapper implements Unwrap() so the controller still reaches the real connection; every other route keeps its timeout."],
+            ].map(([title, detail], index) => (
+              <li key={title} className="rounded-2xl border border-white/10 bg-[#111612]/80 p-6">
+                <span className="mono text-xs text-amber-400">0{index + 1} / {title}</span>
+                <p className="mt-4 text-sm leading-7 text-zinc-300">{detail}</p>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="decisions-title">
@@ -439,8 +605,20 @@ export default function UnaraPeopleCaseStudy() {
             <article className="rounded-2xl border border-white/10 bg-[#111612]/70 p-6 sm:p-7">
               <Activity className="text-amber-400" size={23} aria-hidden="true" />
               <h3 className="mt-5 text-xl font-semibold text-white">Evidence in production</h3>
-              <p className="mt-3 text-sm leading-7 text-zinc-400">I built a provisioned Grafana, Prometheus, Loki, and Alloy stack with service and host metrics, clock and payroll panels, searchable logs, and alerts for availability, errors, latency, and capacity. Performance panels track ready jobs, oldest queue age, version lag, worker cycles, delivery outcomes, and calculation-to-delivery latency.</p>
+              <p className="mt-3 text-sm leading-7 text-zinc-400">I built a provisioned Grafana, Prometheus, Loki, and Alloy stack with service and host metrics, clock and payroll panels, searchable logs, and alerts for availability, a 5xx rate above 5%, p95 latency above 2 seconds, and disk capacity. Eleven dashboards are provisioned from JSON, and a propagated request ID connects one request across services in Loki. Performance panels track ready jobs, oldest queue age, version lag, worker cycles, delivery outcomes, and calculation-to-delivery latency.</p>
             </article>
+          </div>
+        </section>
+
+        <section className="border-t border-white/10 py-16 sm:py-20" aria-labelledby="practice-title">
+          <SectionHeading id="practice-title" eyebrow="Engineering practice" title="Conventions that keep four services readable." description="The services share one structure and one set of rules, so a change in one domain looks familiar in the others." />
+          <div className="mt-9 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+            {practice.map(([title, detail]) => (
+              <article key={title} className="rounded-2xl border border-white/10 bg-white/[0.025] p-6">
+                <h3 className="text-base font-semibold text-white">{title}</h3>
+                <p className="mt-3 text-sm leading-7 text-zinc-400">{detail}</p>
+              </article>
+            ))}
           </div>
         </section>
 

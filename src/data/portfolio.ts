@@ -113,7 +113,7 @@ export const projects: Project[] = [
       "Payroll and attendance workflows can fail halfway or silently duplicate when consistency is not designed in from the start.",
     impact:
       "Connected domain ownership, online and offline attendance, approvals, patrol sync, payroll, reporting read models, and traceable operations across four services.",
-    stack: ["Go", "PostgreSQL", "Redis", "SSE", "S3", "FCM", "Grafana", "Loki", "Prometheus"],
+    stack: ["Go", "Echo", "sqlx", "PostgreSQL", "Redis", "SSE", "S3-compatible storage", "FCM", "SMTP", "Docker Compose", "golang-migrate", "Swagger", "Grafana", "Loki", "Alloy", "Prometheus"],
     accent: "cyan",
     bullets: [
       "Built and integrated the API Gateway, Master Service, Transaction Service, Report Service, and observability stack, with clear ownership of policy, transactions, and reporting data.",
