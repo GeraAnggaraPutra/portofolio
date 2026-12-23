@@ -11,7 +11,7 @@ export function Footer() {
         <div className={styles.farValley} />
         <div className={styles.nearValley} />
       </div>
-      <a href="#home" className={styles.backToTop}>
+      <a href="#" className={styles.backToTop}>
         Back to the top
         <span className={styles.arrow} aria-hidden="true">
           <ArrowUp strokeWidth={1.25} />

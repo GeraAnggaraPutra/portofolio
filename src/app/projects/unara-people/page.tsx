@@ -636,7 +636,7 @@ export default function UnaraPeopleCaseStudy() {
             <p className="mono text-xs uppercase tracking-[0.2em] text-amber-400">From implementation to explanation</p>
             <p className="mt-3 max-w-xl text-lg leading-7 text-zinc-300">The work spans security, business correctness, mobile resilience, and the tools needed to understand a running system.</p>
           </div>
-          <Link href="/#contact" className="inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-400/10 px-5 py-3 text-sm font-semibold text-amber-100 transition hover:bg-amber-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
+          <Link href="/contact" className="inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-400/10 px-5 py-3 text-sm font-semibold text-amber-100 transition hover:bg-amber-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
             Let&apos;s talk backend <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
         </footer>

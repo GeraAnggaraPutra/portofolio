@@ -4,6 +4,7 @@ import styles from "./navbar-mist.module.css";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
 import { motion, useScroll, useSpring } from "framer-motion";
+import Link from "next/link";
 import { navItems } from "@/data/portfolio";
 import { cn } from "@/lib/cn";
 
@@ -19,23 +20,23 @@ export function Navbar() {
         <nav className={`${styles.bar} flex h-14 items-center justify-between rounded-xl border border-white/[0.1] bg-[#eeeeee]/90 px-5 shadow-[0_8px_32px_rgba(255, 255, 255,0.5)] backdrop-blur-md sm:px-8`}>
           <span className={styles.mist} aria-hidden="true" />
           {/* Logo */}
-          <a
-            href="#home"
+          <Link
+            href="/#home"
             className="py-3 text-sm font-semibold tracking-tight text-white transition hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
           >
             Gera Anggara<span className="text-amber-400">.</span>
-          </a>
+          </Link>
 
           {/* Nav links — desktop */}
           <div className="hidden items-center gap-8 lg:flex">
             {navItems.map((item) => (
-              <a
+              <Link
                 key={item.href}
                 href={item.href}
                 className="py-3 text-sm text-zinc-300 transition hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
               >
                 {item.label}
-              </a>
+              </Link>
             ))}
           </div>
 
@@ -72,7 +73,7 @@ export function Navbar() {
         >
           <div className="flex flex-col gap-0.5 px-5 pb-4 pt-2">
             {navItems.map((item) => (
-              <a
+              <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
@@ -80,7 +81,7 @@ export function Navbar() {
                 className="py-2.5 text-sm text-zinc-100 transition hover:text-white"
               >
                 {item.label}
-              </a>
+              </Link>
             ))}
           </div>
         </div>

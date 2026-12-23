@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { HoverScramble } from "./scramble-text";
 
 import { HeroThinking } from "./ai-thinking";
@@ -64,9 +65,9 @@ export function Hero() {
               <a href="#projects" className="group inline-flex min-h-12 items-center gap-2 rounded-full bg-amber-300 px-5 text-sm font-semibold text-[#ececec] transition-colors hover:bg-amber-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
                 Explore selected work <ArrowDownRight size={17} className="transition-transform group-hover:translate-x-0.5 group-hover:translate-y-0.5" aria-hidden="true" />
               </a>
-              <a href="#contact" className="inline-flex min-h-12 items-center gap-2 rounded-full border border-white/20 bg-white/[0.035] px-5 text-sm font-medium text-white transition-colors hover:border-white/40 hover:bg-white/[0.07] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
+              <Link href="/contact" className="inline-flex min-h-12 items-center gap-2 rounded-full border border-white/20 bg-white/[0.035] px-5 text-sm font-medium text-white transition-colors hover:border-white/40 hover:bg-white/[0.07] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
                 Get in touch <ArrowUpRight size={17} aria-hidden="true" />
-              </a>
+              </Link>
             </div>
             <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 border-t border-white/10 pt-5 text-xs text-zinc-400 sm:mt-10">
               <span><strong className="mr-2 font-medium text-zinc-200">3+ years</strong> building backend systems</span>

@@ -50,13 +50,13 @@ export type SkillGroup = {
 };
 
 export const navItems = [
-  { label: "About", href: "#about" },
-  { label: "Projects", href: "#projects" },
-  { label: "Experience", href: "#experience" },
-  { label: "Stack", href: "#stack" },
-  { label: "Explore", href: "#unwind" },
-  { label: "Contact", href: "#contact" },
-];
+  { label: "About", href: "/#about" },
+  { label: "Projects", href: "/#projects" },
+  { label: "Experience", href: "/#experience" },
+  { label: "Stack", href: "/#stack" },
+  { label: "Explore", href: "/#unwind" },
+  { label: "Contact", href: "/contact" },
+] as const;
 
 export const stats = [
   { value: "3+", label: "Years building backend systems" },
