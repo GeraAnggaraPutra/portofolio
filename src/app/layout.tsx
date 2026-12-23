@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Manrope } from "next/font/google";
 import { SitePreloader } from "@/components/site-preloader";
+import { LangLayer } from "@/components/lang-layer";
 import "./globals.css";
 
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"] });
@@ -24,9 +25,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="scroll-smooth">
+    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
       <body className={`${manrope.variable} ${plexMono.variable}`}>
         <SitePreloader />
+        <LangLayer />
         <a href="#main-content" className="skip-link">Skip to content</a>
         {/* Film-grain texture overlay — subtle premium feel */}
         <div

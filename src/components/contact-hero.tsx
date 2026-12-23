@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowDown, ArrowUpRight } from "lucide-react";
+import Link from "next/link";
+import { ArrowDown, ArrowLeft, ArrowUpRight } from "lucide-react";
 import { HoverScramble } from "./scramble-text";
 
 const HEADLINE = ["Let's", "talk."];
@@ -35,6 +36,11 @@ export function ContactHero() {
 
   return (
     <section className="container-x relative flex min-h-[100svh] flex-col justify-center pb-16 pt-32" aria-labelledby="contact-page-title">
+      <motion.div {...fade(0)}>
+        <Link href="/" aria-label="Back to home" className="group mb-10 inline-grid size-12 place-items-center rounded-full border border-white/20 text-white transition-colors hover:bg-white hover:text-black focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+          <ArrowLeft size={20} className="transition-transform duration-300 group-hover:-translate-x-0.5" aria-hidden="true" />
+        </Link>
+      </motion.div>
       <h1 id="contact-page-title" className="text-[clamp(4.5rem,17vw,16rem)] font-normal leading-[0.88] tracking-[-0.07em] text-white">
         {HEADLINE.map((word, w) => (
           <span key={word} className="block overflow-hidden pb-[0.06em]">

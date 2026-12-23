@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import styles from "./site-preloader.module.css";
+import { getLang, id as ID } from "@/lib/i18n";
 
 // Each thought is typed like a model reasoning out loud, then folds into the log above.
 const thoughts = [
@@ -34,7 +35,10 @@ export function SitePreloader() {
 
   useEffect(() => {
     if (!visible || !root.current) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches || performance.now() > 15000) { setVisible(false); return; }
+    // Play once per visit: a reload (for example after switching language) goes straight to the page.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || performance.now() > 15000 || sessionStorage.getItem("intro-seen")) { setVisible(false); return; }
+    sessionStorage.setItem("intro-seen", "1");
+    const tr = (x: string) => getLang() === "id" ? ID[x] ?? x : x;
     const element = root.current;
     const previousOverflow = document.body.style.overflow;
     const siblings = Array.from(document.body.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el !== element);
@@ -60,14 +64,16 @@ export function SitePreloader() {
       bar.current?.style.setProperty("transform", `scaleX(${p})`);
       let text: string;
       if (t >= schedule.finalAt) {
-        text = FINAL.slice(0, Math.floor((t - schedule.finalAt) / TYPE_MS));
+        const f = tr(FINAL);
+        text = f.slice(0, Math.ceil(Math.min(1, (t - schedule.finalAt) / (FINAL.length * TYPE_MS)) * f.length));
         setFinal(true);
       } else {
         let k = 0;
         while (k + 1 < schedule.plan.length && t >= schedule.plan[k + 1].start) k++;
         setIndex(k);
-        const { text: full, start: s } = schedule.plan[k];
-        text = full.slice(0, Math.max(0, Math.floor((t - s) / TYPE_MS)));
+        const { text: en, start: s } = schedule.plan[k];
+        const full = tr(en);
+        text = full.slice(0, Math.ceil(Math.max(0, Math.min(1, (t - s) / (en.length * TYPE_MS))) * full.length));
       }
       if (text !== last) { last = text; setTyped(text); }
       if (p < 1) frame = requestAnimationFrame(tick);

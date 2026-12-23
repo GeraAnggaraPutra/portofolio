@@ -5,6 +5,7 @@ import { Menu, X } from "lucide-react";
 import { useState } from "react";
 import { motion, useScroll, useSpring } from "framer-motion";
 import Link from "next/link";
+import { LangSwitch } from "./lang-layer";
 import { navItems } from "@/data/portfolio";
 import { cn } from "@/lib/cn";
 
@@ -41,7 +42,7 @@ export function Navbar() {
           </div>
 
           {/* Right spacer keeps links centered */}
-          <div className="hidden w-28 lg:block" />
+          <LangSwitch className="w-28 justify-end max-lg:ml-auto max-lg:mr-2 max-lg:w-auto" />
 
           {/* Hamburger — mobile */}
           <button

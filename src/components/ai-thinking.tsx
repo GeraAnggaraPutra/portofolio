@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Sparkles } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import styles from "./ai-thinking.module.css";
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -30,6 +31,7 @@ function Shimmer({ text }: { text: string }) {
 const heroThoughts = ["Reading the failure modes…", "Making retries idempotent…", "Drawing service boundaries…", "Adding the signals to debug it…"];
 
 export function HeroThinking() {
+  const t = useT();
   const [i, setI] = useState(0);
   const [done, setDone] = useState(false);
   const ref = useOnScreen(async alive => {
@@ -45,7 +47,7 @@ export function HeroThinking() {
       <Sparkles size={15} className="shrink-0 text-amber-300" aria-hidden="true" />
       {done
         ? <span className="text-zinc-400">Thought for 7.2s <span className="text-zinc-600">·</span> <span className="text-zinc-300">correct, observable, recoverable</span></span>
-        : <><span className="sr-only">Thinking</span><Shimmer text={heroThoughts[i]} /></>}
+        : <><span className="sr-only">Thinking</span><Shimmer text={t(heroThoughts[i])} /></>}
     </div>
   );
 }
@@ -100,9 +102,40 @@ const qa = [
     steps: ["Thinking like the client…", "Reviewing errors and contracts…"],
     a: "Predictable names, consistent error shapes with clear messages, pagination and filtering that behave the same everywhere, and documentation that is generated from the code so it never goes stale.",
   },
+  {
+    q: "How do you keep payroll calculations correct?",
+    steps: ["Listing every input to the run…", "Checking what can change mid-period…"],
+    a: "I treat a payroll run as a snapshot: inputs are locked when the run starts, each component is calculated from that snapshot, and the result is stored with the rules that produced it. Re-running gives the same answer, and corrections become a new, traceable run.",
+  },
+  {
+    q: "How do you stop two people taking the last item in stock?",
+    steps: ["Finding the race…", "Moving the check into the database…"],
+    a: "The stock check and the deduction happen in one statement or one locked transaction, never as a read in the app followed by a write. A constraint stops the count from going below zero, so the second request fails cleanly instead of overselling.",
+  },
+  {
+    q: "How do you design an approval workflow?",
+    steps: ["Mapping who can approve what…", "Modelling states and transitions…"],
+    a: "I model it as a state machine with explicit transitions, so a request can only move forward through allowed steps. Every decision is recorded with who made it and when, and the approver is resolved from rules rather than hard-coded names.",
+  },
+  {
+    q: "How do you handle recurring billing, like memberships?",
+    steps: ["Separating plans from charges…", "Planning for failed payments…"],
+    a: "Plans, subscriptions and charges are separate records. A scheduled job creates each charge once using an idempotency key, payment results update the subscription state, and failed payments follow a clear retry and grace-period path instead of silently expiring access.",
+  },
+  {
+    q: "What do you add before a service goes to production?",
+    steps: ["Thinking about the first incident…", "Checking what we can see…"],
+    a: "Structured logs with a request ID, metrics for latency and errors, health checks, sensible timeouts, and a dashboard someone can read at 3 a.m. Then migrations that can roll forward safely, and a short note on how to operate it.",
+  },
+  {
+    q: "How do you handle a large export without timing out?",
+    steps: ["Estimating the size…", "Moving work out of the request…"],
+    a: "The request only starts a job and returns an ID. A worker streams rows in batches, writes the file to storage, and reports progress, so the user can follow it, leave the page, and download the result when it is ready.",
+  },
 ] as const;
 
 export function AskBackend() {
+  const t = useT();
   const [active, setActive] = useState<number | null>(null);
   const [step, setStep] = useState("");
   const [answer, setAnswer] = useState("");
@@ -112,7 +145,7 @@ export function AskBackend() {
   const ask = async (k: number) => {
     const id = ++token.current, live = () => id === token.current;
     setActive(k); setAnswer("");
-    const { steps, a } = qa[k];
+    const steps = qa[k].steps.map(t), a = t(qa[k].a);
     if (reducedMotion()) { setAnswer(a); setPhase("done"); return; }
     setPhase("thinking");
     for (const s of steps) { if (!live()) return; setStep(s); await sleep(1000); }
@@ -153,7 +186,7 @@ export function AskBackend() {
                   : "Thought for 2.1s"}
               </p>
               <p className={`mt-3 text-sm leading-7 text-zinc-300 ${phase === "typing" ? styles.caret : ""}`}>{answer}</p>
-              <p className="sr-only" aria-live="polite" aria-atomic="true">{phase === "done" ? qa[active].a : ""}</p>
+              <p className="sr-only" aria-live="polite" aria-atomic="true">{phase === "done" ? t(qa[active].a) : ""}</p>
             </div>}
         </div>
       </div>

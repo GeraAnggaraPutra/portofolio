@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { getLang, translateDom } from "@/lib/i18n";
 
 /**
  * Site-wide scroll motion in the plabs spirit, added once instead of per section:
@@ -10,6 +11,7 @@ import { useEffect } from "react";
  */
 export function MotionLayer() {
   useEffect(() => {
+    if (getLang() === "id") translateDom(document.body);
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const headings = Array.from(document.querySelectorAll<HTMLElement>("main section h2:not([data-no-split])"));
     for (const h of headings) {
