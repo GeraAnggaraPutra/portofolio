@@ -10,11 +10,14 @@ import { Navbar } from "@/components/navbar";
 import { Projects } from "@/components/projects";
 import { TechStack } from "@/components/stack";
 import { Education } from "@/components/education";
+import { MotionLayer } from "@/components/motion-layer";
+import { ClosingLine } from "@/components/closing-line";
 
 export default function Home() {
   return (
     <>
       <AmbientBackdrop />
+      <MotionLayer />
       <div className="relative" style={{ zIndex: 2 }}>
         <Navbar />
         <main id="main-content">
@@ -27,6 +30,7 @@ export default function Home() {
           <GameArcade />
           <AskBackend />
           <Contact />
+          <ClosingLine />
         </main>
         <Footer />
       </div>
