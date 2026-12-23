@@ -76,24 +76,29 @@ export function ThoughtProcess({ thoughts, seconds }: { thoughts: readonly strin
 
 const qa = [
   {
-    q: "How do you stop payroll from paying twice?",
-    steps: ["Checking the period run lock…", "Reading how results are stored…"],
-    a: "Only one run can be active per payroll period; a second request gets 409. Results are upserted per cycle and employee, so a retry replaces a result instead of adding one, and a closed cycle cannot be reprocessed.",
+    q: "How do you make a retried request safe?",
+    steps: ["Looking for side effects…", "Choosing the idempotency boundary…"],
+    a: "I give the operation a stable key, enforce it with a unique constraint, and do the write and its state change in one transaction. A retry then finds the existing result instead of applying the change twice.",
   },
   {
-    q: "What happens to a clock-in with no signal?",
-    steps: ["Validating the offline token…", "Deduplicating client event IDs…"],
-    a: "The app records the event with its capture time under a scoped offline token and a signed payload. On reconnect I check signature, age, and identity, drop duplicates by client event ID, then run the same clock path as an online clock-in.",
+    q: "Queue or database jobs?",
+    steps: ["Weighing delivery against state…", "Checking what must stay consistent…"],
+    a: "If the work needs durable state, merging, or must commit with my data, I start with database jobs claimed with SKIP LOCKED plus an outbox. I add a broker when fan-out or throughput needs it, not before.",
   },
   {
-    q: "Why PostgreSQL jobs instead of a message broker?",
-    steps: ["Weighing broker semantics…", "Checking the consistency boundary…"],
-    a: "Repeated changes for one employee must merge into the latest calculation. Versioned jobs in PostgreSQL, claimed with SKIP LOCKED, keep that state; each result and its outbox entry are saved in one statement, which a broker alone would not give me.",
+    q: "How do you debug a production incident?",
+    steps: ["Finding the request ID…", "Correlating logs, metrics, and queries…"],
+    a: "Start from evidence: the request ID across service logs, then latency and error metrics around that time, then the slow or failing query. I fix the cause, add the signal that was missing, and write down what we learned.",
   },
   {
-    q: "How can an approver from another company decide?",
-    steps: ["Resolving the approval step…", "Separating identity from company scope…"],
-    a: "The approver is checked against the request's assigned step, not their own company. Leave balances and attendance changes always use the request's company, so the decision crosses a boundary without leaking data across it.",
+    q: "How do you design a service boundary?",
+    steps: ["Asking who owns the rule…", "Separating policy from transactions…"],
+    a: "Each rule has one owner. The service that owns the data owns its writes; others ask through an API instead of reading its database. That keeps changes local and stops two copies of the truth from drifting.",
+  },
+  {
+    q: "What makes an API pleasant to integrate?",
+    steps: ["Thinking like the client…", "Reviewing errors and contracts…"],
+    a: "Predictable names, consistent error shapes with clear messages, pagination and filtering that behave the same everywhere, and documentation that is generated from the code so it never goes stale.",
   },
 ] as const;
 
@@ -123,8 +128,8 @@ export function AskBackend() {
       <div className="grid gap-8 rounded-[1.75rem] border border-white/10 bg-[#111111]/90 p-6 sm:p-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-12">
         <div>
           <p className="mono text-[0.68rem] font-medium uppercase tracking-[0.24em] text-amber-400">Ask my backend</p>
-          <h2 id="ask-heading" className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Questions I get about UNARA People.</h2>
-          <p className="mt-4 text-sm leading-7 text-zinc-400">Pick a question. The answers are written by me from the real system, not generated on the fly.</p>
+          <h2 id="ask-heading" className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">How I think about backend work.</h2>
+          <p className="mt-4 text-sm leading-7 text-zinc-400">Pick a question. The answers are written by me from systems I have built, not generated on the fly.</p>
           <div className="mt-6 flex flex-col gap-2">
             {qa.map(({ q }, k) => (
               <button key={q} type="button" onClick={() => void ask(k)} aria-pressed={active === k}

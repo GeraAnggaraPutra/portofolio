@@ -48,7 +48,7 @@ export function SitePreloader() {
     const start = performance.now();
     let shown = -1;
     const tick = (now: number) => {
-      const t = now - start;
+      const t = Math.max(0, now - start);
       const p = Math.min(1, t / TOTAL_MS);
       const eased = 1 - Math.pow(1 - p, 2.2);
       if (percent.current) percent.current.textContent = String(Math.round(eased * 100)).padStart(2, "0");
