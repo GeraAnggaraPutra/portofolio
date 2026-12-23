@@ -25,7 +25,7 @@ export function Projects() {
         description="HR operations, payments, and client platforms. The problems I worked on, the implementation, and the engineering decisions behind each project."
       />
 
-      <article className="relative mb-10 overflow-hidden rounded-[2rem] border border-amber-300/25 bg-[#17140e] p-6 shadow-[0_30px_100px_rgba(0,0,0,0.25)] sm:p-9 lg:p-11">
+      <article className="relative mb-10 overflow-hidden rounded-[2rem] border border-amber-300/25 bg-[#141414] p-6 shadow-[0_30px_100px_rgba(0, 0, 0,0.25)] sm:p-9 lg:p-11">
         <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 size-[28rem] rounded-full bg-amber-300/[0.09] blur-[90px]" />
         <div className="relative grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-end">
           <div>
@@ -36,7 +36,7 @@ export function Projects() {
             <h3 className="mt-7 max-w-lg text-4xl font-semibold leading-[1.02] tracking-[-0.045em] text-white sm:text-5xl">UNARA <span className="text-amber-300">People.</span></h3>
             <p className="mt-5 max-w-xl text-base leading-8 text-zinc-300">A multi-company HR platform built across four Go application services and an observability stack. My work connects API security, approvals, online and offline attendance, patrol, payroll accuracy, reporting, and production visibility.</p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link href="/projects/unara-people" className="group inline-flex min-h-11 items-center gap-2 rounded-full bg-amber-300 px-5 text-sm font-semibold text-[#17120b] transition-colors hover:bg-amber-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">Read the case study <ArrowUpRight size={16} className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" /></Link>
+              <Link href="/projects/unara-people" className="group inline-flex min-h-11 items-center gap-2 rounded-full bg-amber-300 px-5 text-sm font-semibold text-[#131313] transition-colors hover:bg-amber-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">Read the case study <ArrowUpRight size={16} className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" /></Link>
               <ProjectLinks links={featured.links} projectTitle={featured.title} />
             </div>
           </div>

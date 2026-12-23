@@ -6,7 +6,7 @@
   block-size: clamp(13.75rem, 33.333vw, 30rem);
   padding-inline: clamp(1.5rem, 8vw, 10rem);
   overflow: hidden;
-  background: #211b16;
+  background: #1c1c1c;
   content-visibility: auto;
 }
 
@@ -87,7 +87,7 @@
   align-items: center;
   gap: 0.42em;
   width: fit-content;
-  color: #fff1dc;
+  color: #f2f2f2;
   font-size: clamp(2rem, 3.55vw, 4.25rem);
   font-weight: 550;
   line-height: 1.12;

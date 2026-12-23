@@ -23,13 +23,13 @@ export function RequestFlow({ step, onAdvance, title, description }: { title: st
         const [x1, y1] = positions[from], [x2, y2] = positions[to];
         const active = step === index;
         return <g key={index}>
-          <path d={`M${x1},${y1} L${x2},${y2}`} stroke={active ? "#e9cb78" : "#494332"} strokeWidth={active ? 2 : 1} strokeDasharray={index === 5 ? "4 6" : undefined}/>
-          {active && <motion.circle key={`${step}-${layout}`} r="5" fill="#ffe39b" initial={{cx:x1,cy:y1}} animate={reduced || !visible ? {cx:x2,cy:y2,opacity:1} : {cx:[x1,x2],cy:[y1,y2],opacity:[0,1,1,0]}} transition={{duration:reduced ? 0 : 1.6, repeat:reduced ? 0 : 1, ease:"easeInOut"}}/>}
+          <path d={`M${x1},${y1} L${x2},${y2}`} stroke={active ? "#cbcbcb" : "#434343"} strokeWidth={active ? 2 : 1} strokeDasharray={index === 5 ? "4 6" : undefined}/>
+          {active && <motion.circle key={`${step}-${layout}`} r="5" fill="#e4e4e4" initial={{cx:x1,cy:y1}} animate={reduced || !visible ? {cx:x2,cy:y2,opacity:1} : {cx:[x1,x2],cy:[y1,y2],opacity:[0,1,1,0]}} transition={{duration:reduced ? 0 : 1.6, repeat:reduced ? 0 : 1, ease:"easeInOut"}}/>}
         </g>;
       })}
       {positions.map(([x,y], index) => <g key={index} transform={`translate(${x},${y})`}>
-        <rect x="-65" y="-25" width="130" height="50" rx="11" fill={step >= 0 && edges[step].includes(index) ? "#342b17" : "#171813"} stroke={step >= 0 && edges[step].includes(index) ? "#bca15e" : "#484335"}/>
-        <text y="-3" textAnchor="middle" fill="#f2e4bc" fontSize="12" fontWeight="600">{labels[index]}</text><text y="13" textAnchor="middle" fill="#a8a28f" fontSize="9">{subtitles[index]}</text>
+        <rect x="-65" y="-25" width="130" height="50" rx="11" fill={step >= 0 && edges[step].includes(index) ? "#2b2b2b" : "#171717"} stroke={step >= 0 && edges[step].includes(index) ? "#a2a2a2" : "#434343"}/>
+        <text y="-3" textAnchor="middle" fill="#e4e4e4" fontSize="12" fontWeight="600">{labels[index]}</text><text y="13" textAnchor="middle" fill="#a2a2a2" fontSize="9">{subtitles[index]}</text>
       </g>)}
     </svg>)}
     <button type="button" onClick={onAdvance} className={styles.advance}>{step < 0 ? "Send request" : step === 5 ? "Replay trace" : "Advance trace"}<span aria-hidden="true"> →</span></button>

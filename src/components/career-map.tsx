@@ -109,9 +109,9 @@ const MID_T = seg1 / (seg1 + seg2);
 /* ─── Accent colors ─────────────────────────────────────────── */
 
 const C = {
-  amber:   { stroke: "#f59e0b", fill: "rgba(251,191,36,0.18)",  pulse: "rgba(251,191,36,0.08)", text: "text-amber-400",   pill: "border-amber-500/25 bg-amber-950/40 text-amber-300/80" },
-  sky:     { stroke: "#38bdf8", fill: "rgba(56,189,248,0.18)",   pulse: "rgba(56,189,248,0.08)",  text: "text-sky-400",     pill: "border-sky-500/25 bg-sky-950/40 text-sky-300/80" },
-  emerald: { stroke: "#34d399", fill: "rgba(52,211,153,0.18)",   pulse: "rgba(52,211,153,0.08)",  text: "text-emerald-400", pill: "border-emerald-500/25 bg-emerald-950/40 text-emerald-300/80" },
+  amber:   { stroke: "#a6a6a6", fill: "rgba(193, 193, 193,0.18)",  pulse: "rgba(193, 193, 193,0.08)", text: "text-amber-400",   pill: "border-amber-500/25 bg-amber-950/40 text-amber-300/80" },
+  sky:     { stroke: "#a5a5a5", fill: "rgba(165, 165, 165,0.18)",   pulse: "rgba(165, 165, 165,0.08)",  text: "text-sky-400",     pill: "border-sky-500/25 bg-sky-950/40 text-sky-300/80" },
+  emerald: { stroke: "#adadad", fill: "rgba(173, 173, 173,0.18)",   pulse: "rgba(173, 173, 173,0.08)",  text: "text-emerald-400", pill: "border-emerald-500/25 bg-emerald-950/40 text-emerald-300/80" },
 };
 
 /* ─── Map geo detail ─────────────────────────────────────────── */
@@ -179,23 +179,23 @@ function TrainIcon() {
   return (
     <g transform="scale(0.5)">
       {/* exhaust trail */}
-      <line x1="-18" y1="-2" x2="-30" y2="-2" stroke="rgba(200,200,200,0.4)" strokeWidth="1.5" strokeLinecap="round"/>
-      <line x1="-18" y1="0"  x2="-34" y2="0"  stroke="rgba(200,200,200,0.25)" strokeWidth="1.1" strokeLinecap="round"/>
+      <line x1="-18" y1="-2" x2="-30" y2="-2" stroke="rgba(200, 200, 200,0.4)" strokeWidth="1.5" strokeLinecap="round"/>
+      <line x1="-18" y1="0"  x2="-34" y2="0"  stroke="rgba(200, 200, 200,0.25)" strokeWidth="1.1" strokeLinecap="round"/>
       {/* body */}
-      <rect x="-16" y="-5" width="30" height="10" rx="2" fill="#1e3a5f"/>
+      <rect x="-16" y="-5" width="30" height="10" rx="2" fill="#373737"/>
       {/* nose */}
-      <path d="M 14,-5 Q 22,-5 22,0 Q 22,5 14,5 Z" fill="#1d4ed8"/>
+      <path d="M 14,-5 Q 22,-5 22,0 Q 22,5 14,5 Z" fill="#4e4e4e"/>
       {/* orange stripe */}
-      <rect x="-16" y="-1.5" width="38" height="3" fill="#e05c1a"/>
+      <rect x="-16" y="-1.5" width="38" height="3" fill="#737373"/>
       {/* windows */}
-      <rect x="-10" y="-4" width="4" height="3" rx="0.5" fill="#bae6fd" opacity="0.6"/>
-      <rect x="-4"  y="-4" width="4" height="3" rx="0.5" fill="#bae6fd" opacity="0.6"/>
-      <rect x="2"   y="-4" width="4" height="3" rx="0.5" fill="#bae6fd" opacity="0.6"/>
+      <rect x="-10" y="-4" width="4" height="3" rx="0.5" fill="#dedede" opacity="0.6"/>
+      <rect x="-4"  y="-4" width="4" height="3" rx="0.5" fill="#dedede" opacity="0.6"/>
+      <rect x="2"   y="-4" width="4" height="3" rx="0.5" fill="#dedede" opacity="0.6"/>
       {/* wheels */}
-      <circle cx="-8" cy="6.5" r="2.5" fill="#4b5563"/>
-      <circle cx="6"  cy="6.5" r="2.5" fill="#4b5563"/>
+      <circle cx="-8" cy="6.5" r="2.5" fill="#545454"/>
+      <circle cx="6"  cy="6.5" r="2.5" fill="#545454"/>
       {/* headlight */}
-      <circle cx="21" cy="0" r="1.5" fill="#fef3c7" opacity="0.9"/>
+      <circle cx="21" cy="0" r="1.5" fill="#f2f2f2" opacity="0.9"/>
     </g>
   );
 }
@@ -205,22 +205,22 @@ function WhooshIcon() {
   return (
     <g transform="scale(0.5)">
       {/* slipstream */}
-      <line x1="-20" y1="-2" x2="-38" y2="-2" stroke="rgba(251,191,36,0.55)" strokeWidth="1.2" strokeLinecap="round"/>
-      <line x1="-20" y1="0"  x2="-42" y2="0"  stroke="rgba(251,191,36,0.35)" strokeWidth="0.9" strokeLinecap="round"/>
-      <line x1="-20" y1="2"  x2="-36" y2="2"  stroke="rgba(251,191,36,0.18)" strokeWidth="0.7" strokeLinecap="round"/>
+      <line x1="-20" y1="-2" x2="-38" y2="-2" stroke="rgba(193, 193, 193,0.55)" strokeWidth="1.2" strokeLinecap="round"/>
+      <line x1="-20" y1="0"  x2="-42" y2="0"  stroke="rgba(193, 193, 193,0.35)" strokeWidth="0.9" strokeLinecap="round"/>
+      <line x1="-20" y1="2"  x2="-36" y2="2"  stroke="rgba(193, 193, 193,0.18)" strokeWidth="0.7" strokeLinecap="round"/>
       {/* body */}
-      <rect x="-20" y="-4" width="34" height="8" rx="1.5" fill="#1c1c2e"/>
+      <rect x="-20" y="-4" width="34" height="8" rx="1.5" fill="#1d1d1d"/>
       {/* pointed nose */}
-      <path d="M 14,-4 L 28,0 L 14,4 Z" fill="#f59e0b"/>
+      <path d="M 14,-4 L 28,0 L 14,4 Z" fill="#a6a6a6"/>
       {/* gold stripe */}
-      <rect x="-20" y="-1" width="34" height="2" fill="#f59e0b"/>
+      <rect x="-20" y="-1" width="34" height="2" fill="#a6a6a6"/>
       {/* panoramic window */}
-      <rect x="-16" y="-3" width="28" height="2" rx="0.3" fill="#0ea5e9" opacity="0.4"/>
+      <rect x="-16" y="-3" width="28" height="2" rx="0.3" fill="#8a8a8a" opacity="0.4"/>
       {/* wheels */}
-      <circle cx="-10" cy="5" r="2" fill="#374151"/>
-      <circle cx="4"   cy="5" r="2" fill="#374151"/>
+      <circle cx="-10" cy="5" r="2" fill="#404040"/>
+      <circle cx="4"   cy="5" r="2" fill="#404040"/>
       {/* headlight */}
-      <circle cx="27" cy="0" r="1.8" fill="#fef9c3" opacity="0.9"/>
+      <circle cx="27" cy="0" r="1.8" fill="#f6f6f6" opacity="0.9"/>
     </g>
   );
 }
@@ -230,25 +230,25 @@ function MotorcycleIcon() {
   return (
     <g transform="scale(0.5)">
       {/* dust trail */}
-      <line x1="-10" y1="-1" x2="-20" y2="-1" stroke="rgba(251,191,36,0.5)" strokeWidth="1" strokeLinecap="round"/>
-      <line x1="-10" y1="2"  x2="-22" y2="2"  stroke="rgba(251,191,36,0.3)" strokeWidth="0.8" strokeLinecap="round"/>
+      <line x1="-10" y1="-1" x2="-20" y2="-1" stroke="rgba(193, 193, 193,0.5)" strokeWidth="1" strokeLinecap="round"/>
+      <line x1="-10" y1="2"  x2="-22" y2="2"  stroke="rgba(193, 193, 193,0.3)" strokeWidth="0.8" strokeLinecap="round"/>
       {/* rear wheel */}
-      <circle cx="-8" cy="5" r="5" fill="none" stroke="#52525b" strokeWidth="2"/>
-      <circle cx="-8" cy="5" r="1.5" fill="#52525b"/>
+      <circle cx="-8" cy="5" r="5" fill="none" stroke="#535353" strokeWidth="2"/>
+      <circle cx="-8" cy="5" r="1.5" fill="#535353"/>
       {/* front wheel */}
-      <circle cx="10" cy="5" r="5" fill="none" stroke="#52525b" strokeWidth="2"/>
-      <circle cx="10" cy="5" r="1.5" fill="#52525b"/>
+      <circle cx="10" cy="5" r="5" fill="none" stroke="#535353" strokeWidth="2"/>
+      <circle cx="10" cy="5" r="1.5" fill="#535353"/>
       {/* frame */}
-      <path d="M -8,0 L 2,-5 L 10,0" stroke="#d97706" strokeWidth="2" fill="none" strokeLinecap="round"/>
-      <path d="M -8,0 L -12,-2 L -2,-5 L 2,-5" fill="#b45309" stroke="none"/>
+      <path d="M -8,0 L 2,-5 L 10,0" stroke="#848484" strokeWidth="2" fill="none" strokeLinecap="round"/>
+      <path d="M -8,0 L -12,-2 L -2,-5 L 2,-5" fill="#626262" stroke="none"/>
       {/* fuel tank */}
-      <rect x="-1" y="-3" width="9" height="4" rx="1.5" fill="#92400e"/>
+      <rect x="-1" y="-3" width="9" height="4" rx="1.5" fill="#4e4e4e"/>
       {/* fork */}
-      <line x1="8" y1="-4" x2="10" y2="1" stroke="#d97706" strokeWidth="2" strokeLinecap="round"/>
+      <line x1="8" y1="-4" x2="10" y2="1" stroke="#848484" strokeWidth="2" strokeLinecap="round"/>
       {/* handlebar */}
-      <line x1="4" y1="-5" x2="10" y2="-5" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round"/>
+      <line x1="4" y1="-5" x2="10" y2="-5" stroke="#848484" strokeWidth="1.5" strokeLinecap="round"/>
       {/* rider helmet */}
-      <circle cx="0" cy="-9" r="4" fill="#d4d4d8"/>
+      <circle cx="0" cy="-9" r="4" fill="#d4d4d4"/>
     </g>
   );
 }
@@ -395,7 +395,7 @@ function renderSmoke(g: SVGGElement, phase: number, now: number, isHSR: boolean)
     puff.setAttribute("cx", String(-28 + (Math.random()-0.5)*spread));
     puff.setAttribute("cy", String(-8 - Math.random()*4));
     puff.setAttribute("r",  isHSR ? "4" : "3");
-    puff.setAttribute("fill", isHSR ? "rgba(251,191,36,0.25)" : "rgba(200,200,200,0.35)");
+    puff.setAttribute("fill", isHSR ? "rgba(193, 193, 193,0.25)" : "rgba(200, 200, 200,0.35)");
     (puff as SVGElement).dataset.born = String(now);
     g.appendChild(puff);
   }
@@ -415,7 +415,7 @@ function renderSmoke(g: SVGGElement, phase: number, now: number, isHSR: boolean)
 
 function FlowDot({ delay }: { delay: number }) {
   return (
-    <motion.circle r={2} fill="rgba(251,191,36,0.4)"
+    <motion.circle r={2} fill="rgba(193, 193, 193,0.4)"
       animate={{ cx: [stops[0].x, stops[1].x, stops[2].x, stops[2].x], cy: [stops[0].y, stops[1].y, stops[2].y, stops[2].y], opacity: [0, 0.7, 0.7, 0] }}
       transition={{ duration: 5, repeat: Infinity, delay, ease: "linear", times: [0, MID_T, 0.95, 1] }}
     />
@@ -431,15 +431,15 @@ function StationIcon({ x, y, name }: { x: number; y: number; name: string }) {
   return (
     <g transform={`translate(${x},${y})`} opacity={0.75}>
       {/* platform */}
-      <rect x="-7" y="2" width="14" height="2" rx="0.5" fill="#4a3c28" stroke="#6b5840" strokeWidth="0.4"/>
+      <rect x="-7" y="2" width="14" height="2" rx="0.5" fill="#3e3e3e" stroke="#5a5a5a" strokeWidth="0.4"/>
       {/* building body */}
-      <rect x="-4" y="-4" width="8" height="6" rx="0.5" fill="#3a2e1e" stroke="#5a4830" strokeWidth="0.4"/>
+      <rect x="-4" y="-4" width="8" height="6" rx="0.5" fill="#2f2f2f" stroke="#4a4a4a" strokeWidth="0.4"/>
       {/* gabled roof */}
-      <polygon points="0,-7 -5,-4 5,-4" fill="#2d4a20" stroke="#3d6030" strokeWidth="0.4"/>
+      <polygon points="0,-7 -5,-4 5,-4" fill="#414141" stroke="#555555" strokeWidth="0.4"/>
       {/* window */}
-      <rect x="-1.5" y="-2.5" width="3" height="2.5" rx="0.3" fill="#bae6fd" opacity="0.4"/>
+      <rect x="-1.5" y="-2.5" width="3" height="2.5" rx="0.3" fill="#dedede" opacity="0.4"/>
       {/* name label */}
-      <text y="-9" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize={5} fontFamily="monospace" letterSpacing="0.05em">{name}</text>
+      <text y="-9" textAnchor="middle" fill="rgba(255, 255, 255,0.45)" fontSize={5} fontFamily="monospace" letterSpacing="0.05em">{name}</text>
     </g>
   );
 }
@@ -682,31 +682,31 @@ export function CareerMap() {
               <defs>
                 {/* Ocean depth gradient — north (Java Sea) lighter, south (Indian Ocean) darker */}
                 <linearGradient id="ocean-depth" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%"   stopColor="#0d2035"/>
-                  <stop offset="42%"  stopColor="#091828"/>
-                  <stop offset="58%"  stopColor="#070f1e"/>
-                  <stop offset="100%" stopColor="#050c18"/>
+                  <stop offset="0%"   stopColor="#1d1d1d"/>
+                  <stop offset="42%"  stopColor="#161616"/>
+                  <stop offset="58%"  stopColor="#0e0e0e"/>
+                  <stop offset="100%" stopColor="#0b0b0b"/>
                 </linearGradient>
 
                 {/* Island terrain gradient — simulates vegetation + elevation */}
                 <linearGradient id="terrain-base" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%"   stopColor="#122010"/>
-                  <stop offset="50%"  stopColor="#0e1c0c"/>
-                  <stop offset="100%" stopColor="#0c1a0a"/>
+                  <stop offset="0%"   stopColor="#1c1c1c"/>
+                  <stop offset="50%"  stopColor="#181818"/>
+                  <stop offset="100%" stopColor="#161616"/>
                 </linearGradient>
 
                 {/* Mountain highland overlay — central ridge */}
                 <radialGradient id="highland-w" cx="22%" cy="60%" r="22%">
-                  <stop offset="0%"   stopColor="#1e3018" stopOpacity="0.9"/>
-                  <stop offset="100%" stopColor="#0e1c0c" stopOpacity="0"/>
+                  <stop offset="0%"   stopColor="#2a2a2a" stopOpacity="0.9"/>
+                  <stop offset="100%" stopColor="#181818" stopOpacity="0"/>
                 </radialGradient>
                 <radialGradient id="highland-c" cx="52%" cy="62%" r="20%">
-                  <stop offset="0%"   stopColor="#1e3018" stopOpacity="0.85"/>
-                  <stop offset="100%" stopColor="#0e1c0c" stopOpacity="0"/>
+                  <stop offset="0%"   stopColor="#2a2a2a" stopOpacity="0.85"/>
+                  <stop offset="100%" stopColor="#181818" stopOpacity="0"/>
                 </radialGradient>
                 <radialGradient id="highland-e" cx="80%" cy="64%" r="22%">
-                  <stop offset="0%"   stopColor="#1c2e16" stopOpacity="0.85"/>
-                  <stop offset="100%" stopColor="#0e1c0c" stopOpacity="0"/>
+                  <stop offset="0%"   stopColor="#282828" stopOpacity="0.85"/>
+                  <stop offset="100%" stopColor="#181818" stopOpacity="0"/>
                 </radialGradient>
 
                 {/* Coastal glow — shallow water shelf */}
@@ -724,7 +724,7 @@ export function CareerMap() {
 
                 {/* Lat/lon grid pattern */}
                 <pattern id="latlon" width="80" height="60" patternUnits="userSpaceOnUse">
-                  <path d="M 80 0 L 0 0 0 60" fill="none" stroke="rgba(255,255,255,0.018)" strokeWidth="0.5"/>
+                  <path d="M 80 0 L 0 0 0 60" fill="none" stroke="rgba(255, 255, 255,0.018)" strokeWidth="0.5"/>
                 </pattern>
               </defs>
 
@@ -733,16 +733,16 @@ export function CareerMap() {
               <rect width={MAP_WIDTH} height={430} fill="url(#latlon)"/>
 
               {/* Sea labels */}
-              <text x="600" y="110" textAnchor="middle" fill="#1a3050" fontSize={11} fontFamily="serif" letterSpacing="0.4em" fontStyle="italic">LAUT JAWA</text>
-              <text x="600" y="400" textAnchor="middle" fill="#0e1e30" fontSize={11} fontFamily="serif" letterSpacing="0.3em" fontStyle="italic">SAMUDERA HINDIA</text>
+              <text x="600" y="110" textAnchor="middle" fill="#2e2e2e" fontSize={11} fontFamily="serif" letterSpacing="0.4em" fontStyle="italic">LAUT JAWA</text>
+              <text x="600" y="400" textAnchor="middle" fill="#1c1c1c" fontSize={11} fontFamily="serif" letterSpacing="0.3em" fontStyle="italic">SAMUDERA HINDIA</text>
 
               {/* ── Coastal shelf (shallow water glow around Java) ── */}
-              <path d={JAVA_PATH} fill="none" stroke="rgba(30,80,130,0.22)" strokeWidth="18" strokeLinejoin="round"/>
-              <path d={JAVA_PATH} fill="none" stroke="rgba(30,80,130,0.12)" strokeWidth="32" strokeLinejoin="round"/>
+              <path d={JAVA_PATH} fill="none" stroke="rgba(73, 73, 73,0.22)" strokeWidth="18" strokeLinejoin="round"/>
+              <path d={JAVA_PATH} fill="none" stroke="rgba(73, 73, 73,0.12)" strokeWidth="32" strokeLinejoin="round"/>
 
               {/* ── Java island ───────────────────── */}
               {/* Base terrain color */}
-              <path d={JAVA_PATH} fill="url(#terrain-base)" stroke="#1a2e12" strokeWidth={1.2}/>
+              <path d={JAVA_PATH} fill="url(#terrain-base)" stroke="#282828" strokeWidth={1.2}/>
 
               {/* Mountain highland overlays (clipped to island) */}
               <g clipPath="url(#java-clip)">
@@ -752,19 +752,19 @@ export function CareerMap() {
               </g>
 
               {/* Coastline highlight */}
-              <path d={JAVA_PATH} fill="none" stroke="rgba(255,255,255,0.04)" strokeWidth={2}/>
+              <path d={JAVA_PATH} fill="none" stroke="rgba(255, 255, 255,0.04)" strokeWidth={2}/>
 
               {/* ── Madura island ─────────────────── */}
-              <path d={MADURA_PATH} fill="none" stroke="rgba(30,80,130,0.18)" strokeWidth="10" strokeLinejoin="round"/>
-              <path d={MADURA_PATH} fill="#0f1c0e" stroke="#162510" strokeWidth={1}/>
-              <text x="948" y="204" textAnchor="middle" fill="#1a2a14" fontSize={6.5} fontFamily="serif" letterSpacing="0.08em">MADURA</text>
+              <path d={MADURA_PATH} fill="none" stroke="rgba(73, 73, 73,0.18)" strokeWidth="10" strokeLinejoin="round"/>
+              <path d={MADURA_PATH} fill="#181818" stroke="#202020" strokeWidth={1}/>
+              <text x="948" y="204" textAnchor="middle" fill="#252525" fontSize={6.5} fontFamily="serif" letterSpacing="0.08em">MADURA</text>
 
               {/* ── Bali (partially visible) ──────── */}
-              <path d={BALI_PATH} fill="none" stroke="rgba(30,80,130,0.15)" strokeWidth="8"/>
-              <path d={BALI_PATH} fill="#0f1c0e" stroke="#162510" strokeWidth={0.8}/>
+              <path d={BALI_PATH} fill="none" stroke="rgba(73, 73, 73,0.15)" strokeWidth="8"/>
+              <path d={BALI_PATH} fill="#181818" stroke="#202020" strokeWidth={0.8}/>
 
               {/* Selat Bali label */}
-              <text x="1078" y="298" textAnchor="end" fill="#0e1e30" fontSize={6} fontFamily="serif" letterSpacing="0.05em" fontStyle="italic">Selat Bali</text>
+              <text x="1078" y="298" textAnchor="end" fill="#1c1c1c" fontSize={6} fontFamily="serif" letterSpacing="0.05em" fontStyle="italic">Selat Bali</text>
 
               {/* ── Volcanic mountain chain ───────── */}
               {VOLCANOS.map((v, i) => {
@@ -774,32 +774,32 @@ export function CareerMap() {
                     {/* Drop shadow */}
                     <polygon
                       points={`${v.x + 2},${v.y - h + 4} ${v.x - h * 0.75 + 2},${v.y + 2} ${v.x + h * 0.75 + 2},${v.y + 2}`}
-                      fill="#050c08" opacity={0.55}
+                      fill="#0a0a0a" opacity={0.55}
                     />
                     {/* Dark base slope */}
                     <polygon
                       points={`${v.x},${v.y - h} ${v.x - h * 0.8},${v.y} ${v.x + h * 0.8},${v.y}`}
-                      fill="#1a2e14" stroke="#223819" strokeWidth={0.6}
+                      fill="#282828" stroke="#313131" strokeWidth={0.6}
                     />
                     {/* Mid tone body */}
                     <polygon
                       points={`${v.x},${v.y - h} ${v.x - h * 0.62},${v.y} ${v.x + h * 0.62},${v.y}`}
-                      fill="#2d4a20" stroke="#385a28" strokeWidth={0.5}
+                      fill="#414141" stroke="#4f4f4f" strokeWidth={0.5}
                     />
                     {/* Light face (sun-lit side) */}
                     <polygon
                       points={`${v.x},${v.y - h} ${v.x},${v.y} ${v.x + h * 0.62},${v.y}`}
-                      fill="#3d6030" opacity={0.7}
+                      fill="#555555" opacity={0.7}
                     />
                     {/* Snow cap */}
                     <polygon
                       points={`${v.x},${v.y - h} ${v.x - h * 0.28},${v.y - h * 0.5} ${v.x + h * 0.28},${v.y - h * 0.5}`}
-                      fill="#8fac78" stroke="#aec98e" strokeWidth={0.4}
+                      fill="#a2a2a2" stroke="#bfbfbf" strokeWidth={0.4}
                     />
                     {/* Snow highlight */}
                     <polygon
                       points={`${v.x},${v.y - h} ${v.x + h * 0.05},${v.y - h * 0.8} ${v.x + h * 0.22},${v.y - h * 0.52}`}
-                      fill="#c5ddb0" opacity={0.6}
+                      fill="#d5d5d5" opacity={0.6}
                     />
                   </g>
                 );
@@ -808,8 +808,8 @@ export function CareerMap() {
               {/* ── City reference dots ───────────── */}
               {GEO_LABELS.map(c => (
                 <g key={c.name} opacity={0.55}>
-                  <circle cx={c.x} cy={c.y} r={2.2} fill="#1e3018" stroke="#2a4020" strokeWidth={0.8}/>
-                  <text x={c.x} y={c.y - 6} textAnchor="middle" fill="#2e4822" fontSize={6.5} fontFamily="serif" letterSpacing="0.08em">{c.name}</text>
+                  <circle cx={c.x} cy={c.y} r={2.2} fill="#2a2a2a" stroke="#393939" strokeWidth={0.8}/>
+                  <text x={c.x} y={c.y - 6} textAnchor="middle" fill="#404040" fontSize={6.5} fontFamily="serif" letterSpacing="0.08em">{c.name}</text>
                 </g>
               ))}
 
@@ -819,22 +819,22 @@ export function CareerMap() {
                 Rendered as 4 layers: shadow → ballast bed → sleepers → rail heads
               */}
               {/* shadow / outer ballast */}
-              <path d={REGULAR_RAIL_D} fill="none" stroke="#1a1008" strokeWidth={9}
+              <path d={REGULAR_RAIL_D} fill="none" stroke="#121212" strokeWidth={9}
                 strokeLinecap="round" strokeLinejoin="round" opacity={0.7}/>
               {/* gravel ballast */}
-              <path d={REGULAR_RAIL_D} fill="none" stroke="#3d2e1a" strokeWidth={6}
+              <path d={REGULAR_RAIL_D} fill="none" stroke="#303030" strokeWidth={6}
                 strokeLinecap="round" strokeLinejoin="round" opacity={0.8}/>
               {/* sleepers — short fat dashes = railway ties at map scale */}
-              <path d={REGULAR_RAIL_D} fill="none" stroke="#52402a" strokeWidth={4.5}
+              <path d={REGULAR_RAIL_D} fill="none" stroke="#424242" strokeWidth={4.5}
                 strokeLinecap="square" strokeLinejoin="round"
                 strokeDasharray="2 5" opacity={0.9}/>
               {/* left rail head */}
-              <path d={REGULAR_RAIL_D} fill="none" stroke="#8d8177" strokeWidth={0.9}
+              <path d={REGULAR_RAIL_D} fill="none" stroke="#838383" strokeWidth={0.9}
                 strokeLinecap="round" strokeLinejoin="round"
                 opacity={0.85}
                 style={{ transform: "translate(-1.2px,-1.2px)" }}/>
               {/* right rail head */}
-              <path d={REGULAR_RAIL_D} fill="none" stroke="#8d8177" strokeWidth={0.9}
+              <path d={REGULAR_RAIL_D} fill="none" stroke="#838383" strokeWidth={0.9}
                 strokeLinecap="round" strokeLinejoin="round"
                 opacity={0.85}
                 style={{ transform: "translate(1.2px,1.2px)" }}/>
@@ -844,22 +844,22 @@ export function CareerMap() {
                 Rendered as: shadow → concrete deck → electric rail highlight
               */}
               {/* shadow */}
-              <path d={WHOOSH_RAIL_D} fill="none" stroke="#060d1a" strokeWidth={7}
+              <path d={WHOOSH_RAIL_D} fill="none" stroke="#0c0c0c" strokeWidth={7}
                 strokeLinecap="round" strokeLinejoin="round" opacity={0.8}/>
               {/* concrete slab */}
-              <path d={WHOOSH_RAIL_D} fill="none" stroke="#0f2036" strokeWidth={4.5}
+              <path d={WHOOSH_RAIL_D} fill="none" stroke="#1e1e1e" strokeWidth={4.5}
                 strokeLinecap="round" strokeLinejoin="round" opacity={1}/>
               {/* center catenary highlight */}
-              <path d={WHOOSH_RAIL_D} fill="none" stroke="#0ea5e9" strokeWidth={1.2}
+              <path d={WHOOSH_RAIL_D} fill="none" stroke="#8a8a8a" strokeWidth={1.2}
                 strokeLinecap="round" strokeLinejoin="round" opacity={0.65}/>
               {/* electric glow */}
-              <path d={WHOOSH_RAIL_D} fill="none" stroke="#7dd3fc" strokeWidth={0.5}
+              <path d={WHOOSH_RAIL_D} fill="none" stroke="#c4c4c4" strokeWidth={0.5}
                 strokeLinecap="round" strokeLinejoin="round" opacity={0.45}/>
 
               {/* ── Journey path ──────────────────── */}
               <motion.path
                 d={JOURNEY_D} fill="none"
-                stroke="rgba(251,191,36,0.2)" strokeWidth={1.5} strokeDasharray="5 4"
+                stroke="rgba(193, 193, 193,0.2)" strokeWidth={1.5} strokeDasharray="5 4"
                 initial={{ pathLength: 0, opacity: 0 }}
                 animate={{ pathLength: 1, opacity: 1 }}
                 transition={{ duration: 2.4, delay: 0.8, ease: "easeInOut" }}
@@ -882,9 +882,9 @@ export function CareerMap() {
                   {x:199,y:248},{x:192,y:238},{x:210,y:254},{x:220,y:262},
                 ].map((p,i) => (
                   <g key={i} transform={`translate(${p.x},${p.y})`}>
-                    <rect x="-4" y="-2" width="8" height="4" rx="0.5" fill="none" stroke="#4a7a30" strokeWidth="0.6"/>
-                    <line x1="-4" y1="0" x2="4" y2="0" stroke="#4a7a30" strokeWidth="0.3"/>
-                    <line x1="0" y1="-2" x2="0" y2="2" stroke="#4a7a30" strokeWidth="0.3"/>
+                    <rect x="-4" y="-2" width="8" height="4" rx="0.5" fill="none" stroke="#6a6a6a" strokeWidth="0.6"/>
+                    <line x1="-4" y1="0" x2="4" y2="0" stroke="#6a6a6a" strokeWidth="0.3"/>
+                    <line x1="0" y1="-2" x2="0" y2="2" stroke="#6a6a6a" strokeWidth="0.3"/>
                   </g>
                 ))}
               </g>
@@ -920,30 +920,30 @@ export function CareerMap() {
                       transition={{ type: "spring", stiffness: 180, damping: 12 }}
                     />
                     <circle cx={stop.x} cy={stop.y} r={3} fill={col.stroke} opacity={0.55}/>
-                    <text x={stop.x} y={stop.y - 27} textAnchor="middle" fill="rgba(255,255,255,0.3)" fontSize={7} fontFamily="monospace" letterSpacing="0.14em">{stop.city.toUpperCase()}</text>
-                    <text x={stop.x} y={stop.y - 16} textAnchor="middle" fill={isActive ? col.stroke : "rgba(255,255,255,0.22)"} fontSize={8} fontWeight="600" fontFamily="system-ui, sans-serif">{stop.name.split(" ").slice(0, 2).join(" ")}</text>
-                    <text x={stop.x + 13} y={stop.y + 5} fill={isActive ? col.stroke : "rgba(255,255,255,0.18)"} fontSize={7} fontFamily="monospace" opacity={0.8}>{stop.period.split(" ")[0]}</text>
+                    <text x={stop.x} y={stop.y - 27} textAnchor="middle" fill="rgba(255, 255, 255,0.3)" fontSize={7} fontFamily="monospace" letterSpacing="0.14em">{stop.city.toUpperCase()}</text>
+                    <text x={stop.x} y={stop.y - 16} textAnchor="middle" fill={isActive ? col.stroke : "rgba(255, 255, 255,0.22)"} fontSize={8} fontWeight="600" fontFamily="system-ui, sans-serif">{stop.name.split(" ").slice(0, 2).join(" ")}</text>
+                    <text x={stop.x + 13} y={stop.y + 5} fill={isActive ? col.stroke : "rgba(255, 255, 255,0.18)"} fontSize={7} fontFamily="monospace" opacity={0.8}>{stop.period.split(" ")[0]}</text>
                   </g>
                 );
               })}
 
               {/* ── Compass ───────────────────────── */}
               <g opacity={0.18} transform="translate(1142, 62)">
-                <circle cx={0} cy={0} r={18} fill="none" stroke="#4a6080" strokeWidth={0.8}/>
-                <line x1={0} y1={-14} x2={0} y2={14}  stroke="#4a6080" strokeWidth={0.8}/>
-                <line x1={-14} y1={0} x2={14} y2={0}  stroke="#4a6080" strokeWidth={0.8}/>
-                <text x={0}  y={-20} textAnchor="middle" fill="#4a6080" fontSize={7} fontFamily="serif" fontWeight="700">N</text>
-                <text x={0}  y={28}  textAnchor="middle" fill="#4a6080" fontSize={7} fontFamily="serif">S</text>
-                <text x={21} y={4}   textAnchor="start"  fill="#4a6080" fontSize={7} fontFamily="serif">E</text>
-                <text x={-21} y={4}  textAnchor="end"    fill="#4a6080" fontSize={7} fontFamily="serif">W</text>
+                <circle cx={0} cy={0} r={18} fill="none" stroke="#5e5e5e" strokeWidth={0.8}/>
+                <line x1={0} y1={-14} x2={0} y2={14}  stroke="#5e5e5e" strokeWidth={0.8}/>
+                <line x1={-14} y1={0} x2={14} y2={0}  stroke="#5e5e5e" strokeWidth={0.8}/>
+                <text x={0}  y={-20} textAnchor="middle" fill="#5e5e5e" fontSize={7} fontFamily="serif" fontWeight="700">N</text>
+                <text x={0}  y={28}  textAnchor="middle" fill="#5e5e5e" fontSize={7} fontFamily="serif">S</text>
+                <text x={21} y={4}   textAnchor="start"  fill="#5e5e5e" fontSize={7} fontFamily="serif">E</text>
+                <text x={-21} y={4}  textAnchor="end"    fill="#5e5e5e" fontSize={7} fontFamily="serif">W</text>
               </g>
 
               {/* ── Scale bar ─────────────────────── */}
               <g opacity={0.3} transform="translate(60, 400)">
-                <line x1={0} y1={0} x2={100} y2={0} stroke="#4a6080" strokeWidth={1.5}/>
-                <line x1={0} y1={-4} x2={0} y2={4} stroke="#4a6080" strokeWidth={1}/>
-                <line x1={100} y1={-4} x2={100} y2={4} stroke="#4a6080" strokeWidth={1}/>
-                <text x={50} y={-7} textAnchor="middle" fill="#4a6080" fontSize={7} fontFamily="monospace">100 km</text>
+                <line x1={0} y1={0} x2={100} y2={0} stroke="#5e5e5e" strokeWidth={1.5}/>
+                <line x1={0} y1={-4} x2={0} y2={4} stroke="#5e5e5e" strokeWidth={1}/>
+                <line x1={100} y1={-4} x2={100} y2={4} stroke="#5e5e5e" strokeWidth={1}/>
+                <text x={50} y={-7} textAnchor="middle" fill="#5e5e5e" fontSize={7} fontFamily="monospace">100 km</text>
               </g>
 
             </svg>
@@ -958,7 +958,7 @@ export function CareerMap() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 24 }}
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute bottom-4 left-4 right-4 z-20 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#09080a]/96 p-5 backdrop-blur-md"
+                className="absolute bottom-4 left-4 right-4 z-20 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#080808]/96 p-5 backdrop-blur-md"
               >
                 <button onClick={() => setActiveId(null)} className="absolute right-4 top-4 grid size-7 place-items-center rounded-full border border-white/[0.08] text-zinc-500 transition hover:text-white">
                   <X size={13}/>

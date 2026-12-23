@@ -25,7 +25,6 @@ export function SitePreloader() {
   const root = useRef<HTMLDivElement>(null);
   const percent = useRef<HTMLSpanElement>(null);
   const bar = useRef<HTMLElement>(null);
-  const skip = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!visible || !root.current) return;
@@ -37,7 +36,7 @@ export function SitePreloader() {
     siblings.forEach(el => { el.inert = true; });
     document.body.style.overflow = "hidden";
     element.dataset.active = "true";
-    skip.current?.focus({ preventScroll: true });
+    element.focus({ preventScroll: true });
 
     let frame = 0, ended = false;
     const timers: number[] = [];
@@ -68,14 +67,12 @@ export function SitePreloader() {
     timers.push(window.setTimeout(leave, TOTAL_MS + 2500));
     const keys = (e: KeyboardEvent) => {
       if (e.key === "Escape") leave();
-      if (e.key === "Tab") { e.preventDefault(); skip.current?.focus(); }
+      if (e.key === "Tab") e.preventDefault();
     };
     document.addEventListener("keydown", keys);
-    element.addEventListener("leave", leave);
     return () => {
       cancelAnimationFrame(frame); timers.forEach(clearTimeout);
       document.removeEventListener("keydown", keys);
-      element.removeEventListener("leave", leave);
       siblings.forEach((el, i) => { el.inert = inertStates[i]; });
       document.body.style.overflow = previousOverflow;
     };
@@ -83,12 +80,11 @@ export function SitePreloader() {
 
   if (!visible) return null;
   return (
-    <div id="opening-film" ref={root} className={styles.intro} data-leaving={leaving} role="dialog" aria-modal="true" aria-label="Loading portfolio">
+    <div id="opening-film" ref={root} className={styles.intro} data-leaving={leaving} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Loading portfolio">
       <noscript><style>{"#opening-film{display:none!important}"}</style></noscript>
       <i ref={bar} className={styles.bar} aria-hidden="true" />
       <div className={styles.top}>
         <span className={styles.brand}>Gera Anggara<span>/ Backend engineer</span></span>
-        <button ref={skip} type="button" onClick={() => root.current?.dispatchEvent(new Event("leave"))}>Skip <span aria-hidden="true">↗</span></button>
       </div>
       <div className={styles.log} aria-hidden="true">
         <p className={styles.head}>{done ? <>Thought for {(TOTAL_MS / 1000).toFixed(1)}s</> : <><b className={styles.pulse} /> Thinking</>}</p>

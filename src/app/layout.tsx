@@ -9,11 +9,11 @@ const geistSans = Geist({
 });
 
 export const metadata: Metadata = {
-  title: "Gera Anggara Putra - Backend Engineer",
+  title: "Gera Anggara Putra | Backend Engineer",
   description:
     "Gera Anggara Putra — Go backend engineer building reliable, production-grade systems across HRIS, payments, logistics, and distributed services.",
   openGraph: {
-    title: "Gera Anggara Putra - Backend Engineer",
+    title: "Gera Anggara Putra | Backend Engineer",
     description:
       "Go backend engineer. 3+ years shipping production systems across HRIS, payments, and distributed services.",
     type: "website",

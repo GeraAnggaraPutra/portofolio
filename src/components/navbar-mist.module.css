@@ -16,16 +16,16 @@
   position: absolute;
   inset: -30% -35%;
   background:
-    radial-gradient(ellipse 18% 48% at 20% 80%, rgba(221, 192, 126, .32), transparent 75%),
-    radial-gradient(ellipse 24% 55% at 50% 110%, rgba(209, 199, 171, .24), transparent 75%),
-    radial-gradient(ellipse 16% 42% at 78% 70%, rgba(164, 199, 187, .27), transparent 75%);
+    radial-gradient(ellipse 18% 48% at 20% 80%, rgba(193, 193, 193, .32), transparent 75%),
+    radial-gradient(ellipse 24% 55% at 50% 110%, rgba(199, 199, 199, .24), transparent 75%),
+    radial-gradient(ellipse 16% 42% at 78% 70%, rgba(191, 191, 191, .27), transparent 75%);
   animation: mistDrift 12s ease-in-out infinite alternate;
   transform: translate3d(-12%, 12%, 0);
 }
 .mist::after {
   background:
-    radial-gradient(ellipse 24% 55% at 25% 0%, rgba(182, 205, 192, .18), transparent 75%),
-    radial-gradient(ellipse 18% 60% at 68% 20%, rgba(231, 201, 140, .22), transparent 75%);
+    radial-gradient(ellipse 24% 55% at 25% 0%, rgba(199, 199, 199, .18), transparent 75%),
+    radial-gradient(ellipse 18% 60% at 68% 20%, rgba(203, 203, 203, .22), transparent 75%);
   animation-duration: 17s;
   animation-delay: -8s;
   animation-direction: alternate-reverse;

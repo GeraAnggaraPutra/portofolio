@@ -89,7 +89,7 @@ export function Cursor() {
         height: "6px",
         transform: "translate(-50%, -50%) scale(1)",
         borderRadius: "50%",
-        border: "1.5px solid rgba(251,191,36,0.7)",
+        border: "1.5px solid rgba(193, 193, 193,0.7)",
         pointerEvents: "none",
         zIndex: "9997",
         transition: "transform 0.55s cubic-bezier(0.2,0,0.4,1), opacity 0.55s ease",
@@ -105,14 +105,14 @@ export function Cursor() {
     const onOver = (e: MouseEvent) => {
       const target = e.target as Element;
       if (target.closest("a, button, [role=button], input, textarea, select, label")) {
-        gsap.to(ring, { scale: 1.9, opacity: 0.7, borderColor: "rgba(251,191,36,0.7)", duration: 0.28, ease: "power2.out" });
+        gsap.to(ring, { scale: 1.9, opacity: 0.7, borderColor: "rgba(193, 193, 193,0.7)", duration: 0.28, ease: "power2.out" });
         gsap.to(dot, { scale: 0.3, duration: 0.22 });
       }
     };
     const onOut = (e: MouseEvent) => {
       const target = e.relatedTarget as Element | null;
       if (!target?.closest("a, button, [role=button], input, textarea, select, label")) {
-        gsap.to(ring, { scale: 1, opacity: 1, borderColor: "rgba(251,191,36,0.35)", duration: 0.32, ease: "power2.out" });
+        gsap.to(ring, { scale: 1, opacity: 1, borderColor: "rgba(193, 193, 193,0.35)", duration: 0.32, ease: "power2.out" });
         gsap.to(dot, { scale: 1, duration: 0.22 });
       }
     };
@@ -160,13 +160,13 @@ export function Cursor() {
         ref={dotRef}
         aria-hidden="true"
         className="pointer-events-none fixed left-0 top-0 z-[9999] -translate-x-1/2 -translate-y-1/2 rounded-full"
-        style={{ width: 7, height: 7, background: "rgba(251,191,36,0.95)", boxShadow: "0 0 12px rgba(251,191,36,0.7)" }}
+        style={{ width: 7, height: 7, background: "rgba(193, 193, 193,0.95)", boxShadow: "0 0 12px rgba(193, 193, 193,0.7)" }}
       />
       <div
         ref={ringRef}
         aria-hidden="true"
         className="pointer-events-none fixed left-0 top-0 z-[9999] -translate-x-1/2 -translate-y-1/2 rounded-full"
-        style={{ width: 36, height: 36, border: "1.5px solid rgba(251,191,36,0.35)" }}
+        style={{ width: 36, height: 36, border: "1.5px solid rgba(193, 193, 193,0.35)" }}
       />
     </>
   );
