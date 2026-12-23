@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LangSwitch } from "@/components/lang-layer";
 import {
   Activity,
   ArrowLeft,
@@ -333,7 +334,10 @@ export default function UnaraPeopleCaseStudy() {
           <Link href="/#projects" className="inline-flex items-center gap-2 text-sm font-medium text-zinc-300 transition hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
             <ArrowLeft size={16} aria-hidden="true" /> Back to selected work
           </Link>
-          <span className="mono text-[0.65rem] uppercase tracking-[0.2em] text-zinc-500">Gera Anggara Putra / Case study</span>
+          <div className="flex items-center gap-5">
+            <span className="mono text-[0.65rem] uppercase tracking-[0.2em] text-zinc-500">Gera Anggara Putra / Case study</span>
+            <LangSwitch />
+          </div>
         </header>
 
         <section className="max-w-5xl pb-16 pt-16 sm:pb-24 sm:pt-24" aria-labelledby="case-title">

@@ -136,6 +136,7 @@ const qa = [
 
 export function AskBackend() {
   const t = useT();
+  const [showAll, setShowAll] = useState(false);
   const [active, setActive] = useState<number | null>(null);
   const [step, setStep] = useState("");
   const [answer, setAnswer] = useState("");
@@ -164,12 +165,17 @@ export function AskBackend() {
           <h2 id="ask-heading" className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">How I think about backend work.</h2>
           <p className="mt-4 text-sm leading-7 text-zinc-400">Pick a question. The answers are written by me from systems I have built, not generated on the fly.</p>
           <div className="mt-6 flex flex-col gap-2">
-            {qa.map(({ q }, k) => (
+            {qa.slice(0, showAll ? qa.length : 4).map(({ q }, k) => (
               <button key={q} type="button" onClick={() => void ask(k)} aria-pressed={active === k}
                 className={`min-h-11 rounded-xl border px-4 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${active === k ? "border-amber-300/50 bg-amber-300/10 text-amber-100" : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white"}`}>
                 {q}
               </button>
             ))}
+            <button type="button" onClick={() => setShowAll(v => !v)} aria-expanded={showAll}
+              className="group mono mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 text-[0.68rem] uppercase tracking-[0.18em] text-zinc-400 transition-colors hover:border-white/30 hover:text-white">
+              <ChevronDown size={15} className={`transition-transform duration-500 ${showAll ? "rotate-180" : "group-hover:translate-y-0.5"}`} aria-hidden="true" />
+              {showAll ? "Show fewer questions" : `Show ${qa.length - 4} more questions`}
+            </button>
           </div>
         </div>
         <div className="min-h-[18rem] rounded-2xl border border-white/10 bg-black/30 p-5 sm:p-7">

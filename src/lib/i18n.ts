@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { idCase } from "./i18n-case";
 
 // ponytail: copy is authored in English in the components; Indonesian is a lookup by exact
 // English string. Static text is swapped in the DOM, animated text calls t(). A missing key
@@ -14,6 +15,7 @@ export function getLang(): Lang {
 }
 export function setLang(lang: Lang) {
   localStorage.setItem(KEY, lang);
+  sessionStorage.setItem("skip-intro", "1");
   location.reload();
 }
 export function useLang(): Lang {
@@ -56,6 +58,8 @@ export const id: Record<string, string> = {
   "Toggle menu": "Buka atau tutup menu",
   "Back to the top": "Kembali ke atas",
   "Back to home": "Kembali ke beranda",
+  "Social links": "Tautan media sosial",
+  "Email anggaragera@gmail.com": "Kirim email ke anggaragera@gmail.com",
   // Intro
   "Reading the problem first.": "Pahami masalahnya dulu.",
   "Who owns this rule?": "Siapa pemilik aturan ini?",
@@ -306,6 +310,8 @@ export const id: Record<string, string> = {
   "Moving work out of the request…": "Memindahkan pekerjaan keluar dari request…",
   "The request only starts a job and returns an ID. A worker streams rows in batches, writes the file to storage, and reports progress, so the user can follow it, leave the page, and download the result when it is ready.":
     "Request hanya memulai sebuah job dan mengembalikan ID. Worker memproses data per batch, menulis file ke storage, dan melaporkan progres, sehingga pengguna bisa memantaunya, meninggalkan halaman, lalu mengunduh hasilnya saat sudah siap.",
+  "Show fewer questions": "Tampilkan lebih sedikit",
+  "Show 7 more questions": "Tampilkan 7 pertanyaan lainnya",
   "Thought for 2.1s": "Berpikir selama 2,1 dtk",
   // Closing + contact
   "Closing": "Penutup",
@@ -334,4 +340,5 @@ export const id: Record<string, string> = {
   "GitHub (opens in a new tab)": "GitHub (terbuka di tab baru)",
   "LinkedIn (opens in a new tab)": "LinkedIn (terbuka di tab baru)",
   "Instagram (opens in a new tab)": "Instagram (terbuka di tab baru)",
+  ...idCase,
 };

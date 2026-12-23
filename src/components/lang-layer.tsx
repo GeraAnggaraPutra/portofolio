@@ -23,7 +23,7 @@ export function LangLayer() {
 
 export function LangSwitch({ className = "" }: { className?: string }) {
   const lang = useLang();
-  const set = (l: "en" | "id") => { if (getLang() !== l) { localStorage.setItem("lang", l); location.reload(); } };
+  const set = (l: "en" | "id") => { if (getLang() !== l) { localStorage.setItem("lang", l); sessionStorage.setItem("skip-intro", "1"); location.reload(); } };
   return (
     <div className={`mono flex items-center gap-1 text-xs ${className}`} role="group" aria-label="Language">
       {(["en", "id"] as const).map((l, i) => (

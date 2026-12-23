@@ -35,9 +35,10 @@ export function SitePreloader() {
 
   useEffect(() => {
     if (!visible || !root.current) return;
-    // Play once per visit: a reload (for example after switching language) goes straight to the page.
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches || performance.now() > 15000 || sessionStorage.getItem("intro-seen")) { setVisible(false); return; }
-    sessionStorage.setItem("intro-seen", "1");
+    // Plays on every open and refresh; only the reload caused by switching language skips it.
+    const skip = sessionStorage.getItem("skip-intro");
+    sessionStorage.removeItem("skip-intro");
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || performance.now() > 15000 || skip) { setVisible(false); return; }
     const tr = (x: string) => getLang() === "id" ? ID[x] ?? x : x;
     const element = root.current;
     const previousOverflow = document.body.style.overflow;

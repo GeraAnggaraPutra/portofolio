@@ -22,7 +22,7 @@ export default function ContactPage() {
           <ContactHero />
           <Contact />
         </main>
-        <Footer />
+        <Footer variant="contact" />
       </div>
     </>
   );
