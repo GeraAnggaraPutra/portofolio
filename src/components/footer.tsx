@@ -33,7 +33,7 @@ export function Footer({ variant = "default" }: { variant?: "default" | "contact
           <nav aria-label="Social links" className={styles.socials}>
             {channels.map(c => (
               <a key={c.label} href={c.href} target="_blank" rel="noopener noreferrer">
-                <HoverScramble text={c.label} /><ArrowUpRight size={16} aria-hidden="true" />
+                <HoverScramble text={c.label} /><ArrowUpRight size={18} aria-hidden="true" />
               </a>
             ))}
           </nav>

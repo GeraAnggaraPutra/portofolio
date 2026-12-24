@@ -2,15 +2,10 @@
 
 import { ArrowUpRight, Download, Mail } from "lucide-react";
 import { ContactForm } from "./contact-form";
+import { SignalGlobe } from "./signal-globe";
 import { HoverScramble } from "./scramble-text";
 import { motion, useReducedMotion } from "framer-motion";
 
-const channels = [
-  { label: "Email", href: "mailto:anggaragera@gmail.com" },
-  { label: "GitHub", href: "https://github.com/GeraAnggaraPutra", external: true },
-  { label: "LinkedIn", href: "https://linkedin.com/in/gera-anggara-putra", external: true },
-  { label: "Instagram", href: "https://www.instagram.com/anggaragera", external: true },
-] as const;
 
 export function Contact() {
   const reduceMotion = useReducedMotion();
@@ -47,19 +42,10 @@ export function Contact() {
 
         <div className="px-7 py-9 sm:px-10 sm:py-12 lg:px-12 lg:py-11">
           <ContactForm />
-          <motion.p {...enter(0.08)} className="mono mb-4 text-[0.68rem] font-medium uppercase tracking-[0.22em] text-white">Direct channels</motion.p>
-          <ul className="border-t border-white/15">
-            {channels.map((channel, index) => (
-              <motion.li key={channel.label} {...enter(0.15 + index * 0.06)}>
-                <a href={channel.href} {...("external" in channel ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                  aria-label={`${channel.label}${"external" in channel ? " (opens in a new tab)" : ""}`}
-                  className="group flex min-h-16 items-center justify-between gap-4 border-b border-white/15 px-1 py-4 transition-[background-color,padding] duration-300 hover:bg-white hover:px-4 focus-visible:bg-white focus-visible:px-4 focus-visible:outline-none">
-                  <span className="text-xl font-medium tracking-tight text-white transition-colors group-hover:text-black group-focus-visible:text-black sm:text-2xl"><HoverScramble text={channel.label} /></span>
-                  <ArrowUpRight size={20} className="text-white transition-[transform,color] duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-black group-focus-visible:text-black" aria-hidden="true" />
-                </a>
-              </motion.li>
-            ))}
-          </ul>
+          <motion.figure {...enter(0.1)} className="relative mt-2">
+            <SignalGlobe />
+            <figcaption className="mono absolute inset-x-0 bottom-2 text-center text-[0.62rem] uppercase tracking-[0.22em] text-zinc-500">Requests in flight · always on</figcaption>
+          </motion.figure>
         </div>
       </div>
       <div className="relative mt-10 h-px bg-white/15 sm:mt-12" aria-hidden="true">
