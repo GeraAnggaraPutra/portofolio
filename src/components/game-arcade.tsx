@@ -379,7 +379,7 @@ function GameSession({ world, run }: { world: World; run: Run }) {
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) clear();
       }}
-      style={{ "--accent": world.color } as CSSProperties}
+      style={{ "--accent": "#f5f5f5" } as CSSProperties}
     >
       <div className={styles.viewport}>
         <div className={styles.stage} style={{ backgroundImage: `url('/games/${world.image}.webp')` }}>

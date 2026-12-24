@@ -42,6 +42,23 @@ export function MotionLayer() {
     }), { threshold: 0.3 });
     headings.forEach(h => io.observe(h));
 
+    // Paragraphs, cards and lists rise softly into place, staggered within each block.
+    const blocks = Array.from(document.querySelectorAll<HTMLElement>("main section p, main section li, main section article, main section dl > div"))
+      .filter(el => !el.closest("[data-no-reveal], #opening-film, #unwind") && el.getBoundingClientRect().top > innerHeight);
+    blocks.forEach(el => {
+      const siblings = el.parentElement ? Array.from(el.parentElement.children) : [];
+      el.style.setProperty("--d", `${Math.min(siblings.indexOf(el), 6) * 70}ms`);
+      el.classList.add("rise");
+    });
+    const rio = new IntersectionObserver(entries => entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      const el = e.target as HTMLElement;
+      el.classList.add("rise-in"); rio.unobserve(el);
+      // Hand the element back to its own transitions (hover effects) once it has landed.
+      setTimeout(() => { el.classList.remove("rise", "rise-in"); el.style.removeProperty("--d"); }, 1500);
+    }), { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
+    blocks.forEach(el => rio.observe(el));
+
     const bar = document.createElement("i");
     bar.className = "scroll-progress";
     document.body.append(bar);
@@ -55,7 +72,7 @@ export function MotionLayer() {
     };
     addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-    return () => { io.disconnect(); removeEventListener("scroll", onScroll); bar.remove(); };
+    return () => { io.disconnect(); rio.disconnect(); removeEventListener("scroll", onScroll); bar.remove(); };
   }, []);
   return null;
 }

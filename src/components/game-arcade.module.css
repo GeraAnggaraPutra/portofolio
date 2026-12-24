@@ -40,7 +40,7 @@
   border: 1px solid #ffffff24;
   border-radius: 1.4rem;
   background: #3a3a3a;
-  color: #f4f1ea;
+  color: #f1f1f1;
   overflow: hidden;
   box-shadow: 0 20px 55px #0003;
 }
@@ -59,7 +59,7 @@
   padding: 0.6rem;
   border-radius: 0.75rem;
   border: 1px solid transparent;
-  color: #d3d1c9;
+  color: #d1d1d1;
   transition: background 0.18s;
 }
 .shelf button:hover {
@@ -68,7 +68,7 @@
 .shelf button[aria-pressed="true"] {
   border-color: #d2bd8a66;
   background: #ddca9b12;
-  color: #fff3d6;
+  color: #f3f3f3;
 }
 .thumb {
   width: 3.3rem;
@@ -85,7 +85,7 @@
   display: block;
   font-size: 0.61rem;
   line-height: 1.4;
-  color: #b7b4a8;
+  color: #b4b4b4;
 }
 .shelf b {
   display: block;
@@ -152,7 +152,7 @@
   max-width: 27rem;
   font-size: clamp(0.83rem, 1.4vw, 0.95rem);
   line-height: 1.55;
-  color: #f0eee7;
+  color: #eeeeee;
   text-shadow: 0 1px 4px #0008;
 }
 .launch,
@@ -167,7 +167,7 @@
 .launch,
 .action {
   background: var(--accent);
-  color: #1b231e;
+  color: #202020;
   font-weight: 650;
   border: 1px solid transparent;
   border-radius: 99px;
@@ -216,8 +216,8 @@
   gap: 0.8rem;
   padding: 1.65rem clamp(0.75rem, 2vw, 1.4rem) 0.8rem;
   pointer-events: none;
-  background: linear-gradient(transparent, rgba(9, 16, 17, 0.83));
-  color: #fff9ef;
+  background: linear-gradient(transparent, rgba(14, 14, 14, 0.83));
+  color: #fafafa;
 }
 .techniqueReadout {
   max-width: 32rem;
@@ -232,7 +232,7 @@
   width: 104px;
   height: 4px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #e0d4bf66 76%, #edc383 76%);
+  background: linear-gradient(90deg, #e0d4bf66 76%, #c8c8c8 76%);
 }
 .strokeGauge i {
   position: absolute;
@@ -298,7 +298,7 @@
     position: static;
     align-items: center;
     padding: 0.6rem 0.8rem;
-    background: #20231f;
+    background: #222222;
   }
   .techniqueReadout {
     font-size: 0.7rem;
@@ -320,7 +320,7 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem clamp(1rem, 2.8vw, 2.3rem);
-  background: linear-gradient(115deg, #1e201d, #151714);
+  background: linear-gradient(115deg, #1f1f1f, #161616);
 }
 .mission {
   display: flex;
@@ -333,7 +333,7 @@
   align-items: center;
   gap: 0.25rem;
   font-size: 0.75rem;
-  color: #c0c5bc;
+  color: #c2c2c2;
 }
 .wind {
   min-width: 6rem;
@@ -344,14 +344,14 @@
   height: 4px;
   margin-right: 0.25rem;
   border-radius: 3px;
-  background: linear-gradient(90deg, #b6c995 62%, #776451 62%);
+  background: linear-gradient(90deg, #bdbdbd 62%, #686868 62%);
 }
 .windTrack i {
   position: absolute;
   top: -2px;
   width: 2px;
   height: 8px;
-  background: #fffbea;
+  background: #fafafa;
 }
 .readout strong {
   display: block;
@@ -361,7 +361,7 @@
 }
 .readout p {
   font-size: 0.82rem;
-  color: #bdbeb6;
+  color: #bdbdbd;
   margin: 0.2rem 0 0;
   min-height: 1.4em;
 }
@@ -387,7 +387,7 @@
 }
 .pad button:active {
   background: var(--accent);
-  color: #171813;
+  color: #171717;
 }
 .actions {
   display: grid;
@@ -400,7 +400,7 @@
   white-space: nowrap;
 }
 .restart {
-  color: #c1c2b8;
+  color: #c1c1c1;
   font-size: 0.74rem;
   min-height: 40px;
 }
@@ -409,7 +409,7 @@
 }
 .arcade button:focus-visible,
 .arcade select:focus-visible {
-  outline: 2px solid #ffdfa3;
+  outline: 2px solid #e2e2e2;
   outline-offset: -3px;
 }
 @media (max-width: 900px) {
@@ -440,7 +440,7 @@
     align-items: center;
     gap: 0.55rem;
     padding: 0.55rem 0.9rem;
-    color: #ddd0b1;
+    color: #d0d0d0;
   }
   .picker span {
     font-size: 0.73rem;
@@ -452,12 +452,12 @@
     text-align: right;
     padding-right: 1.35rem;
     background: transparent;
-    color: #faf6eb;
+    color: #f6f6f6;
     font-size: 0.87rem;
     font-weight: 600;
   }
   .picker option {
-    background: #191b17;
+    background: #1a1a1a;
     color: #fff;
   }
   .picker > svg:last-child {

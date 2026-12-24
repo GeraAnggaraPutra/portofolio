@@ -47,7 +47,7 @@ export function AmbientParticles() {
         if (d.x > W + 10) d.x = -10;
         ctx.beginPath();
         ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(251,191,36,${d.alpha})`;
+        ctx.fillStyle = `rgba(23,23,23,${d.alpha})`;
         ctx.fill();
       }
     };

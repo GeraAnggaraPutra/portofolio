@@ -183,7 +183,7 @@ export function AskBackend() {
             <span className="size-2 rounded-full bg-emerald-400/80" aria-hidden="true" /> gera@backend ~ answers
           </div>
           {active === null
-            ? <p className="mt-6 text-sm leading-7 text-zinc-500">Choose a question on the left to see how I reason about it.</p>
+            ? <p className="mt-6 text-sm leading-7 text-zinc-500">Choose a question to see how I reason about it.</p>
             : <div className="mt-5">
               <p className="text-sm font-medium text-white">{qa[active].q}</p>
               <p className="mono mt-3 min-h-6 text-xs text-amber-300" aria-hidden="true">

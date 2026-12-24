@@ -62,7 +62,7 @@ export function ContactHero() {
         <motion.div {...fade(.9)}>
           <p className="mono text-[0.65rem] uppercase tracking-[0.2em] text-zinc-500">Say</p>
           <p className="mt-3 h-10 overflow-hidden text-3xl tracking-tight text-white" aria-live="off">
-            <motion.span key={g} className="block" initial={reduced ? false : { y: "100%", opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: .6, ease }}>{greetings[g]}</motion.span>
+            <span key={g} className="greet-in block">{greetings[g]}</span>
           </p>
         </motion.div>
         <motion.div {...fade(1)}>

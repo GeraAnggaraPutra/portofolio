@@ -258,7 +258,7 @@ export const id: Record<string, string> = {
   "Pick a question. The answers are written by me from systems I have built, not generated on the fly.":
     "Pilih satu pertanyaan. Semua jawaban saya tulis sendiri berdasarkan sistem yang pernah saya bangun, bukan hasil AI.",
   "gera@backend ~ answers": "gera@backend ~ jawaban",
-  "Choose a question on the left to see how I reason about it.": "Pilih pertanyaan di samping untuk melihat cara saya berpikir.",
+  "Choose a question to see how I reason about it.": "Pilih salah satu pertanyaan untuk melihat cara saya berpikir.",
   "How do you make a retried request safe?": "Bagaimana agar request yang diulang tetap aman?",
   "Looking for side effects…": "Mencari efek samping…",
   "Choosing the idempotency boundary…": "Menentukan batas idempotensi…",
