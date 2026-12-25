@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DriveApi, DriveHud, DriveInput, TimeKey, WeatherKey } from "@/lib/drive-engine";
 
-const TIMES: [TimeKey, string][] = [["pagi", "Pagi"], ["siang", "Siang"], ["sore", "Sore"], ["malam", "Malam"]];
-const WEATHERS: [WeatherKey, string][] = [["cerah", "Cerah"], ["berawan", "Berawan"], ["hujan", "Hujan"]];
+const TIMES: [TimeKey, string][] = [["pagi", "Isuk"], ["siang", "Beurang"], ["sore", "Sore"], ["malam", "Peuting"]];
+const WEATHERS: [WeatherKey, string][] = [["cerah", "Caang"], ["berawan", "Mendung"], ["hujan", "Hujan"]];
 
 /** Full-screen HUD and controls around the procedural driving engine. Colours are literal hex
  *  values on purpose: the site theme inverts Tailwind's white/black tokens. */
@@ -13,7 +13,7 @@ export function DriveGame() {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<HTMLCanvasElement>(null);
   const api = useRef<DriveApi | null>(null);
-  const [load, setLoad] = useState({ p: 0, label: "Nyiapin kota…" });
+  const [load, setLoad] = useState({ p: 0, label: "Nyiapkeun dayeuh…" });
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [started, setStarted] = useState(false);
@@ -51,12 +51,14 @@ export function DriveGame() {
 
   return (
     <div className="fixed inset-0 z-[5] select-none overflow-hidden bg-[#0d1016] font-[family-name:var(--font-manrope)] text-[#f5f3ee]">
-      <div ref={host} className="absolute inset-0" tabIndex={-1} aria-label="Muter Bandung, game menyetir 3D" role="application" />
+      <div ref={host} className="absolute inset-0" tabIndex={-1} aria-label="Muter Bandung, game naék motor 3D" role="application" />
+
+      <p className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-[0.6rem] opacity-60">Peta: © OpenStreetMap contributors (ODbL)</p>
 
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3 sm:p-5">
         <div className="pointer-events-auto flex items-center gap-2">
-          <Link href="/" className="grid h-10 w-10 place-items-center rounded-full bg-[#0d1016]/55 text-lg backdrop-blur-md transition hover:bg-[#0d1016]/80" aria-label="Kembali ke portfolio">←</Link>
+          <Link href="/" className="grid h-10 w-10 place-items-center rounded-full bg-[#0d1016]/55 text-lg backdrop-blur-md transition hover:bg-[#0d1016]/80" aria-label="Uih ka portfolio">←</Link>
           {started && hud && (
             <div className="hidden whitespace-nowrap rounded-full bg-[#0d1016]/55 px-4 py-2 text-sm font-semibold tracking-tight backdrop-blur-md sm:block">
               <span className="mr-2 inline-block h-2 w-2 rounded-full bg-[#2ecc71] align-middle" />{hud.street}
@@ -68,7 +70,7 @@ export function DriveGame() {
             <Chip><span className="font-[family-name:var(--font-plex-mono)] tabular-nums">{hud.clock}</span></Chip>
             <Chip><b className="font-[family-name:var(--font-plex-mono)] tabular-nums text-[#ffb15e]">{hud.points}</b> <span className="text-xs opacity-70">poin</span></Chip>
             <IconBtn label={wide ? "Pandangan normal" : "Pandangan lebar"} onClick={toggleWide}>{wide ? "▣" : "⛶"}</IconBtn>
-            <IconBtn label="Jeda" onClick={() => api.current?.setPaused(true)}>❚❚</IconBtn>
+            <IconBtn label="Reureuh" onClick={() => api.current?.setPaused(true)}>❚❚</IconBtn>
           </div>
         )}
       </div>
@@ -95,7 +97,7 @@ export function DriveGame() {
 
       {/* Minimap + speedometer */}
       <div className={`pointer-events-none absolute bottom-3 left-3 transition-opacity duration-500 sm:bottom-5 sm:left-5 [@media(hover:none)]:bottom-28 ${started ? "opacity-100" : "opacity-0"}`}>
-        <canvas ref={map} className="h-[118px] w-[118px] rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,.35)] sm:h-[150px] sm:w-[150px]" aria-label="Peta kecil" />
+        <canvas ref={map} className="h-[118px] w-[118px] rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,.35)] sm:h-[150px] sm:w-[150px]" aria-label="Peta leutik" />
       </div>
       {started && hud && (
         <div className="pointer-events-none absolute bottom-3 right-3 text-right sm:bottom-5 sm:right-5 [@media(hover:none)]:bottom-auto [@media(hover:none)]:top-[8.5rem]">
@@ -110,13 +112,13 @@ export function DriveGame() {
       {/* Pause */}
       {paused && (
         <Overlay>
-          <p className="font-[family-name:var(--font-plex-mono)] text-xs uppercase tracking-[0.3em] text-[#ffb15e]">Jeda</p>
-          <h2 className="mt-2 text-4xl font-extrabold tracking-tight">Ngaso heula.</h2>
+          <p className="font-[family-name:var(--font-plex-mono)] text-xs uppercase tracking-[0.3em] text-[#ffb15e]">Reureuh</p>
+          <h2 className="mt-2 text-4xl font-extrabold tracking-tight">Reureuh heula, A.</h2>
           <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} />
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <button onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Lanjut nyetir</button>
-            <button onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Ulang dari awal</button>
-            <Link href="/" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Ke portfolio</Link>
+            <button onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Teraskeun</button>
+            <button onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Mimitian deui</button>
+            <Link href="/" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Uih ka portfolio</Link>
           </div>
         </Overlay>
       )}
@@ -128,10 +130,10 @@ export function DriveGame() {
             <h1 className="text-[clamp(3.2rem,12vw,9rem)] font-extrabold leading-[0.85] tracking-[-0.05em] drop-shadow-[0_6px_40px_rgba(0,0,0,.45)]">
               MUTER<br /><span className="text-[#ff8a2a]">BANDUNG</span>
             </h1>
-            <p className="mt-4 font-[family-name:var(--font-plex-mono)] text-[0.72rem] uppercase tracking-[0.32em] opacity-85">Keliling kota, satu tujuan demi satu tujuan</p>
+            <p className="mt-4 font-[family-name:var(--font-plex-mono)] text-[0.72rem] uppercase tracking-[0.32em] opacity-85">Ngurilingan dayeuh Bandung kana motor</p>
           </div>
           {failed ? (
-            <p className="max-w-sm text-sm opacity-90">Browser ini belum bisa menjalankan grafis 3D (WebGL). Coba buka di Chrome, Edge, atau Safari versi terbaru.</p>
+            <p className="max-w-sm text-sm opacity-90">Punten, browser ieu teu acan tiasa ngajalankeun grafis 3D (WebGL). Cobian buka di Chrome, Edge, atanapi Safari nu panganyarna.</p>
           ) : !ready ? (
             <div className="w-[min(320px,80vw)]">
               <div className="flex justify-between font-[family-name:var(--font-plex-mono)] text-xs uppercase tracking-[0.18em] opacity-85"><span>{load.label}</span><span>{Math.round(load.p * 100)}%</span></div>
@@ -141,10 +143,10 @@ export function DriveGame() {
             <div className="drive-rise flex flex-col items-center">
               <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} />
               <button onClick={start} autoFocus className="group mt-7 rounded-full bg-[#ff8a2a] px-9 py-4 text-lg font-extrabold tracking-tight text-[#1a0d02] shadow-[0_12px_50px_rgba(255,138,42,.45)] transition hover:scale-[1.03] hover:brightness-110">
-                Gas, mulai nyetir <span className="inline-block transition group-hover:translate-x-1">→</span>
+                Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
               </button>
-              <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem tangan · P jeda · R ulang</p>
-              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Pakai tombol di layar untuk setir, gas, dan rem</p>
+              <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · P reureuh · R mimitian deui</p>
+              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Pake tombol di layar kanggo belok, gas, sareng rem</p>
             </div>
           )}
         </div>
@@ -191,8 +193,8 @@ function TouchControls({ input }: { input: () => DriveInput | undefined }) {
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden justify-between p-4 pb-6 [@media(hover:none)]:flex">
       <div className="pointer-events-auto flex gap-3">
-        <button aria-label="Belok kiri" className={btn} {...hold("steer", 1)}>◀</button>
-        <button aria-label="Belok kanan" className={btn} {...hold("steer", -1)}>▶</button>
+        <button aria-label="Belok kénca" className={btn} {...hold("steer", 1)}>◀</button>
+        <button aria-label="Belok katuhu" className={btn} {...hold("steer", -1)}>▶</button>
       </div>
       <div className="pointer-events-auto flex items-end gap-3">
         <button aria-label="Rem" className={`${btn} h-14 w-14 text-base font-bold`} {...hold("brake", 1)}>REM</button>
