@@ -23,6 +23,7 @@ export const WALL: Line[] = [
 ];
 export const RED_LIGHT = say("Lampu beureum, A! Antosan heula. −20", "Lampu merah, Kak! Tunggu dulu. −20");
 export const DEAD_END = say("Jalan buntu, A. Dipindahkeun ka jalan nu leres.", "Jalan buntu. Dipindah ke jalan yang benar.");
+export const FLOOD = say("Banjir di kolong tol Cibaduyut! Lalaunan, A.", "Banjir di kolong tol Cibaduyut! Pelan-pelan, Kak.");
 export const WAYPOINT = say("Siap, urang ka ditu!", "Siap, kita ke sana!");
 export const WAYPOINT_DONE = say("Tos dugi ka tanda, A!", "Sudah sampai di tanda, Kak!");
 
@@ -31,13 +32,17 @@ export const MISSION_TEXT: Record<string, Line> = {
   "Gedung Merdeka": say("Foto heula di Gedung Merdeka", "Foto dulu di Gedung Merdeka"),
   "JPO Asia Afrika": say("Ningali JPO Asia Afrika nu viral", "Lihat JPO Asia Afrika yang viral"),
   "Pasar Baru": say("Balanja heula ka Pasar Baru", "Belanja dulu ke Pasar Baru"),
-  "Kopi Aroma": say("Meser kopi di Kopi Aroma", "Beli kopi di Kopi Aroma"),
   "Braga Permai": say("Tuang heula di Braga Permai", "Makan dulu di Braga Permai"),
   "Loket Stasiun Bandung": say("Jemput babaturan di Stasiun", "Jemput teman di Stasiun"),
   "Museum Wolff Schoemaker (Preanger)": say("Nganteurkeun tamu ka Preanger", "Antar tamu ke Preanger"),
   "Banceuy Prison Museum": say("Ulin ka Penjara Banceuy", "Main ke Penjara Banceuy"),
   "Alun-Alun Kota Bandung": say("Ulin heula ka Alun-alun", "Main dulu ke Alun-alun"),
   "Taman Balai Kota Bandung": say("Reureuh di Taman Balai Kota", "Istirahat di Taman Balai Kota"),
+  "Gedung Sate": say("Foto heula di Gedung Sate", "Foto dulu di Gedung Sate"),
+  Cibaduyut: say("Meser sapatu di Cibaduyut, A", "Beli sepatu di Cibaduyut, Kak"),
+  Kopo: say("Jajan heula ka Kopo", "Jajan dulu ke Kopo"),
+  "Taman Cikapayang": say("Foto di tulisan DAGO, Taman Cikapayang", "Foto di tulisan DAGO, Taman Cikapayang"),
+  "Simpang Dago": say("Ngopi romantis di Dago jeung kabogoh", "Ngopi romantis di Dago sama pacar"),
 };
 
 export const CHATTER: Chat[] = [
@@ -89,6 +94,11 @@ export const CHATTER: Chat[] = [
   { who: "Emang Cuanki", ...say("Cuanki, cuanki! Kuahna meni seger.", "Cuanki! Kuahnya segar banget.") },
   { who: "Teteh Ojol", ...say("Punten, A, orderan abdi telat yeuh.", "Permisi, Kak, orderan saya telat nih.") },
   { who: "Bapak-bapak", ...say("Persib menang deui, A! Maén Bandung!", "Persib menang lagi, Kak! Main Bandung!") },
+  { who: "Tukang Sapatu", ...say("Sapatu Cibaduyut, A! Kulit asli, harga miring.", "Sepatu Cibaduyut, Kak! Kulit asli, harga miring.") },
+  { who: "Warga Cibaduyut", ...say("Ati-ati, A, kolong tol sok banjir mun hujan.", "Hati-hati, Kak, kolong tol suka banjir kalau hujan.") },
+  { who: "Akang Kopo", ...say("Kopo mah macét wé unggal poé, sabar nya.", "Kopo memang macet tiap hari, sabar ya.") },
+  { who: "Pasangan di Dago", ...say("Dago peuting mah romantis pisan, nya, Yang?", "Dago malam romantis banget ya, Yang?") },
+  { who: "Mahasiswa ITB", ...say("Hayu ngopi di Dago, bari ngobrolkeun skripsi.", "Ayo ngopi di Dago, sambil ngobrolin skripsi.") },
   { who: "Turis Asing", ...say("Hatur nuhun! Bandung is so beautiful!", "Terima kasih! Bandung indah sekali!") },
 ];
 

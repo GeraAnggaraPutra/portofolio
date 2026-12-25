@@ -38,23 +38,28 @@ type Opts = {
   onHud(h: DriveHud): void; onProgress(p: number, label: string): void; onPause(p: boolean): void; onCrash(c: DriveCrash): void;
 };
 type XZ = [number, number];
-type Road = { n: string; k: string; w: number; o: number; p: XZ[] };
+type Road = { n: string; k: string; w: number; o: number; p: XZ[]; u?: number; b?: number };
 type Bld = { p: XZ[]; l: number; n?: string; t?: string };
-type MapData = { roads: Road[]; buildings: Bld[]; green: { p: XZ[]; n: string; k: string }[]; river: XZ[][]; rail: XZ[][]; trees: XZ[] };
+type MapData = { roads: Road[]; buildings: Bld[]; green: { p: XZ[]; n: string; k: string }[]; river: XZ[][]; rail: XZ[][]; trees: XZ[]; bounds?: [number, number, number, number] };
 
-const LIMIT = 860; // playable half-size of the map
-const MISSIONS: { name: string; text: string; place: string; green?: boolean }[] = [
+/** Lat/lon to the map's metre grid (same projection as the data preprocessing). */
+const ll = (lat: number, lon: number): XZ => [(lon - 107.6085) * 110510, (-6.9185 - lat) * 110574];
+const MISSIONS: { name: string; text: string; place: string; green?: boolean; road?: string; near?: XZ }[] = [
   { name: "Masjid Raya Bandung", text: "Solat heula di Masjid Raya", place: "Masjid Raya" },
   { name: "Gedung Merdeka", text: "Foto heula di Gedung Merdeka", place: "Gedung Merdeka" },
   { name: "JPO Asia Afrika", text: "Ningali JPO Asia Afrika nu viral", place: "JPO Asia Afrika" },
   { name: "Pasar Baru", text: "Balanja heula ka Pasar Baru", place: "Pasar Baru" },
-  { name: "Kopi Aroma", text: "Meser kopi di Kopi Aroma", place: "Kopi Aroma" },
   { name: "Braga Permai", text: "Tuang heula di Braga Permai", place: "Braga Permai" },
   { name: "Loket Stasiun Bandung", text: "Jemput babaturan di Stasiun", place: "Stasiun Bandung" },
   { name: "Museum Wolff Schoemaker (Preanger)", text: "Nganteurkeun tamu ka Preanger", place: "Hotel Preanger" },
   { name: "Banceuy Prison Museum", text: "Ulin ka Penjara Banceuy", place: "Penjara Banceuy" },
   { name: "Alun-Alun Kota Bandung", text: "Ulin heula ka Alun-alun", place: "Alun-alun", green: true },
   { name: "Taman Balai Kota Bandung", text: "Reureuh di Taman Balai Kota", place: "Balai Kota", green: true },
+  { name: "Gedung Sate", text: "Foto di Gedung Sate", place: "Gedung Sate" },
+  { name: "Cibaduyut", text: "Meser sapatu di Cibaduyut", place: "Sentra Sapatu Cibaduyut", road: "Cibaduyut", near: ll(-6.9525, 107.5948) },
+  { name: "Kopo", text: "Jajan di Kopo", place: "Kopo", road: "Jalan Kopo", near: ll(-6.9405, 107.5905) },
+  { name: "Taman Cikapayang", text: "Foto di tulisan DAGO", place: "Taman Cikapayang", road: "Juanda", near: ll(-6.8985, 107.6127) },
+  { name: "Simpang Dago", text: "Ngopi romantis di Dago", place: "Simpang Dago", road: "Juanda", near: ll(-6.8855, 107.6134) },
 ];
 
 // ---------- helpers ----------
@@ -82,6 +87,9 @@ const rbox = (w: number, h: number, d: number, x: number, y: number, z: number, 
 const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, c: string, seg = 10) =>
   colored(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z), c);
 function merge(parts: THREE.BufferGeometry[]) {
+  // Keep only attributes every part has, so mixed sources (ribbons, boxes, extrusions) merge.
+  const common = Object.keys(parts[0].attributes).filter(k => parts.every(p => k in p.attributes));
+  for (const p of parts) for (const k of Object.keys(p.attributes)) if (!common.includes(k)) p.deleteAttribute(k);
   if (parts.some(p => !p.index)) parts = parts.map(p => { if (!p.index) return p; const n = p.toNonIndexed(); p.dispose(); return n; });
   const g = mergeGeometries(parts, false);
   if (!g) throw new Error("merge failed");
@@ -143,6 +151,35 @@ function facadeTextures() {
     lit.forEach(([x, y], k) => { g.fillStyle = k % 3 ? "#ffd38a" : "#fff0d0"; g.fillRect(x, y, 30, 38); });
   });
   return { map, emissive };
+}
+/** Dutch-colonial facade: tall arched windows, pilasters and a cornice line. */
+function heritageTextures() {
+  const draw = (g: CanvasRenderingContext2D, glow: boolean) => {
+    g.fillStyle = glow ? "#000" : "#ffffff"; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const x = i * 128 + 34, y = j * 128 + 22;
+      if (!glow) {
+        g.fillStyle = "#e9e1d0"; g.fillRect(i * 128 + 8, j * 128 + 4, 10, 118); // pilaster
+        g.fillStyle = "#d9cfba"; g.fillRect(i * 128 + 4, j * 128 + 112, 124, 8); // cornice
+      }
+      g.fillStyle = glow ? ((i + j) % 2 ? "#ffd38a" : "#000") : "#3c4652";
+      g.beginPath(); g.moveTo(x, y + 80); g.lineTo(x, y + 26); g.arc(x + 30, y + 26, 30, Math.PI, 0); g.lineTo(x + 60, y + 80); g.closePath(); g.fill();
+      if (!glow) { g.fillStyle = "#e9e1d0"; g.fillRect(x + 28, y, 4, 80); g.fillRect(x, y + 44, 60, 3); g.fillStyle = "#cfc5b0"; g.fillRect(x - 6, y + 80, 72, 6); }
+    }
+  };
+  return { map: canvasTex(256, 256, g => draw(g, false)), emissive: canvasTex(256, 256, g => draw(g, true)) };
+}
+/** Modern block: continuous glass bands with mullions. */
+function modernTextures() {
+  const draw = (g: CanvasRenderingContext2D, glow: boolean) => {
+    g.fillStyle = glow ? "#000" : "#ffffff"; g.fillRect(0, 0, 256, 256);
+    for (let j = 0; j < 4; j++) {
+      const y = j * 64 + 10;
+      g.fillStyle = glow ? (j % 2 ? "#dff0ff" : "#000") : "#4f6f8a"; g.fillRect(6, y, 244, 40);
+      if (!glow) { g.fillStyle = "#86a6c0"; g.fillRect(6, y, 244, 10); g.fillStyle = "#2c3a46"; for (let x = 6; x < 250; x += 30) g.fillRect(x, y, 3, 40); }
+    }
+  };
+  return { map: canvasTex(256, 256, g => draw(g, false)), emissive: canvasTex(256, 256, g => draw(g, true)) };
 }
 const asphaltTex = () => canvasTex(256, 256, g => {
   g.fillStyle = "#8a8d92"; g.fillRect(0, 0, 256, 256);
@@ -304,6 +341,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const res = await fetch("/drive/bandung.json");
   if (!res.ok) throw new Error("map");
   const data = (await res.json()) as MapData;
+  const [BX0, BZ0, BX1, BZ1] = data.bounds ?? [-860, -860, 860, 860];
+  const inBounds = (x: number, z: number, pad = 0) => x > BX0 - pad && x < BX1 + pad && z > BZ0 - pad && z < BZ1 + pad;
 
   o.onProgress(0.12, "Nyiapkeun mesin grafis…"); await wait();
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
@@ -370,7 +409,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   // Tangkuban Parahu: the long, flat-topped volcano north of the city.
   mountainParts.push(colored(new THREE.CylinderGeometry(160, 520, 260, 9, 1).scale(1.8, 1, 0.7).translate(-150, 128, -1350), "#4f6e5c"));
-  const mountains = new THREE.Mesh(merge(mountainParts), mountainMat); scene.add(mountains);
+  const mountains = new THREE.Mesh(merge(mountainParts), mountainMat); sky.add(mountains);
   const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, fog: false, transparent: true, opacity: 0.92 });
   const clouds: THREE.Mesh[] = [];
   for (let i = 0; i < 18; i++) {
@@ -378,11 +417,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     for (let k = 0; k < n; k++) parts.push(new THREE.IcosahedronGeometry(16 + rand() * 16, 1).scale(1.6, 0.7, 1).translate(k * 20 - n * 10, rand() * 6, rand() * 14));
     const g = mergeGeometries(parts)!; parts.forEach(p => p.dispose());
     const m = new THREE.Mesh(g, cloudMat), a = rand() * Math.PI * 2, d = 250 + rand() * 600;
-    m.position.set(Math.cos(a) * d, 160 + rand() * 80, Math.sin(a) * d); clouds.push(m); scene.add(m);
+    m.position.set(Math.cos(a) * d, 160 + rand() * 80, Math.sin(a) * d); clouds.push(m); sky.add(m);
   }
 
   // ---------- road network from OSM ----------
   o.onProgress(0.22, "Ngaspal jalan…"); await wait();
+  const tollSegs: Seg[] = [];
   const segs: Seg[] = [], segGrid = new Grid<Seg>(30);
   const nodeIds = new Map<string, number>(), nodes: { x: number; z: number; out: number[]; deg: number }[] = [], edges: Edge[] = [];
   const nodeAt = (x: number, z: number) => {
@@ -391,13 +431,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (id === undefined) { id = nodes.length; nodeIds.set(k, id); nodes.push({ x, z, out: [], deg: 0 }); }
     return id;
   };
-  const inMap = (p: XZ) => Math.abs(p[0]) < LIMIT + 60 && Math.abs(p[1]) < LIMIT + 60;
+  const inMap = (p: XZ) => inBounds(p[0], p[1], 60);
   data.roads.forEach((r, ri) => {
     for (let i = 0; i < r.p.length - 1; i++) {
       const [ax, az] = r.p[i], [bx, bz] = r.p[i + 1];
       if (!inMap(r.p[i]) || !inMap(r.p[i + 1])) continue;
       const len = Math.hypot(bx - ax, bz - az); if (len < 0.05) continue;
       const s: Seg = { ax, az, bx, bz, ux: (bx - ax) / len, uz: (bz - az) / len, len, w: r.w, n: r.n, k: r.k, road: ri };
+      if (r.k.startsWith("motorway")) { tollSegs.push(s); continue; }
       segs.push(s);
       const pad = r.w / 2 + 3;
       segGrid.add(s, Math.min(ax, bx) - pad, Math.min(az, bz) - pad, Math.max(ax, bx) + pad, Math.max(az, bz) + pad);
@@ -408,6 +449,16 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (r.o <= 0) { nodes[b].out.push(edges.length); edges.push({ a: b, b: a, seg: s, dx: -s.ux, dz: -s.uz }); }
     }
   });
+  const segEdges = new Map<Seg, number[]>();
+  edges.forEach((e, i) => { const l = segEdges.get(e.seg); if (l) l.push(i); else segEdges.set(e.seg, [i]); });
+  /** A random street segment somewhere between rMin and rMax metres from (x, z). */
+  function segNear(x: number, z: number, rMin: number, rMax: number, ok: (s: Seg) => boolean) {
+    for (let t = 0; t < 40; t++) {
+      const a = rand() * Math.PI * 2, d = rMin + rand() * (rMax - rMin), list = segGrid.at(x + Math.cos(a) * d, z + Math.sin(a) * d).filter(ok);
+      if (list.length) return pick(list);
+    }
+    return null;
+  }
   const nearestSeg = (x: number, z: number) => {
     let best: Seg | null = null, bd = Infinity;
     for (const s of segGrid.at(x, z)) { const d = segDist(x, z, s).d - s.w / 2; if (d < bd) { bd = d; best = s; } }
@@ -419,7 +470,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     return best;
   }
   const onRoad = (x: number, z: number, r: number) => {
-    if (Math.abs(x) > LIMIT || Math.abs(z) > LIMIT) return false;
+    if (!inBounds(x, z)) return false;
     for (const s of segGrid.at(x, z)) if (segDist(x, z, s).d <= s.w / 2 + 1.4 - r) return true;
     return false;
   };
@@ -448,7 +499,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     g.setIndex(idx);
     return g;
   }
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#a59d8e", roughness: 1 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#a59d8e", roughness: 1 }));
   ground.position.y = -0.05; ground.receiveShadow = true; scene.add(ground);
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: paveTex(), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex(), color: "#7d8086", roughness: 0.92 });
@@ -458,6 +509,18 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const asphalt = new THREE.Mesh(ribbons(segs.filter(s => !isBraga(s)), 0, 0.03, 7), asphaltMat); asphalt.receiveShadow = true;
   const braga = new THREE.Mesh(ribbons(segs.filter(isBraga), 0, 0.031, 3), cobbleMat); braga.receiveShadow = true;
   scene.add(sidewalk, asphalt, braga);
+  // Tol Padaleunyi runs on an embankment/viaduct: an elevated deck the motorbike can't ride on.
+  if (tollSegs.length) {
+    const deck = ribbons(tollSegs, 0.6, 6.6, 7); deck.deleteAttribute("uv");
+    const tollParts: THREE.BufferGeometry[] = [colored(deck, "#6f7277")];
+    for (const t of tollSegs) {
+      const ry = Math.atan2(t.ux, t.uz);
+      for (let d = 0; d < t.len; d += 28) { const x = t.ax + t.ux * d, z = t.az + t.uz * d; tollParts.push(box(t.w * 0.7, 6.5, 1.4, x, 3.25, z, "#9a978f", ry)); }
+      for (const sd of [-1, 1]) { const off = t.w / 2 + 0.5; tollParts.push(box(0.35, 1.0, t.len, (t.ax + t.bx) / 2 - t.uz * off * sd, 7.1, (t.az + t.bz) / 2 + t.ux * off * sd, "#c9c6bd", ry)); }
+    }
+    const toll = new THREE.Mesh(merge(tollParts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+    toll.castShadow = toll.receiveShadow = true; scene.add(toll);
+  }
 
   // Parks (the Alun-alun's synthetic lawn is famously bright green), the Cikapundung river, the railway.
   const flatParts: THREE.BufferGeometry[] = [];
@@ -507,6 +570,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   o.onProgress(0.4, "Ngawangun gedong-gedong…"); await wait();
   const tex = facadeTextures();
   const bldMat = new THREE.MeshStandardMaterial({ map: tex.map, emissiveMap: tex.emissive, emissive: C("#ffc977"), emissiveIntensity: 0, vertexColors: true, roughness: 0.82 });
+  const htex = heritageTextures(), mtex = modernTextures();
+  const herMat = new THREE.MeshStandardMaterial({ map: htex.map, emissiveMap: htex.emissive, emissive: C("#ffc977"), emissiveIntensity: 0, vertexColors: true, roughness: 0.85 });
+  const modMat = new THREE.MeshStandardMaterial({ map: mtex.map, emissiveMap: mtex.emissive, emissive: C("#cfe6ff"), emissiveIntensity: 0, vertexColors: true, roughness: 0.3, metalness: 0.35 });
   const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
   const FACADE = ["#f4e9d8", "#ead4b2", "#f1c6a8", "#cfe3d6", "#f6f1e7", "#d9a48f", "#a9c6de", "#f2d07a", "#c96f5b", "#9fb8ae", "#e7b9c4", "#d8d3ea", "#eeeeee", "#d0c7b8"];
   const HERITAGE = ["#f6efe0", "#efe1c6", "#f3ece0", "#ebe3d3", "#f7f3ea"];
@@ -518,10 +584,17 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     "Gereja Katedral Santo Petrus Bandung": { h: 16, c: "#f2efe8" }, "Kopi Aroma": { h: 7, c: "#e9dcc0" }, "Braga Permai": { h: 8, c: "#f6efe0" },
   };
   const signMats: THREE.MeshStandardMaterial[] = [];
-  const bld: THREE.BufferGeometry[] = [], props: THREE.BufferGeometry[] = [], shopParts: THREE.BufferGeometry[] = [];
+  const props: THREE.BufferGeometry[] = [];
   const AWNING = ["#c0392b", "#2c7a4b", "#1f5fae", "#e67e22", "#7b2d26", "#f2f2f2", "#d4a017", "#8e44ad"], AWN_HER = ["#2f4f3a", "#5a2a27", "#3b3b3b", "#1d3b5a", "#6b4f1d"];
   const SIGN_C = ["#c0392b", "#1f5fae", "#f1c40f", "#2c2c2c", "#16a085", "#ffffff", "#e67e22"];
-  const SHOP_CAP = mobile ? 900 : 2600; let shops = 0;
+  // Buildings are split into 400 m tiles so far-away blocks can be hidden.
+  type Tile = { x: number; z: number; b: THREE.BufferGeometry[]; h: THREE.BufferGeometry[]; m: THREE.BufferGeometry[]; p: THREE.BufferGeometry[]; s: THREE.BufferGeometry[]; meshes: THREE.Mesh[] };
+  const tiles = new Map<string, Tile>();
+  const tileAt = (x: number, z: number) => {
+    const i = Math.floor(x / 400), j = Math.floor(z / 400), k = `${i},${j}`;
+    let t = tiles.get(k); if (!t) tiles.set(k, (t = { x: i * 400 + 200, z: j * 400 + 200, b: [], h: [], m: [], p: [], s: [], meshes: [] }));
+    return t;
+  };
   const bldGrid = new Grid<Bld>(30), named = new Map<string, Bld>();
   const heritage = (x: number, z: number) => (z > 180 && z < 420 && x > -300 && x < 450) || (x > 20 && x < 220 && z > -320 && z < 330);
   const extruded = (p: XZ[], y0: number, h: number) => {
@@ -535,7 +608,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   };
   data.buildings.forEach((b, i) => {
     const bb = bounds(b.p);
-    if (Math.abs(bb.x0) > LIMIT + 40 || Math.abs(bb.z0) > LIMIT + 40) return;
+    if (!inBounds(bb.x0, bb.z0, 40)) return;
     bldGrid.add(b, bb.x0, bb.z0, bb.x1, bb.z1);
     if (b.n) named.set(b.n, b);
     if (b.n === "JPO Asia Afrika" || b.t === "bridge") return; // drawn separately
@@ -545,7 +618,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (b.t === "roof" || b.t === "kiosk") h = 3.5;
     const her = heritage(cx, cz);
     const col = lm?.c ?? (her ? HERITAGE[Math.floor(r * HERITAGE.length)] : FACADE[Math.floor(r * FACADE.length)]);
-    bld.push(colored(extruded(b.p, 0, h), col));
+    const tl = tileAt(cx, cz);
+    (her && h < 26 ? tl.h : h > 20 ? tl.m : tl.b).push(colored(extruded(b.p, 0, h), h > 20 && !her && !lm ? pick(["#dfe4e8", "#cfd8df", "#e8e4dc", "#c9d3dc"]) : col));
     const pitched = !lm && !her && a > 25 && a < 380 && h < 11 && r < 0.85;
     if (pitched) {
       // Terracotta hip roof aligned to the house's longest wall.
@@ -555,11 +629,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
       for (const [x, z] of b.p) { const u = x * sa + z * ca, v = x * ca - z * sa; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
       const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, rh = Math.min(3.4, 1.4 + Math.min(u1 - u0, v1 - v0) * 0.28);
-      props.push(colored(new THREE.ConeGeometry(1, rh, 4).rotateY(Math.PI / 4).scale(((v1 - v0) / Math.SQRT2) * 1.12, 1, ((u1 - u0) / Math.SQRT2) * 1.12)
+      tl.p.push(colored(new THREE.ConeGeometry(1, rh, 4).rotateY(Math.PI / 4).scale(((v1 - v0) / Math.SQRT2) * 1.12, 1, ((u1 - u0) / Math.SQRT2) * 1.12)
         .rotateY(ang).translate(uc * sa + vc * ca, h + rh / 2, uc * ca - vc * sa), pick(["#a9482a", "#8e3b26", "#b65a35", "#7a3424", "#5f5f63"])));
-    } else if (a > 60) props.push(colored(extruded(b.p, h, 0.45), her ? "#d8cfbd" : r < 0.5 ? "#7d7a74" : "#9c4b36"));
+    } else if (a > 60) tl.p.push(colored(extruded(b.p, h, 0.45), her ? "#d8cfbd" : r < 0.5 ? "#7d7a74" : "#9c4b36"));
     // Street-facing ground floors get a lit shopfront, an awning and a shop sign.
-    if (h >= 5 && a < 5000 && shops < SHOP_CAP) for (let e = 0; e < b.p.length; e++) {
+    if (h >= 5 && a < 5000) for (let e = 0; e < b.p.length; e++) {
       const [x1, z1] = b.p[e], [x2, z2] = b.p[(e + 1) % b.p.length], len = Math.hypot(x2 - x1, z2 - z1);
       if (len < 5) continue;
       let nx = (z2 - z1) / len, nz = -(x2 - x1) / len;
@@ -567,10 +641,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (pointInPoly(mx + nx * 0.5, mz + nz * 0.5, b.p)) { nx = -nx; nz = -nz; }
       if (!onRoad(mx + nx * 6, mz + nz * 6, 0) && !onRoad(mx + nx * 9, mz + nz * 9, 0)) continue;
       const ry = Math.atan2(x2 - x1, z2 - z1), w2 = len * 0.86;
-      shopParts.push(box(0.12, 2.5, w2, mx + nx * 0.06, 1.45, mz + nz * 0.06, "#2b3742", ry));
-      props.push(box(1.5, 0.12, w2, mx + nx * 0.75, 3.05, mz + nz * 0.75, pick(her ? AWN_HER : AWNING), ry),
+      tl.s.push(box(0.12, 2.5, w2, mx + nx * 0.06, 1.45, mz + nz * 0.06, "#2b3742", ry));
+      tl.p.push(box(1.5, 0.12, w2, mx + nx * 0.75, 3.05, mz + nz * 0.75, pick(her ? AWN_HER : AWNING), ry),
         box(0.1, 0.7, Math.min(w2, 8), mx + nx * 0.08, 3.75, mz + nz * 0.08, pick(SIGN_C), ry));
-      if (++shops >= SHOP_CAP) break;
     }
   });
 
@@ -603,9 +676,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // ---------- street life ----------
   o.onProgress(0.58, "Melak tatangkalan…"); await wait();
   const insideBuilding = (x: number, z: number) => bldGrid.at(x, z).some(b => pointInPoly(x, z, b.p));
-  const freeSpot = (x: number, z: number, clear = 1) => !onRoad(x, z, -clear) && !insideBuilding(x, z) && Math.abs(x) < LIMIT + 40 && Math.abs(z) < LIMIT + 40;
+  const freeSpot = (x: number, z: number, clear = 1) => !onRoad(x, z, -clear) && !insideBuilding(x, z) && inBounds(x, z, 40);
   const along = (s: Seg, d: number, side: number, off: number): XZ => [s.ax + s.ux * d - s.uz * side * off, s.az + s.uz * d + s.ux * side * off];
   const trees: { x: number; z: number; s: number }[] = data.trees.filter(([x, z]) => freeSpot(x, z, 0.2)).map(([x, z]) => ({ x, z, s: 1 + rand() * 0.5 }));
+  const isDago = (s: Seg) => s.n.includes("Juanda");
+  const fairy: THREE.Matrix4[] = [];
   const lamps: THREE.Matrix4[] = [], classic: THREE.Matrix4[] = [], globes: THREE.Matrix4[] = [], flags: THREE.Matrix4[] = [], paintings: THREE.Matrix4[] = [];
   for (const s of segs) {
     const ry = Math.atan2(s.ux, s.uz);
@@ -623,26 +698,47 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (!freeSpot(x, z, 0.3)) continue;
       if (Math.floor(d / 9) % 2) globes.push(place(x, 0, z, 0)); else flags.push(place(x, 0, z, ry));
     }
+    if (isDago(s)) for (let d = 2; d < s.len - 2; d += 9) for (const side of [-1, 1]) {
+      const [x, z] = along(s, d, side, s.w / 2 + 2.4);
+      if (!onRoad(x, z, 0) && !insideBuilding(x, z)) trees.push({ x, z, s: 1.5 + rand() * 0.5 });
+      for (let k = 0; k < 5; k++) { const [lx, lz] = along(s, d + k * 1.8, side, s.w / 2 + 2.2); fairy.push(place(lx, 5.4 - Math.sin((k / 5) * Math.PI) * 0.6, lz, 0)); }
+    }
     if (isBraga(s)) for (let d = 3; d < s.len - 2; d += 2.2) {
       const side = rand() < 0.5 ? -1 : 1, [x, z] = along(s, d, side, s.w / 2 + 2.2);
       if (rand() < 0.55 && freeSpot(x, z, 0.3)) paintings.push(place(x, 0.7, z, ry + (side > 0 ? -Math.PI / 2 : Math.PI / 2), 0.8 + rand() * 0.5, 0.7 + rand() * 0.6, 1));
     }
   }
-  const treeCap = mobile ? 1400 : 3200;
-  if (trees.length > treeCap) trees.splice(treeCap);
+  // Every candidate tree is kept; the instanced meshes show the ones around the rider.
+  const treeCap = mobile ? 1800 : 4500, treeGrid = new Grid<number>(100);
+  trees.forEach((t, k) => treeGrid.add(k, t.x, t.z, t.x, t.z));
+  const treeRot = trees.map(() => rand() * 6), treeH = trees.map(() => 0.9 + rand() * 0.25);
+  const treeCol = trees.map(() => C(rand() < 0.06 ? "#8a6bbf" : rand() < 0.04 ? "#d8603c" : pick(["#3f6e2f", "#4a7a36", "#355f2a", "#56873d", "#2f5a28", "#5f8f44"])).multiplyScalar(0.85 + rand() * 0.3));
   // Shady rain trees: tall trunk, broad layered canopy.
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.38, 5, 7).translate(0, 2.5, 0), new THREE.MeshStandardMaterial({ color: "#4e3b2e", roughness: 1 }), trees.length);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.38, 5, 7).translate(0, 2.5, 0), new THREE.MeshStandardMaterial({ color: "#4e3b2e", roughness: 1 }), treeCap);
   const crownGeo = mergeGeometries([[0, 6.2, 0, 3.4], [2.6, 5.8, 0.8, 2.6], [-2.5, 5.9, -0.6, 2.7], [0.6, 6.1, 2.6, 2.5], [-0.8, 6.0, -2.6, 2.5], [0.3, 7.6, 0.2, 2.6], [1.8, 7.0, -1.6, 2.0], [-1.6, 7.1, 1.7, 2.0]]
-    .map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 1).scale(1, 0.62, 1).translate(x, y, z)))!;
-  const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), trees.length);
-  const TREE_C = ["#3f6e2f", "#4a7a36", "#355f2a", "#56873d", "#2f5a28", "#5f8f44"];
-  trees.forEach((t, k) => {
-    const mm = place(t.x, 0, t.z, rand() * 6, t.s, t.s * (0.9 + rand() * 0.25), t.s);
-    trunk.setMatrixAt(k, mm); crown.setMatrixAt(k, mm);
-    crown.setColorAt(k, C(rand() < 0.06 ? "#8a6bbf" : rand() < 0.04 ? "#d8603c" : pick(TREE_C)).multiplyScalar(0.85 + rand() * 0.3));
-  });
+    .map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, mobile ? 0 : 1).scale(1, 0.62, 1).translate(x, y, z)))!;
+  const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), treeCap);
+  let treeAt = { x: Infinity, z: Infinity };
+  const refreshTrees = () => {
+    if (Math.abs(treeAt.x - car.x) < 70 && Math.abs(treeAt.z - car.z) < 70) return;
+    treeAt = { x: car.x, z: car.z };
+    let n = 0;
+    for (let ring = 0; ring <= 5 && n < treeCap; ring++) for (let i = -ring; i <= ring && n < treeCap; i++) for (let j = -ring; j <= ring && n < treeCap; j++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+      for (const k of treeGrid.at(car.x + i * 100, car.z + j * 100)) {
+        if (n >= treeCap) break;
+        const t = trees[k], mm = place(t.x, 0, t.z, treeRot[k], t.s, t.s * treeH[k], t.s);
+        trunk.setMatrixAt(n, mm); crown.setMatrixAt(n, mm); crown.setColorAt(n, treeCol[k]); n++;
+      }
+    }
+    trunk.count = crown.count = n;
+    trunk.instanceMatrix.needsUpdate = crown.instanceMatrix.needsUpdate = true;
+    if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
+    trunk.computeBoundingSphere(); crown.computeBoundingSphere();
+  };
   trunk.castShadow = crown.castShadow = true; crown.receiveShadow = true;
   scene.add(trunk, crown);
+  trunk.frustumCulled = crown.frustumCulled = false;
 
   const poleMat = new THREE.MeshStandardMaterial({ color: "#2d2f33", roughness: 0.6, metalness: 0.4 });
   const headMat = new THREE.MeshStandardMaterial({ color: "#2d2f33", emissive: C("#ffd59a"), emissiveIntensity: 0 });
@@ -664,6 +760,22 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const flagMesh = inst(new THREE.PlaneGeometry(1.4, 0.9).translate(0.72, 6.4, 0), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), flags);
   const FLAG_C = ["#e74c3c", "#2ecc71", "#f1c40f", "#3498db", "#ffffff", "#c0392b", "#16a085", "#e67e22"];
   flags.forEach((_, k) => flagMesh.setColorAt(k, C(FLAG_C[k % FLAG_C.length])));
+  // Dago: warm string lights in the trees along Jl. Ir. H. Juanda.
+  const fairyMesh = inst(new THREE.SphereGeometry(0.15, 6, 4), new THREE.MeshBasicMaterial({ toneMapped: false }), fairy);
+  const FAIRY = ["#ffd27a", "#ffb35c", "#fff0c4", "#ff8fa3", "#ffd27a"];
+  fairy.forEach((_, k) => fairyMesh.setColorAt(k, C(FAIRY[k % FAIRY.length]).multiplyScalar(2.2)));
+  // The DAGO letters at Taman Cikapayang.
+  {
+    const [hx, hz] = ll(-6.8985, 107.6127), sg = nearestSegWhere(hx, hz, isDago);
+    if (sg) {
+      const q2 = segDist(hx, hz, sg), side = Math.sign((hx - q2.px) * -sg.uz + (hz - q2.pz) * sg.ux) || 1;
+      const x = q2.px - sg.uz * side * (sg.w / 2 + 6), z = q2.pz + sg.ux * side * (sg.w / 2 + 6);
+      const t = canvasTex(1024, 300, g => { g.clearRect(0, 0, 1024, 300); g.fillStyle = "#ffffff"; g.font = "900 250px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("DAGO", 512, 160); }, false);
+      const letters = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.6), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, emissive: C("#ffe6b0"), emissiveMap: t, emissiveIntensity: 0.4 }));
+      letters.position.set(x, 1.9, z); letters.rotation.y = Math.atan2(sg.ux, sg.uz) + Math.PI / 2; scene.add(letters);
+      props.push(box(10, 0.6, 1.4, x, 0.3, z, "#8d8a83", Math.atan2(sg.ux, sg.uz) + Math.PI / 2));
+    }
+  }
   // Jl. Braga: paintings for sale leaning along the pavement.
   const paintMesh = inst(new THREE.BoxGeometry(1, 1, 0.05), new THREE.MeshStandardMaterial({ roughness: 0.6 }), paintings);
   const PAINT_C = ["#d35400", "#2980b9", "#27ae60", "#8e44ad", "#f1c40f", "#c0392b", "#16a085", "#2c3e50", "#e67e22", "#ecf0f1"];
@@ -679,9 +791,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
 
   // Green street-name plates at junctions, drawn into one texture atlas.
-  const atlas = document.createElement("canvas"); atlas.width = atlas.height = 2048;
+  const atlas = document.createElement("canvas"); atlas.width = 2048; atlas.height = 4096;
   const ag = atlas.getContext("2d")!, plates: THREE.BufferGeometry[] = [], signed: XZ[] = [];
-  const PLATE_CAP = mobile ? 80 : 240; let slot = 0;
+  const PLATE_CAP = mobile ? 200 : 512; let slot = 0;
   const atNode = (s: Seg, x: number, z: number) => Math.hypot(s.ax - x, s.az - z) < 0.2 ? 1 : Math.hypot(s.bx - x, s.bz - z) < 0.2 ? -1 : 0;
   for (const nd of nodes) {
     if (slot >= PLATE_CAP) break;
@@ -700,7 +812,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       ag.fillText(short(s.n), col * 256 + 128, row * 64 + 33, 226);
       for (const flip of [0, 1]) {
         const g = new THREE.PlaneGeometry(2.6, 0.65), uv = g.attributes.uv as THREE.BufferAttribute;
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, (col + (flip ? 1 - uv.getX(i) : uv.getX(i))) / 8, 1 - (row + 1 - uv.getY(i)) / 32);
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (col + (flip ? 1 - uv.getX(i) : uv.getX(i))) / 8, 1 - (row + 1 - uv.getY(i)) / 64);
         plates.push(g.rotateY(Math.atan2(ux, uz) + Math.PI / 2 + flip * Math.PI).translate(x, 3.3, z));
       }
       props.push(cyl(0.05, 0.05, 3.7, x, 1.85, z, "#5c6066", 6));
@@ -747,8 +859,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   };
 
   const shopMat = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: C("#ffcf8a"), emissiveIntensity: 0, roughness: 0.15, metalness: 0.4 });
-  if (shopParts.length) { const sm = new THREE.Mesh(merge(shopParts), shopMat); sm.receiveShadow = true; scene.add(sm); }
-  const city = new THREE.Mesh(merge(bld), bldMat); city.castShadow = city.receiveShadow = true; scene.add(city);
+  for (const t of tiles.values()) {
+    for (const [list, mat] of [[t.b, bldMat], [t.h, herMat], [t.m, modMat], [t.p, propMat], [t.s, shopMat]] as const) {
+      if (!list.length) continue;
+      const m = new THREE.Mesh(merge(list), mat); m.castShadow = mat !== shopMat; m.receiveShadow = true; scene.add(m); t.meshes.push(m);
+    }
+  }
+  const updateTiles = () => { for (const t of tiles.values()) { const v = Math.abs(t.x - car.x) < 900 && Math.abs(t.z - car.z) < 900; for (const m of t.meshes) m.visible = v; } };
   const propMesh = new THREE.Mesh(merge(props), propMat); propMesh.castShadow = propMesh.receiveShadow = true; scene.add(propMesh);
 
   // Name boards on well-known buildings, facing their street.
@@ -773,8 +890,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const busy = (s: Seg) => s.n === "Jalan Asia Afrika" || isBraga(s) || s.n === "Jalan Dalem Kaum" || s.n === "Jalan Otto Iskandardinata";
   const weighted = walkSegs.flatMap(s => Array<Seg>(busy(s) ? 4 : 1).fill(s));
   const pedCount = mobile ? 330 : 1100;
+  const walkSet = new Set(walkSegs);
   for (let k = 0; k < pedCount * 3 && peds.length < pedCount; k++) {
-    const s = pick(weighted), d = rand() * s.len, side = rand() < 0.5 ? -1 : 1, [x, z] = along(s, d, side, s.w / 2 + 1.6);
+    const s = (rand() < 0.5 ? pick(weighted) : segNear(40, 300, 0, 260, x => walkSet.has(x))) ?? pick(weighted), d = rand() * s.len, side = rand() < 0.5 ? -1 : 1, [x, z] = along(s, d, side, s.w / 2 + 1.6);
     if (!insideBuilding(x, z)) peds.push({ s, d, side, sp: (rand() < 0.5 ? -1 : 1) * (0.9 + rand() * 0.6), idle: rand() < 0.2, x, z });
   }
   const alun = data.green.find(g => g.n.startsWith("Alun-Alun"));
@@ -820,6 +938,26 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const pocongMesh = inst(pocongGeo, ghostMat, pocongs.map(g => place(g.x, 0, g.z, g.ry)), true);
   inst(kuntiGeo, ghostMat, kuntis.map(g => place(g.x, 0, g.z, g.ry)), true);
 
+  // Cibaduyut underpass beneath the toll road: floods when it rains.
+  let flood: { x: number; z: number; ux: number; uz: number; len: number; w: number } | null = null;
+  {
+    let best = Infinity;
+    for (const sg of segs) {
+      if (!sg.n.includes("Cibaduyut")) continue;
+      const mx = (sg.ax + sg.bx) / 2, mz = (sg.az + sg.bz) / 2;
+      for (const t of tollSegs) { const d = segDist(mx, mz, t).d; if (d < best && d < 60) { best = d; const q2 = segDist(mx, mz, t), p2 = segDist(q2.px, q2.pz, sg); flood = { x: p2.px, z: p2.pz, ux: sg.ux, uz: sg.uz, len: 70, w: sg.w + 5 }; } }
+    }
+  }
+  const floodMat = new THREE.MeshStandardMaterial({ color: "#6b5a3e", roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 });
+  const floodMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floodMat);
+  if (flood) { floodMesh.scale.set(flood.w, 1, flood.len); floodMesh.rotation.y = Math.atan2(flood.ux, flood.uz); floodMesh.position.set(flood.x, 0.4, flood.z); scene.add(floodMesh); }
+  const inFlood = (x: number, z: number) => {
+    if (!flood || env.rain < 0.3) return false;
+    const dx = x - flood.x, dz = z - flood.z, al = dx * flood.ux + dz * flood.uz, ac = -dx * flood.uz + dz * flood.ux;
+    return Math.abs(al) < flood.len / 2 && Math.abs(ac) < flood.w / 2;
+  };
+  let floodWarned = false;
+
   // ---------- player start ----------
   const START_SEG = nearestSegWhere(40, 300, s => s.n === "Jalan Asia Afrika") ?? segs[0];
   const sp0 = segDist(40, 300, START_SEG);
@@ -854,16 +992,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (rand() < 0.65) { let best = opts[0], bd = -2; for (const i of opts) { const d = edges[i].dx * cur.dx + edges[i].dz * cur.dz; if (d > bd) { bd = d; best = i; } } return best; }
     return pick(opts);
   }
-  const pool: Partial<Record<Kind, number[]>> = {};
   function spawn(a: Ai, far: boolean) {
-    const list = (pool[a.kind] ??= edges.map((e, i) => (allowed(a.kind, e) && e.seg.len > 6 ? i : -1)).filter(i => i >= 0));
-    if (!list.length) return;
     // Keep the traffic concentrated around the rider so the streets always feel busy.
-    for (let tries = 0; tries < 400; tries++) {
-      const ei = pick(list), e = edges[ei], t = rand();
-      const x = nodes[e.a].x + (nodes[e.b].x - nodes[e.a].x) * t, z = nodes[e.a].z + (nodes[e.b].z - nodes[e.a].z) * t;
-      const d = Math.hypot(x - car.x, z - car.z);
-      if (tries < 390 && (d > ACTIVE || d < (far ? 110 : 14))) continue;
+    for (let tries = 0; tries < 30; tries++) {
+      const sg = segNear(car.x, car.z, far ? 110 : 14, ACTIVE, x => x.len > 6 && (segEdges.get(x) ?? []).some(i => allowed(a.kind, edges[i])));
+      if (!sg) continue;
+      const opts = (segEdges.get(sg) ?? []).filter(i => allowed(a.kind, edges[i])), ei = pick(opts), e = edges[ei], t = rand();
       a.wps = []; pushEdge(a, ei);
       a.pos.lerpVectors(a.wps[0], a.wps[1], t); a.wps.shift();
       a.h = Math.atan2(e.dx, e.dz); a.speed = 0; a.stuck = 0;
@@ -924,8 +1058,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   // Missions: each target is the nearest drivable point to the real place.
   const missions = MISSIONS.flatMap(m => {
-    const src = m.green ? data.green.find(g => g.n === m.name)?.p : named.get(m.name)?.p;
+    const src = m.near ? [m.near] : m.green ? data.green.find(g => g.n === m.name)?.p : named.get(m.name)?.p;
     if (!src) return [];
+    if (m.road) {
+      const sg = nearestSegWhere(m.near![0], m.near![1], x => (m.road!.startsWith("Jalan ") ? x.n === m.road : x.n.includes(m.road!)) && CAR_ROADS.has(x.k));
+      if (!sg || segDist(m.near![0], m.near![1], sg).d > 400) return [];
+      const q2 = segDist(m.near![0], m.near![1], sg);
+      return [{ ...m, pos: { x: q2.px, z: q2.pz } }];
+    }
     const [cx, cz] = centroid(src), s = nearestSegWhere(cx, cz, x => CAR_ROADS.has(x.k) || x.k === "living_street");
     if (!s) return [];
     const p = segDist(cx, cz, s);
@@ -948,15 +1088,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const rain = new THREE.LineSegments(rainGeo, rainMat); rain.frustumCulled = false; scene.add(rain);
 
   // Minimap: the whole road network drawn once at 0.5 px per metre; a window follows the rider.
-  const MAPK = 0.5, MO = LIMIT + 60, MAPSIZE = Math.ceil(2 * MO * MAPK);
-  const mapBase = document.createElement("canvas"); mapBase.width = mapBase.height = MAPSIZE;
+  const MAPK = mobile ? 0.25 : 0.3, MX = 60 - BX0, MZ = 60 - BZ0, MAPW = Math.ceil((BX1 - BX0 + 120) * MAPK), MAPH = Math.ceil((BZ1 - BZ0 + 120) * MAPK);
+  const mapBase = document.createElement("canvas"); mapBase.width = MAPW; mapBase.height = MAPH;
   {
-    const g = mapBase.getContext("2d")!, path = (pts: XZ[]) => { g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo((x + MO) * MAPK, (z + MO) * MAPK) : g.moveTo((x + MO) * MAPK, (z + MO) * MAPK))); };
-    g.fillStyle = "#151820"; g.fillRect(0, 0, MAPSIZE, MAPSIZE);
+    const g = mapBase.getContext("2d")!, path = (pts: XZ[]) => { g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo((x + MX) * MAPK, (z + MZ) * MAPK) : g.moveTo((x + MX) * MAPK, (z + MZ) * MAPK))); };
+    g.fillStyle = "#151820"; g.fillRect(0, 0, MAPW, MAPH);
     g.fillStyle = "rgba(90,150,70,.55)"; for (const gr of data.green) { path(gr.p); g.fill(); }
     g.strokeStyle = "rgba(76,127,147,.9)"; g.lineWidth = 4; for (const l of data.river) { path(l); g.stroke(); }
     g.strokeStyle = "#e9e3d6"; g.lineCap = "round";
-    for (const s of segs) { g.lineWidth = Math.max(1.5, s.w * MAPK); g.beginPath(); g.moveTo((s.ax + MO) * MAPK, (s.az + MO) * MAPK); g.lineTo((s.bx + MO) * MAPK, (s.bz + MO) * MAPK); g.stroke(); }
+    for (const s of segs) { g.lineWidth = Math.max(1.5, s.w * MAPK); g.beginPath(); g.moveTo((s.ax + MX) * MAPK, (s.az + MZ) * MAPK); g.lineTo((s.bx + MX) * MAPK, (s.bz + MZ) * MAPK); g.stroke(); }
   }
   const MAP = 300, mctx = o.minimap.getContext("2d")!; o.minimap.width = o.minimap.height = MAP;
 
@@ -1048,11 +1188,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     return { dir: "S", text: waypoint ? "Tanda anjeun" : missions[mission].place, dist: Math.round(total || Math.hypot(d.x - car.x, d.z - car.z)) };
   }
   const missionLine = () => { const m = missions[mission]; return L.MISSION_TEXT[m.name] ?? { su: m.text, id: m.text }; };
-  const fitMap = (c: HTMLCanvasElement) => { const sc = Math.min(c.width, c.height) / MAPSIZE; return { sc, ox: (c.width - MAPSIZE * sc) / 2, oy: (c.height - MAPSIZE * sc) / 2 }; };
+  const fitMap = (c: HTMLCanvasElement) => { const sc = Math.min(c.width / MAPW, c.height / MAPH); return { sc, ox: (c.width - MAPW * sc) / 2, oy: (c.height - MAPH * sc) / 2 }; };
   function strokeRoute(g: CanvasRenderingContext2D, width: number) {
     if (route.length < 2) return;
     g.strokeStyle = "#ff8a2a"; g.lineWidth = width; g.lineJoin = g.lineCap = "round"; g.beginPath();
-    route.forEach(([x, z], i) => (i ? g.lineTo((x + MO) * MAPK, (z + MO) * MAPK) : g.moveTo((x + MO) * MAPK, (z + MO) * MAPK)));
+    route.forEach(([x, z], i) => (i ? g.lineTo((x + MX) * MAPK, (z + MZ) * MAPK) : g.moveTo((x + MX) * MAPK, (z + MZ) * MAPK)));
     g.stroke();
   }
   function pin(g: CanvasRenderingContext2D, x: number, y: number, color: string, r: number) {
@@ -1101,12 +1241,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     scene.environmentIntensity = 0.08 + 0.32 * Math.min(env.sunI / 2.3, 1);
     headMat.emissiveIntensity = env.lamps * 1.4;
     poolMat.opacity = Math.min(env.lamps / 2, 1) * 0.85;
-    bldMat.emissiveIntensity = env.windows;
+    bldMat.emissiveIntensity = herMat.emissiveIntensity = modMat.emissiveIntensity = env.windows;
     shopMat.emissiveIntensity = 0.05 + env.windows * 0.9;
     globeMat.emissiveIntensity = 0.25 + env.lamps * 1.6;
     signMats.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
     starMat.opacity = env.stars; bloom.strength = env.bloom;
     rainMat.opacity = env.rain * 0.55; rain.visible = env.rain > 0.02;
+    floodMesh.visible = env.rain > 0.3; floodMesh.position.y = 0.05 + env.rain * 0.45;
     asphaltMat.roughness = 0.92 - env.wet * 0.6; asphaltMat.color.set("#7d8086").lerp(C("#4a4d53"), env.wet);
     cobbleMat.roughness = 0.85 - env.wet * 0.5;
     spot.intensity = Math.min(env.lamps, 1.5) * 35;
@@ -1127,6 +1268,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     car.v -= car.v * 0.2 * dt + (throttle || brake ? 0 : Math.sign(car.v) * Math.min(Math.abs(car.v), 1.8 * dt));
     if (hand) car.v *= 1 - 2.5 * dt;
     car.v = Math.min(car.v, 30);
+    if (inFlood(car.x, car.z)) {
+      car.v = Math.min(car.v, 3.5);
+      if (!floodWarned) { floodWarned = true; setToast(L.FLOOD); audio?.horn(0.6); }
+    } else floodWarned = false;
     car.steer += (steerIn - car.steer) * (1 - Math.exp(-dt * 6));
     const sp = Math.abs(car.v);
     car.h += car.steer * 2.1 * Math.min(sp / 4, 1) * (1 - Math.min(sp / 40, 0.45)) * Math.sign(car.v || 1) * dt;
@@ -1194,6 +1339,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         else if (dot > -0.4 && b.id < a.id) check(b.pos.x, b.pos.z, b.r * 0.5, 0, true);
       }
       check(car.x, car.z, 0.4, 0.8, false);
+      if (inFlood(a.pos.x, a.pos.z)) want = Math.min(want, 2.5);
       a.speed += Math.max(-12 * dt, Math.min(4 * dt, want - a.speed));
       a.stuck = a.speed < 0.2 ? a.stuck + dt : 0;
       const away = Math.hypot(a.pos.x - car.x, a.pos.z - car.z);
@@ -1211,7 +1357,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (!p.idle) {
         if (k % 30 === frame % 30 && Math.hypot(p.x - car.x, p.z - car.z) > ACTIVE) {
           // Move walkers that are far away to a pavement near the rider.
-          for (let tries = 0; tries < 30; tries++) { const s = pick(weighted), d = rand() * s.len, [nx, nz] = along(s, d, p.side, s.w / 2 + 1.6); if (Math.hypot(nx - car.x, nz - car.z) < ACTIVE * 0.8 && Math.hypot(nx - car.x, nz - car.z) > 60) { p.s = s; p.d = d; break; } }
+          const s = segNear(car.x, car.z, 60, ACTIVE * 0.8, x => walkSet.has(x));
+          if (s) { p.s = s; p.d = rand() * s.len; }
         }
         p.d += p.sp * dt;
         if (p.d < 0 || p.d > p.s.len) { p.sp *= -1; p.d = Math.max(0, Math.min(p.s.len, p.d)); }
@@ -1255,7 +1402,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
 
   function drawMinimap() {
-    const view = 280, s = MAP / (view * MAPK), cx = (car.x + MO) * MAPK, cz = (car.z + MO) * MAPK;
+    const view = 280, s = MAP / (view * MAPK), cx = (car.x + MX) * MAPK, cz = (car.z + MZ) * MAPK;
     mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, MAP, MAP);
     const phi = car.h - Math.PI, cp = Math.cos(phi), sp2 = Math.sin(phi);
     // Heading-up: rotate the map so the rider always points to the top.
@@ -1263,7 +1410,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     mctx.drawImage(mapBase, 0, 0);
     strokeRoute(mctx, 7 / s);
     mctx.fillStyle = "rgba(170,170,180,.9)";
-    for (const a of ais) if (Math.abs(a.pos.x - car.x) < view && Math.abs(a.pos.z - car.z) < view) mctx.fillRect((a.pos.x + MO) * MAPK - 1, (a.pos.z + MO) * MAPK - 1, 2, 2);
+    for (const a of ais) if (Math.abs(a.pos.x - car.x) < view && Math.abs(a.pos.z - car.z) < view) mctx.fillRect((a.pos.x + MX) * MAPK - 1, (a.pos.z + MZ) * MAPK - 1, 2, 2);
     mctx.setTransform(1, 0, 0, 1, 0, 0);
     const m = missions[mission], cl = (v: number) => Math.max(14, Math.min(MAP - 14, v));
     const sx = (x: number, z: number) => cl(MAP / 2 + ((x - car.x) * cp - (z - car.z) * sp2) * MAPK * s);
@@ -1297,6 +1444,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (frozen) return;
     elapsed += dt; bump -= dt;
     updateLights();
+    if (frame % 20 === 0) { refreshTrees(); updateTiles(); }
     if (started) {
       stepPlayer(dt);
       clock = (clock + dt) % 1440;
@@ -1355,6 +1503,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
 
   o.onProgress(0.94, "Manaskeun motor…"); await wait();
+  refreshTrees(); updateTiles();
   applyEnv(10); stepCamera(1, 0); camera.position.copy(camPos);
   renderer.compile(scene, camera);
   render();
@@ -1390,7 +1539,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#101319"; g.fillRect(0, 0, c.width, c.height);
       g.setTransform(sc, 0, 0, sc, ox, oy); g.drawImage(mapBase, 0, 0); strokeRoute(g, 5 / sc);
       g.setTransform(1, 0, 0, 1, 0, 0);
-      const S = (x: number, z: number): XZ => [ox + (x + MO) * MAPK * sc, oy + (z + MO) * MAPK * sc];
+      const S = (x: number, z: number): XZ => [ox + (x + MX) * MAPK * sc, oy + (z + MZ) * MAPK * sc];
       g.font = `700 ${Math.max(11, 13 * u)}px system-ui, sans-serif`; g.textAlign = "center"; g.lineJoin = "round";
       missions.forEach((ms, k) => {
         const [x, y] = S(ms.pos.x, ms.pos.z);
@@ -1405,8 +1554,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       g.setTransform(1, 0, 0, 1, 0, 0);
     },
     mapClick(c, px, py) {
-      const { sc, ox, oy } = fitMap(c), x = (px - ox) / sc / MAPK - MO, z = (py - oy) / sc / MAPK - MO;
-      if (Math.abs(x) > LIMIT || Math.abs(z) > LIMIT) return;
+      const { sc, ox, oy } = fitMap(c), x = (px - ox) / sc / MAPK - MX, z = (py - oy) / sc / MAPK - MZ;
+      if (!inBounds(x, z)) return;
       const sg = nearestSegWhere(x, z, k => CAR_ROADS.has(k.k) || k.k === "living_street");
       if (!sg) return;
       const q2 = segDist(x, z, sg);

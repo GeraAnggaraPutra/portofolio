@@ -40,7 +40,7 @@ export function DriveGame() {
         onHud: h => { if (!dead) setHud(h); }, onProgress: (p, label) => { if (!dead) setLoad({ p, label }); }, onPause: p => { if (!dead) setPaused(p); }, onCrash: c => { if (!dead) setCrash(c); },
       }))
       .then(a => { made = a; if (dead) { a.dispose(); return; } api.current = a; setReady(true); })
-      .catch(() => { if (!dead) setFailed(true); });
+      .catch(err => { console.error(err); if (!dead) setFailed(true); });
     return () => { dead = true; made?.dispose(); api.current = null; };
   }, []);
 
