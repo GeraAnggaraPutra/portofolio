@@ -38,7 +38,7 @@ export function SitePreloader() {
     // Plays on every open and refresh; only the reload caused by switching language skips it.
     const skip = sessionStorage.getItem("skip-intro");
     sessionStorage.removeItem("skip-intro");
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches || performance.now() > 15000 || skip) { setVisible(false); return; }
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || performance.now() > 15000 || skip || location.pathname.startsWith("/drive")) { setVisible(false); return; }
     const tr = (x: string) => getLang() === "id" ? ID[x] ?? x : x;
     const element = root.current;
     const previousOverflow = document.body.style.overflow;

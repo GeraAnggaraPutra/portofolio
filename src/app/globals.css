@@ -516,3 +516,11 @@ a, button, label, select, summary, [role="button"], input[type="radio"], input[t
 .greet-in { animation: greet-in .6s cubic-bezier(.22,1,.36,1) both; }
 @keyframes greet-in { from { transform: translateY(100%); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .greet-in { animation: none; } }
+
+/* /drive game */
+.drive-toast { animation: drive-toast 1.8s cubic-bezier(.22,1,.36,1) both; }
+@keyframes drive-toast { 0% { opacity: 0; transform: translate(-50%, 12px) scale(.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -16px); } }
+.drive-title { animation: drive-title 1.4s cubic-bezier(.22,1,.36,1) both; }
+@keyframes drive-title { from { opacity: 0; transform: translateY(24px); filter: blur(8px); } }
+.drive-rise { animation: drive-title .8s cubic-bezier(.22,1,.36,1) both; }
+@media (prefers-reduced-motion: reduce) { .drive-toast, .drive-title, .drive-rise { animation: none; } }

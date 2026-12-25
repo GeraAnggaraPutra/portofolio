@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ArrowDown,
@@ -647,6 +648,10 @@ export function GameArcade() {
           </motion.div>
         )}
       </AnimatePresence>
+      <Link href="/drive" className="group mt-6 inline-flex items-center gap-3 rounded-full border border-white/20 px-5 py-3 text-sm font-medium text-white transition hover:bg-white hover:text-black">
+        <span className="h-2 w-2 rounded-full bg-[#ff8a2a]" />Or take a drive around Bandung
+        <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
+      </Link>
     </section>
   );
   return (
