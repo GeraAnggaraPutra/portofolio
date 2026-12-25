@@ -524,3 +524,7 @@ a, button, label, select, summary, [role="button"], input[type="radio"], input[t
 @keyframes drive-title { from { opacity: 0; transform: translateY(24px); filter: blur(8px); } }
 .drive-rise { animation: drive-title .8s cubic-bezier(.22,1,.36,1) both; }
 @media (prefers-reduced-motion: reduce) { .drive-toast, .drive-title, .drive-rise { animation: none; } }
+
+.drive-timer { animation: drive-timer 8s linear forwards; }
+@keyframes drive-timer { from { width: 100%; } to { width: 0%; } }
+@media (prefers-reduced-motion: reduce) { .drive-timer { animation: none; } }

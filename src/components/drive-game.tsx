@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { DriveApi, DriveHud, DriveInput, TimeKey, WeatherKey } from "@/lib/drive-engine";
+import type { DriveApi, DriveCrash, DriveHud, DriveInput, DriveSign, TimeKey, WeatherKey } from "@/lib/drive-engine";
+import type { Line } from "@/lib/drive-lines";
 
 const TIMES: [TimeKey, string][] = [["pagi", "Isuk"], ["siang", "Beurang"], ["sore", "Sore"], ["malam", "Peuting"]];
 const WEATHERS: [WeatherKey, string][] = [["cerah", "Caang"], ["berawan", "Mendung"], ["hujan", "Hujan"]];
@@ -22,7 +23,13 @@ export function DriveGame() {
   const [time, setTime] = useState<TimeKey>("sore");
   const [weather, setWeather] = useState<WeatherKey>("cerah");
   const [wide, setWide] = useState(false);
-  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [toast, setToast] = useState<{ id: number; line: Line } | null>(null);
+  const [chat, setChat] = useState<DriveHud["chat"]>(null);
+  const [crash, setCrash] = useState<DriveCrash>(null);
+  const [sound, setSound] = useState(true);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [marked, setMarked] = useState(false);
+  const bigMap = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     let dead = false;
@@ -30,7 +37,7 @@ export function DriveGame() {
     import("@/lib/drive-engine")
       .then(m => m.createDrive({
         host: host.current!, minimap: map.current!, time: "sore", weather: "cerah",
-        onHud: h => { if (!dead) setHud(h); }, onProgress: (p, label) => { if (!dead) setLoad({ p, label }); }, onPause: p => { if (!dead) setPaused(p); },
+        onHud: h => { if (!dead) setHud(h); }, onProgress: (p, label) => { if (!dead) setLoad({ p, label }); }, onPause: p => { if (!dead) setPaused(p); }, onCrash: c => { if (!dead) setCrash(c); },
       }))
       .then(a => { made = a; if (dead) { a.dispose(); return; } api.current = a; setReady(true); })
       .catch(() => { if (!dead) setFailed(true); });
@@ -39,15 +46,60 @@ export function DriveGame() {
 
   useEffect(() => {
     if (!hud?.toastId) return;
-    setToast({ id: hud.toastId, text: hud.toast });
-    const t = setTimeout(() => setToast(null), 1800);
+    setToast({ id: hud.toastId, line: hud.toast });
+    const t = setTimeout(() => setToast(null), 2400);
     return () => clearTimeout(t);
   }, [hud?.toastId, hud?.toast]);
+
+  useEffect(() => {
+    if (!hud?.chatId || !hud.chat) return;
+    setChat(hud.chat);
+    const t = setTimeout(() => setChat(null), 5200);
+    return () => clearTimeout(t);
+  }, [hud?.chatId, hud?.chat]);
+
+  // Crash dialog: keys 1-3, and if nobody answers in 8 s the rider bolts.
+  useEffect(() => {
+    if (!crash) return;
+    const key = (e: KeyboardEvent) => { const n = Number(e.key); if (n >= 1 && n <= 3) api.current?.resolveCrash(n - 1); };
+    const t = setTimeout(() => api.current?.resolveCrash(2), 8000);
+    addEventListener("keydown", key);
+    return () => { clearTimeout(t); removeEventListener("keydown", key); };
+  }, [crash]);
+
+  // Big map: redraw while open; M toggles it.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "m" && started && !paused && !crash) toggleMap(); };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  });
+  useEffect(() => {
+    if (!mapOpen) return;
+    let raf = 0;
+    const draw = () => {
+      const c = bigMap.current;
+      if (c) {
+        const r = c.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+        if (c.width !== Math.round(r.width * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+        api.current?.drawMap(c);
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [mapOpen]);
 
   const start = () => { api.current?.start(); setStarted(true); };
   const pickTime = (t: TimeKey) => { setTime(t); api.current?.setTime(t); };
   const pickWeather = (w: WeatherKey) => { setWeather(w); api.current?.setWeather(w); };
   const toggleWide = () => { setWide(v => { api.current?.setWide(!v); return !v; }); };
+  const toggleSound = () => { setSound(v => { api.current?.setSound(!v); return !v; }); };
+  function toggleMap() { setMapOpen(v => { api.current?.setHold(!v); if (!v) setMarked(!!hud?.waypoint); return !v; }); }
+  const mapClick = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = e.currentTarget, r = c.getBoundingClientRect();
+    api.current?.mapClick(c, (e.clientX - r.left) * (c.width / r.width), (e.clientY - r.top) * (c.height / r.height));
+    setMarked(true);
+  };
 
   return (
     <div className="fixed inset-0 z-[5] select-none overflow-hidden bg-[#0d1016] font-[family-name:var(--font-manrope)] text-[#f5f3ee]">
@@ -69,29 +121,42 @@ export function DriveGame() {
           <div className="flex items-center gap-2">
             <Chip><span className="font-[family-name:var(--font-plex-mono)] tabular-nums">{hud.clock}</span></Chip>
             <Chip><b className="font-[family-name:var(--font-plex-mono)] tabular-nums text-[#ffb15e]">{hud.points}</b> <span className="text-xs opacity-70">poin</span></Chip>
+            <IconBtn label="Peta (M)" onClick={toggleMap}>🗺</IconBtn>
+            <IconBtn label={sound ? "Pareuman sora" : "Hurungkeun sora"} onClick={toggleSound}>{sound ? "🔊" : "🔇"}</IconBtn>
             <IconBtn label={wide ? "Pandangan normal" : "Pandangan lebar"} onClick={toggleWide}>{wide ? "▣" : "⛶"}</IconBtn>
             <IconBtn label="Reureuh" onClick={() => api.current?.setPaused(true)}>❚❚</IconBtn>
           </div>
         )}
       </div>
 
-      {/* Mission card */}
+      {/* Green road sign + mission */}
       {started && hud && (
-        <div className="pointer-events-none absolute left-1/2 top-16 w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 sm:top-5">
-          <div className="flex items-center gap-3 rounded-2xl bg-[#0d1016]/60 px-4 py-2.5 backdrop-blur-md">
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#ff8a2a] text-xs font-bold text-[#1a0d02]">!</span>
-            <div className="leading-tight">
-              <p className="text-sm font-semibold">{hud.mission}</p>
-              <p className="font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.14em] opacity-70">{hud.place} · {hud.distance} m<span className="sm:hidden"> · {hud.street}</span></p>
+        <div className="pointer-events-none absolute left-1/2 top-16 flex w-[min(560px,calc(100vw-1.5rem))] -translate-x-1/2 flex-col items-center gap-2 sm:top-5">
+          {hud.sign && <RoadSign sign={hud.sign} />}
+          <div className="flex max-w-full items-center gap-3 rounded-2xl bg-[#0d1016]/60 px-4 py-2 backdrop-blur-md">
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#ff8a2a] text-xs font-bold text-[#1a0d02]">!</span>
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-sm font-bold">{hud.mission.su}</p>
+              <p className="truncate text-[0.72rem] italic opacity-70">{hud.mission.id} · {hud.distance} m{hud.waypoint ? " · tanda aktif" : ""}</p>
             </div>
           </div>
         </div>
       )}
 
+      {/* People talking */}
+      {started && chat && !crash && (
+        <div key={`c${hud?.chatId}`} className="drive-rise pointer-events-none absolute left-3 top-[9.5rem] max-w-[min(340px,calc(100vw-1.5rem))] rounded-2xl bg-[#f5f3ee] px-4 py-3 text-[#14161b] shadow-[0_12px_40px_rgba(0,0,0,.35)] sm:left-5 sm:top-24">
+          <p className="text-xs font-bold text-[#0f7a43]">{chat.who}</p>
+          <p className="text-[0.95rem] font-semibold leading-snug">{chat.su}</p>
+          <p className="mt-0.5 text-xs italic opacity-60">{chat.id}</p>
+        </div>
+      )}
+
       {/* Toast */}
       {toast && (
-        <div key={toast.id} className="drive-toast pointer-events-none absolute left-1/2 top-[38%] -translate-x-1/2 rounded-full bg-[#ff8a2a] px-5 py-2 text-lg font-extrabold tracking-tight text-[#1a0d02] shadow-[0_10px_40px_rgba(255,138,42,.45)]">
-          {toast.text}
+        <div key={`t${toast.id}`} className="drive-toast pointer-events-none absolute left-1/2 top-[40%] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-2xl bg-[#ff8a2a] px-5 py-2 text-center text-[#1a0d02] shadow-[0_10px_40px_rgba(255,138,42,.45)]">
+          <p className="text-lg font-extrabold tracking-tight">{toast.line.su}</p>
+          <p className="text-xs font-semibold italic opacity-75">{toast.line.id}</p>
         </div>
       )}
 
@@ -107,7 +172,47 @@ export function DriveGame() {
       )}
 
       {/* Touch controls */}
-      {started && !paused && <TouchControls input={() => api.current?.input} />}
+      {started && !paused && !crash && !mapOpen && <TouchControls input={() => api.current?.input} />}
+
+      {/* Crash: pick how to handle it */}
+      {crash && (
+        <div className="absolute inset-0 grid place-items-center bg-[#0a0c12]/55 p-4 backdrop-blur-[3px]">
+          <div className="drive-rise w-[min(460px,100%)] overflow-hidden rounded-3xl border-4 border-[#ffb15e] bg-[#fbf4e6] text-[#1b1d22] shadow-[0_30px_80px_rgba(0,0,0,.5)]">
+            <div className="bg-[#7b2d26] px-5 py-2 text-xs font-bold uppercase tracking-[0.2em] text-[#ffd9a8]">{crash.who}</div>
+            <div className="px-5 pb-5 pt-4 text-center">
+              <p className="text-xl font-extrabold leading-tight">{crash.su}</p>
+              <p className="mt-1 text-sm italic opacity-60">{crash.id}</p>
+              <div className="mt-4 flex flex-col gap-2">
+                {crash.options.map((op, i) => (
+                  <button key={op.su} onClick={() => api.current?.resolveCrash(i)} className="flex items-center gap-3 rounded-2xl bg-[#8f2a22] px-3 py-2.5 text-left text-[#fbf4e6] transition hover:brightness-125 active:scale-[0.99]">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[#ffc94a] font-extrabold text-[#5a1d14]">{i + 1}</span>
+                    <span className="min-w-0 flex-1 leading-tight"><b className="block">{op.su}</b><span className="text-xs opacity-75">{op.id}</span></span>
+                    <span className="text-xs font-bold opacity-80">{op.gamble ? "50:50" : `−${op.cost}`}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#1b1d22]/10"><div className="drive-timer h-full bg-[#ff8a2a]" /></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Big map: tap a street to set a destination */}
+      {mapOpen && (
+        <div className="absolute inset-0 flex flex-col bg-[#0a0c12]/80 p-3 backdrop-blur-md sm:p-6">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-lg font-extrabold tracking-tight">Peta Bandung</p>
+              <p className="text-xs opacity-70">Toél jalan pikeun nandaan tujuan · <i>Ketuk jalan untuk menandai tujuan</i></p>
+            </div>
+            <div className="flex gap-2">
+              {marked && <button onClick={() => { api.current?.clearWaypoint(); setMarked(false); }} className="rounded-full border border-[#f5f3ee]/30 px-4 py-2 text-sm font-semibold transition hover:bg-[#f5f3ee]/10">Hapus tanda</button>}
+              <button onClick={toggleMap} className="rounded-full bg-[#ff8a2a] px-5 py-2 text-sm font-bold text-[#1a0d02] transition hover:brightness-110">Tutup</button>
+            </div>
+          </div>
+          <canvas ref={bigMap} onPointerDown={mapClick} className="min-h-0 w-full flex-1 cursor-crosshair rounded-2xl touch-none" aria-label="Peta Bandung, toél pikeun nandaan tujuan" />
+        </div>
+      )}
 
       {/* Pause */}
       {paused && (
@@ -145,12 +250,27 @@ export function DriveGame() {
               <button onClick={start} autoFocus className="group mt-7 rounded-full bg-[#ff8a2a] px-9 py-4 text-lg font-extrabold tracking-tight text-[#1a0d02] shadow-[0_12px_50px_rgba(255,138,42,.45)] transition hover:scale-[1.03] hover:brightness-110">
                 Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
               </button>
-              <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · P reureuh · R mimitian deui</p>
+              <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · M peta · P reureuh · R mimitian deui</p>
               <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Pake tombol di layar kanggo belok, gas, sareng rem</p>
             </div>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const ARROWS: Record<DriveSign["dir"], string> = { S: "↑", L: "↰", R: "↱", U: "↶" };
+const SIGN_WORD: Record<DriveSign["dir"], string> = { S: "Lempeng ka", L: "Belok kénca ka", R: "Belok katuhu ka", U: "" };
+function RoadSign({ sign }: { sign: DriveSign }) {
+  return (
+    <div className="flex w-full items-center gap-3 rounded-xl border-2 border-[#f5f3ee] bg-[#0f7a43] px-4 py-2 shadow-[0_10px_30px_rgba(0,0,0,.35)] ring-2 ring-[#0f7a43]">
+      <span className="text-3xl font-black leading-none">{ARROWS[sign.dir]}</span>
+      <div className="min-w-0 flex-1 leading-tight">
+        {SIGN_WORD[sign.dir] && <p className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] opacity-80">{SIGN_WORD[sign.dir]}</p>}
+        <p className="truncate text-lg font-extrabold tracking-tight">{sign.text}</p>
+      </div>
+      {sign.dist > 0 && <span className="font-[family-name:var(--font-plex-mono)] text-lg font-bold tabular-nums">{sign.dist >= 1000 ? `${(sign.dist / 1000).toFixed(1)} km` : `${sign.dist} m`}</span>}
     </div>
   );
 }
