@@ -23,6 +23,7 @@ export type DriveSign = { dir: "L" | "R" | "S" | "U"; text: string; dist: number
 export type DriveHud = {
   speed: number; street: string; points: number; clock: string;
   mission: L.Line; place: string; distance: number; sign: DriveSign | null; waypoint: boolean;
+  onFoot: boolean; canWalk: boolean; shop: boolean;
   toast: L.Line; toastId: number; chat: L.Chat | null; chatId: number;
 };
 export type DriveCrash = (L.Chat & { options: L.CrashOption[] }) | null;
@@ -32,6 +33,7 @@ export type DriveApi = {
   setWide(w: boolean): void; setPaused(p: boolean): void; reset(): void; dispose(): void;
   setSound(on: boolean): void; resolveCrash(i: number): void; setHold(h: boolean): void;
   drawMap(c: HTMLCanvasElement): void; mapClick(c: HTMLCanvasElement, px: number, py: number): void; clearWaypoint(): void;
+  toggleWalk(): void; buyFlower(): void;
 };
 type Opts = {
   host: HTMLDivElement; minimap: HTMLCanvasElement; time: TimeKey; weather: WeatherKey;
@@ -55,11 +57,13 @@ const MISSIONS: { name: string; text: string; place: string; green?: boolean; ro
   { name: "Banceuy Prison Museum", text: "Ulin ka Penjara Banceuy", place: "Penjara Banceuy" },
   { name: "Alun-Alun Kota Bandung", text: "Ulin heula ka Alun-alun", place: "Alun-alun", green: true },
   { name: "Taman Balai Kota Bandung", text: "Reureuh di Taman Balai Kota", place: "Balai Kota", green: true },
+  { name: "Taman Tegalega", text: "Ulin ka Taman Tegallega", place: "Taman Tegallega", green: true },
+  { name: "Kembang Dago", text: "Meser kembang di Dago", place: "Tukang Kembang", road: "uanda", near: ll(-6.8975, 107.6128) },
   { name: "Gedung Sate", text: "Foto di Gedung Sate", place: "Gedung Sate" },
   { name: "Cibaduyut", text: "Meser sapatu di Cibaduyut", place: "Sentra Sapatu Cibaduyut", road: "Cibaduyut", near: ll(-6.9525, 107.5948) },
   { name: "Kopo", text: "Jajan di Kopo", place: "Kopo", road: "Jalan Kopo", near: ll(-6.9405, 107.5905) },
-  { name: "Taman Cikapayang", text: "Foto di tulisan DAGO", place: "Taman Cikapayang", road: "Juanda", near: ll(-6.8985, 107.6127) },
-  { name: "Simpang Dago", text: "Ngopi romantis di Dago", place: "Simpang Dago", road: "Juanda", near: ll(-6.8855, 107.6134) },
+  { name: "Taman Cikapayang", text: "Foto di tulisan DAGO", place: "Taman Cikapayang", road: "uanda", near: ll(-6.8985, 107.6127) },
+  { name: "Simpang Dago", text: "Ngopi romantis di Dago", place: "Simpang Dago", road: "uanda", near: ll(-6.8855, 107.6134) },
 ];
 
 // ---------- helpers ----------
@@ -661,16 +665,45 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   const jpo = named.get("JPO Asia Afrika");
   if (jpo) {
-    // The pedestrian bridge over Jl. Asia Afrika: a deck at 6 m with railings, canopy and stair towers.
+    // The pedestrian bridge over Jl. Asia Afrika (2015): cream art-deco stair towers, an iron deck with
+    // ornamental railings and the "JPO ASIA AFRIKA" lettering under the deck that everyone takes selfies with.
     const bb = bounds(jpo.p), [cx, cz] = centroid(jpo.p), alongZ = bb.z1 - bb.z0 > bb.x1 - bb.x0, L = Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) + 4;
-    const deck = (w: number, h: number, y: number, c: string, off = 0) => props.push(alongZ ? box(w, h, L, cx + off, y, cz, c) : box(L, h, w, cx, y, cz + off, c));
-    deck(3.2, 0.5, 6.2, "#2a3038"); deck(0.12, 1.2, 7.0, "#f2f2f2", -1.6); deck(0.12, 1.2, 7.0, "#f2f2f2", 1.6); deck(3.4, 0.12, 8.6, "#e9e9e9");
-    for (const e of [-1, 1]) {
-      const ex = alongZ ? cx : cx + e * (L / 2), ez = alongZ ? cz + e * (L / 2) : cz;
-      props.push(box(3.6, 9, 3.6, ex, 4.5, ez, "#3a414b"), box(3.8, 0.3, 3.8, ex, 9.1, ez, "#f2f2f2"));
+    const at = (u: number, v: number): XZ => (alongZ ? [cx + v, cz + u] : [cx + u, cz + v]); // u along the deck, v across
+    const bx = (lu: number, h: number, lv: number, u: number, y: number, v: number, c: string) => { const [x, z] = at(u, v); props.push(alongZ ? box(lv, h, lu, x, y, z, c) : box(lu, h, lv, x, y, z, c)); };
+    bx(L, 0.7, 3.4, 0, 6.1, 0, "#2b3a33"); bx(L, 0.12, 3.0, 0, 6.5, 0, "#b9ad96");
+    for (const v of [-1.6, 1.6]) {
+      bx(L, 0.08, 0.1, 0, 7.6, v, "#c9a64a"); bx(L, 0.1, 0.1, 0, 6.6, v, "#1f2a24");
+      for (let u = -L / 2 + 0.4; u < L / 2; u += 0.45) bx(0.05, 1.0, 0.05, u, 7.1, v, "#1f2a24");
     }
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.8, 0.9), new THREE.MeshStandardMaterial({ map: labelTex("JPO ASIA AFRIKA", "#2a3038", "#ffffff", 1024, 96), emissive: C("#ffffff"), emissiveIntensity: 0.2, side: THREE.DoubleSide }));
-    board.position.set(cx + (alongZ ? 1.75 : 0), 6.9, cz + (alongZ ? 0 : 1.75)); board.rotation.y = alongZ ? Math.PI / 2 : 0; scene.add(board);
+    for (let u = -L / 2 + 3; u < L / 2 - 2; u += 5) for (const v of [-1.6, 1.6]) {
+      bx(0.08, 1.4, 0.08, u, 8.2, v, "#1f2a24");
+      const [x, z] = at(u, v); props.push(colored(new THREE.SphereGeometry(0.18, 10, 8).translate(x, 9.0, z), "#fff3d6"));
+    }
+    for (const e of [-1, 1]) {
+      const u = e * (L / 2);
+      bx(4.2, 10, 4.2, u, 5, 0, "#efe6d2"); bx(4.5, 0.35, 4.5, u, 10.1, 0, "#d9cdb2"); bx(3.2, 1.2, 3.2, u, 10.8, 0, "#efe6d2");
+      bx(2.2, 0.9, 2.2, u, 11.8, 0, "#e3d8bf"); bx(4.4, 0.25, 4.4, u, 3.2, 0, "#d9cdb2"); bx(4.6, 0.6, 4.6, u, 0.3, 0, "#b9ad96");
+      for (const v of [-2.12, 2.12]) for (const y of [1.6, 5, 8.2]) bx(1.1, 1.6, 0.06, u, y, v, "#3b4a55");
+    }
+    const panel = (tex: THREE.Texture, w: number, h: number, u: number, y: number, v: number, nv: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: C("#ffffff"), emissiveIntensity: 0.25 }));
+      const [x, z] = at(u, v); m.position.set(x, y, z); m.rotation.y = alongZ ? (nv > 0 ? Math.PI / 2 : -Math.PI / 2) : (nv > 0 ? 0 : Math.PI);
+      signMats.push(m.material); scene.add(m);
+    };
+    const jpoTex = canvasTex(2048, 200, g => {
+      g.fillStyle = "#1b2a22"; g.fillRect(0, 0, 2048, 200); g.strokeStyle = "#c9a64a"; g.lineWidth = 8; g.strokeRect(14, 14, 2020, 172);
+      g.fillStyle = "#f6dc96"; g.font = "800 128px Georgia, 'Times New Roman', serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("JPO ASIA AFRIKA", 1024, 106, 1900);
+    }, false);
+    for (const nv of [-1, 1]) panel(jpoTex, Math.min(L * 0.9, 16), 1.55, 0, 5.2, nv * 1.73, nv);
+    // The two quotes on the bridge (M.A.W. Brouwer and Pidi Baiq), shortened.
+    const quote = (a: string, who: string) => canvasTex(1024, 512, g => {
+      g.fillStyle = "#f4ecdb"; g.fillRect(0, 0, 1024, 512); g.fillStyle = "#3a2e22"; g.textAlign = "center";
+      g.font = "italic 700 70px Georgia, serif"; const words = a.split(" "); let line = "", y = 150;
+      for (const w of words) { if (g.measureText(line + w).width > 900) { g.fillText(line.trim(), 512, y); line = ""; y += 88; } line += w + " "; }
+      g.fillText(line.trim(), 512, y); g.font = "600 44px system-ui, sans-serif"; g.fillText("— " + who, 512, y + 95);
+    }, false);
+    panel(quote("Bumi Pasundan lahir ketika Tuhan sedang tersenyum", "M.A.W. Brouwer"), 3.4, 1.7, -L / 2, 6.3, -2.14, -1);
+    panel(quote("Bandung bagiku bukan cuma masalah geografis", "Pidi Baiq"), 3.4, 1.7, L / 2, 6.3, 2.14, 1);
   }
 
   // ---------- street life ----------
@@ -679,7 +712,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const freeSpot = (x: number, z: number, clear = 1) => !onRoad(x, z, -clear) && !insideBuilding(x, z) && inBounds(x, z, 40);
   const along = (s: Seg, d: number, side: number, off: number): XZ => [s.ax + s.ux * d - s.uz * side * off, s.az + s.uz * d + s.ux * side * off];
   const trees: { x: number; z: number; s: number }[] = data.trees.filter(([x, z]) => freeSpot(x, z, 0.2)).map(([x, z]) => ({ x, z, s: 1 + rand() * 0.5 }));
-  const isDago = (s: Seg) => s.n.includes("Juanda");
+  const isDago = (s: Seg) => /D?juanda/i.test(s.n) && BIG_ROADS.has(s.k); // OSM spells it "Jalan Ir. H. Djuanda"
   const fairy: THREE.Matrix4[] = [];
   const lamps: THREE.Matrix4[] = [], classic: THREE.Matrix4[] = [], globes: THREE.Matrix4[] = [], flags: THREE.Matrix4[] = [], paintings: THREE.Matrix4[] = [];
   for (const s of segs) {
@@ -691,7 +724,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
     if (BIG_ROADS.has(s.k) || isBraga(s)) for (let d = 10; d < s.len - 4; d += 24) {
       const side = (Math.floor(d / 24) % 2) * 2 - 1, [x, z] = along(s, d, side, s.w / 2 + 0.9);
-      if (freeSpot(x, z, 0.2)) (heritage(x, z) ? classic : lamps).push(place(x, 0, z, ry + (side > 0 ? Math.PI / 2 : -Math.PI / 2)));
+      if (freeSpot(x, z, 0.2)) (heritage(x, z) || isDago(s) || isBraga(s) || s.n.includes("Otto Iskandar") ? classic : lamps).push(place(x, 0, z, ry + (side > 0 ? Math.PI / 2 : -Math.PI / 2)));
     }
     if (s.n === "Jalan Asia Afrika") for (let d = 5; d < s.len - 3; d += 9) for (const side of [-1, 1]) {
       const [x, z] = along(s, d, side, s.w / 2 + 1.6);
@@ -776,6 +809,52 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       props.push(box(10, 0.6, 1.4, x, 0.3, z, "#8d8a83", Math.atan2(sg.ux, sg.uz) + Math.PI / 2));
     }
   }
+  // Flower sellers: along Jl. Ir. H. Juanda in Dago, and the real flower row on Jl. Wastukencana.
+  const stalls: XZ[] = [], FLOWERS = ["#e63946", "#ff8fab", "#ffd166", "#ffffff", "#c77dff", "#ff6b35", "#f72585"];
+  const loc = (x: number, z: number, ry: number, ox: number, oz: number): XZ => [x + ox * Math.cos(ry) + oz * Math.sin(ry), z - ox * Math.sin(ry) + oz * Math.cos(ry)];
+  const stallRow = (hx: number, hz: number, ok: (s: Seg) => boolean) => {
+    const sg = nearestSegWhere(hx, hz, ok);
+    if (!sg || segDist(hx, hz, sg).d > 300) return;
+    const q2 = segDist(hx, hz, sg), d0 = Math.hypot(q2.px - sg.ax, q2.pz - sg.az), side = Math.sign((hx - q2.px) * -sg.uz + (hz - q2.pz) * sg.ux) || 1, ry = Math.atan2(sg.ux, sg.uz);
+    for (const off of [-7, 0, 7]) {
+      const [x, z] = along(sg, Math.max(1.5, Math.min(sg.len - 1.5, d0 + off)), side, sg.w / 2 + 2.3);
+      if (insideBuilding(x, z) || stalls.some(([a, b]) => Math.hypot(a - x, b - z) < 3)) continue;
+      stalls.push([x, z]);
+      props.push(box(0.9, 0.8, 2.2, x, 0.4, z, "#7a5236", ry), cyl(0.04, 0.04, 2.4, x, 1.2, z, "#d8d2c4", 6),
+        colored(new THREE.ConeGeometry(1.7, 0.7, 12).translate(x, 2.55, z), pick(["#d6336c", "#f2f2f2", "#2f8f5b"])));
+      for (let k = 0; k < 16; k++) {
+        const [px, pz] = loc(x, z, ry, k < 8 ? -0.22 : 0.22, (k % 8) * 0.27 - 0.95);
+        props.push(cyl(0.11, 0.09, 0.28, px, 0.94, pz, "#3d6b8a", 6), colored(new THREE.IcosahedronGeometry(0.17, 0).translate(px, 1.18, pz), FLOWERS[k % FLOWERS.length]));
+      }
+    }
+  };
+  stallRow(...ll(-6.8975, 107.6128), isDago);
+  stallRow(...ll(-6.9100, 107.6090), s => /Wastuk[ae]ncana/.test(s.n));
+  // Taman Tegallega: the Bandung Lautan Api monument and the Metro Jabar Trans stop beside the park.
+  const teg = data.green.find(g => g.n === "Taman Tegalega");
+  if (teg) {
+    const [cx, cz] = centroid(teg.p);
+    props.push(box(9, 1, 9, cx, 0.5, cz, "#cfc8bb"), box(6, 0.6, 6, cx, 1.3, cz, "#b9ad96"),
+      colored(new THREE.CylinderGeometry(0.25, 2.4, 38, 4).translate(cx, 20, cz), "#8b3a2b"),
+      colored(new THREE.CylinderGeometry(0.2, 1.5, 26, 4).rotateY(0.8).translate(cx + 1.6, 14, cz + 0.8), "#b04a2c"),
+      colored(new THREE.CylinderGeometry(0.2, 1.3, 20, 4).rotateY(0.4).translate(cx - 1.4, 11, cz - 1), "#c2562f"));
+    const hs = nearestSegWhere(cx, cz, s => BIG_ROADS.has(s.k) && (s.n.includes("Toha") || s.n.includes("Otto")));
+    if (hs) {
+      const q2 = segDist(cx, cz, hs), side = Math.sign((cx - q2.px) * -hs.uz + (cz - q2.pz) * hs.ux) || 1, ry = Math.atan2(hs.ux, hs.uz);
+      const [x, z] = along(hs, Math.hypot(q2.px - hs.ax, q2.pz - hs.az), side, hs.w / 2 + 2);
+      const at = (ox: number, oz: number) => loc(x, z, ry, -side * ox, oz);
+      props.push(box(2.8, 0.9, 11, x, 0.45, z, "#9aa0a6", ry));
+      const [rx, rz] = at(0.3, 0); props.push(box(3.4, 0.16, 12, rx, 3.6, rz, "#1f5fae", ry));
+      for (const oz of [-5, 5]) for (const ox of [-1.2, 1.2]) { const [px, pz] = at(ox, oz); props.push(cyl(0.08, 0.08, 2.7, px, 2.25, pz, "#d8d2c4", 6)); }
+      const [gx, gz] = at(1.3, 0); props.push(box(0.06, 2.2, 10, gx, 2, gz, "#7fa7c9", ry));
+      const tex = labelTex("HALTE TEGALLEGA", "#1f5fae", "#ffffff", 1024, 128);
+      for (const f of [0, 1]) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.62), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: C("#ffffff"), emissiveIntensity: 0.3 }));
+        const [px, pz] = at(-1.75 + f * 3.5, 0); m.position.set(px, 4.1, pz); m.rotation.y = ry + (f ? 1 : -1) * side * Math.PI / 2;
+        signMats.push(m.material); scene.add(m);
+      }
+    }
+  }
   // Jl. Braga: paintings for sale leaning along the pavement.
   const paintMesh = inst(new THREE.BoxGeometry(1, 1, 0.05), new THREE.MeshStandardMaterial({ roughness: 0.6 }), paintings);
   const PAINT_C = ["#d35400", "#2980b9", "#27ae60", "#8e44ad", "#f1c40f", "#c0392b", "#16a085", "#2c3e50", "#e67e22", "#ecf0f1"];
@@ -808,19 +887,20 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const col = slot % 8, row = Math.floor(slot / 8); slot++;
       ag.fillStyle = "#0f7a43"; ag.fillRect(col * 256, row * 64, 256, 64);
       ag.strokeStyle = "#ffffff"; ag.lineWidth = 4; ag.strokeRect(col * 256 + 6, row * 64 + 6, 244, 52);
-      ag.fillStyle = "#ffffff"; ag.font = "700 28px system-ui, sans-serif"; ag.textAlign = "center"; ag.textBaseline = "middle";
+      ag.fillStyle = "#ffffff"; ag.font = "800 34px system-ui, sans-serif"; ag.textAlign = "center"; ag.textBaseline = "middle";
       ag.fillText(short(s.n), col * 256 + 128, row * 64 + 33, 226);
       for (const flip of [0, 1]) {
-        const g = new THREE.PlaneGeometry(2.6, 0.65), uv = g.attributes.uv as THREE.BufferAttribute;
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, (col + (flip ? 1 - uv.getX(i) : uv.getX(i))) / 8, 1 - (row + 1 - uv.getY(i)) / 64);
-        plates.push(g.rotateY(Math.atan2(ux, uz) + Math.PI / 2 + flip * Math.PI).translate(x, 3.3, z));
+        // Back-to-back planes; each reads correctly from its own side.
+        const g = new THREE.PlaneGeometry(3, 0.75), uv = g.attributes.uv as THREE.BufferAttribute, ry = Math.atan2(ux, uz) + Math.PI / 2 + flip * Math.PI;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (col + uv.getX(i)) / 8, 1 - (row + 1 - uv.getY(i)) / 64);
+        plates.push(g.rotateY(ry).translate(x + Math.sin(ry) * 0.02, 3.3, z + Math.cos(ry) * 0.02));
       }
       props.push(cyl(0.05, 0.05, 3.7, x, 1.85, z, "#5c6066", 6));
     }
     if (seen.size) signed.push([nd.x, nd.z]);
   }
   if (plates.length) {
-    const t = new THREE.CanvasTexture(atlas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const t = new THREE.CanvasTexture(atlas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
     const mat = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: C("#ffffff"), emissiveIntensity: 0, roughness: 0.5 });
     signMats.push(mat); scene.add(new THREE.Mesh(merge(plates), mat));
   }
@@ -907,8 +987,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   type Ghost = { x: number; z: number; kind: "pocong" | "kunti"; ph: number; ry: number };
   const ghosts: Ghost[] = [];
   const aaSegs = segs.filter(s => s.n === "Jalan Asia Afrika" && s.len > 8);
+  const [jx, jz] = jpo ? centroid(jpo.p) : [0, 0];
+  const jpoSegs = [...aaSegs].sort((a, b) => segDist(jx, jz, a).d - segDist(jx, jz, b).d).slice(0, 3);
   for (let k = 0; k < 80 && ghosts.length < 12 && aaSegs.length; k++) {
-    const s = pick(aaSegs), side = rand() < 0.5 ? -1 : 1, d = rand() * s.len, [x, z] = along(s, d, side, s.w / 2 + 2.2);
+    const s = pick(k < 40 && jpo ? jpoSegs : aaSegs), side = rand() < 0.5 ? -1 : 1, d = rand() * s.len, [x, z] = along(s, d, side, s.w / 2 + 2.2);
     if (!freeSpot(x, z, 0.3)) continue;
     ghosts.push({ x, z, kind: rand() < 0.55 ? "pocong" : "kunti", ph: rand() * 6, ry: Math.atan2(s.uz * side, -s.ux * side) });
     for (let t = 0; t < 3; t++) peds.push({ s, d, side, sp: 0, idle: true, x: x + (rand() - 0.5) * 2.5, z: z + (rand() - 0.5) * 2.5 });
@@ -938,23 +1020,34 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const pocongMesh = inst(pocongGeo, ghostMat, pocongs.map(g => place(g.x, 0, g.z, g.ry)), true);
   inst(kuntiGeo, ghostMat, kuntis.map(g => place(g.x, 0, g.z, g.ry)), true);
 
-  // Cibaduyut underpass beneath the toll road: floods when it rains.
-  let flood: { x: number; z: number; ux: number; uz: number; len: number; w: number } | null = null;
+  // Flood spots when it rains: the Cibaduyut underpass beneath the toll road, and Kopo Citarip.
+  type Flood = { x: number; z: number; ux: number; uz: number; len: number; w: number; line: L.Line; mesh: THREE.Mesh };
+  const floods: Flood[] = [];
+  const floodMat = new THREE.MeshStandardMaterial({ color: "#6b5a3e", roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 });
+  const addFlood = (sg: Seg, px: number, pz: number, len: number, line: L.Line) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floodMat);
+    mesh.scale.set(sg.w + 5, 1, len); mesh.rotation.y = Math.atan2(sg.ux, sg.uz); mesh.position.set(px, 0.4, pz); scene.add(mesh);
+    floods.push({ x: px, z: pz, ux: sg.ux, uz: sg.uz, len, w: sg.w + 5, line, mesh });
+  };
   {
-    let best = Infinity;
+    let best = Infinity, hit: { sg: Seg; x: number; z: number } | null = null;
     for (const sg of segs) {
       if (!sg.n.includes("Cibaduyut")) continue;
       const mx = (sg.ax + sg.bx) / 2, mz = (sg.az + sg.bz) / 2;
-      for (const t of tollSegs) { const d = segDist(mx, mz, t).d; if (d < best && d < 60) { best = d; const q2 = segDist(mx, mz, t), p2 = segDist(q2.px, q2.pz, sg); flood = { x: p2.px, z: p2.pz, ux: sg.ux, uz: sg.uz, len: 70, w: sg.w + 5 }; } }
+      for (const t of tollSegs) { const q2 = segDist(mx, mz, t); if (q2.d < best && q2.d < 60) { best = q2.d; const p2 = segDist(q2.px, q2.pz, sg); hit = { sg, x: p2.px, z: p2.pz }; } }
     }
+    if (hit) addFlood(hit.sg, hit.x, hit.z, 70, L.FLOOD);
+    const [kx, kz] = ll(-6.9447, 107.5876), ks = nearestSegWhere(kx, kz, x => x.n === "Jalan Kyai Haji Wahid Hasyim");
+    if (ks && segDist(kx, kz, ks).d < 400) { const q2 = segDist(kx, kz, ks); addFlood(ks, q2.px, q2.pz, 90, L.FLOOD_KOPO); }
   }
-  const floodMat = new THREE.MeshStandardMaterial({ color: "#6b5a3e", roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 });
-  const floodMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floodMat);
-  if (flood) { floodMesh.scale.set(flood.w, 1, flood.len); floodMesh.rotation.y = Math.atan2(flood.ux, flood.uz); floodMesh.position.set(flood.x, 0.4, flood.z); scene.add(floodMesh); }
-  const inFlood = (x: number, z: number) => {
-    if (!flood || env.rain < 0.3) return false;
-    const dx = x - flood.x, dz = z - flood.z, al = dx * flood.ux + dz * flood.uz, ac = -dx * flood.uz + dz * flood.ux;
-    return Math.abs(al) < flood.len / 2 && Math.abs(ac) < flood.w / 2;
+  /** The flood at (x, z) when it rains; `pad` widens it to find the traffic jam around it. */
+  const floodAt = (x: number, z: number, pad = 0) => {
+    if (env.rain < 0.3) return null;
+    for (const f of floods) {
+      const dx = x - f.x, dz = z - f.z, al = dx * f.ux + dz * f.uz, ac = -dx * f.uz + dz * f.ux;
+      if (Math.abs(al) < f.len / 2 + pad && Math.abs(ac) < f.w / 2 + pad) return f;
+    }
+    return null;
   };
   let floodWarned = false;
 
@@ -995,9 +1088,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   function spawn(a: Ai, far: boolean) {
     // Keep the traffic concentrated around the rider so the streets always feel busy.
     for (let tries = 0; tries < 30; tries++) {
-      const sg = segNear(car.x, car.z, far ? 110 : 14, ACTIVE, x => x.len > 6 && (segEdges.get(x) ?? []).some(i => allowed(a.kind, edges[i])));
+      const sg = segNear(car.x, car.z, far ? (floodAt(car.x, car.z, 250) ? 30 : 110) : 14, ACTIVE, x => x.len > 6 && (segEdges.get(x) ?? []).some(i => allowed(a.kind, edges[i])));
       if (!sg) continue;
-      const opts = (segEdges.get(sg) ?? []).filter(i => allowed(a.kind, edges[i])), ei = pick(opts), e = edges[ei], t = rand();
+      const opts = (segEdges.get(sg) ?? []).filter(i => allowed(a.kind, edges[i]));
+      // Half the time on a two-way street, pick the direction coming towards the rider.
+      const mx = (sg.ax + sg.bx) / 2 - car.x, mz = (sg.az + sg.bz) / 2 - car.z;
+      const ei = opts.length > 1 && rand() < 0.5 ? opts.reduce((b, i) => (edges[i].dx * mx + edges[i].dz * mz < edges[b].dx * mx + edges[b].dz * mz ? i : b)) : pick(opts), e = edges[ei], t = rand();
       a.wps = []; pushEdge(a, ei);
       a.pos.lerpVectors(a.wps[0], a.wps[1], t); a.wps.shift();
       a.h = Math.atan2(e.dx, e.dz); a.speed = 0; a.stuck = 0;
@@ -1038,13 +1134,24 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     colored(new THREE.CylinderGeometry(0.06, 0.08, 0.62, 10).rotateX(Math.PI / 2).translate(0.21, 0.42, -0.55), "#c9ccd1"),
     box(0.74, 0.05, 0.05, 0, 1.14, 0.48, "#16181d"), box(0.1, 0.07, 0.07, -0.37, 1.14, 0.48, "#2b2b2b"), box(0.1, 0.07, 0.07, 0.37, 1.14, 0.48, "#2b2b2b"),
     cyl(0.04, 0.04, 0.7, 0, 0.62, 0.6, "#9aa0a6", 8),
-    ...riderParts("#1d1f24", "#d7263d", 0.86, -0.12), box(0.32, 0.13, 0.07, 0, 1.78, 0.12, "#111318"), box(0.44, 0.08, 0.3, 0, 1.52, -0.28, "#d7263d"),
   ]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.3 }));
+  const riderMesh = new THREE.Mesh(merge([...riderParts("#1d1f24", "#d7263d", 0.86, -0.12), box(0.32, 0.13, 0.07, 0, 1.78, 0.12, "#111318"), box(0.44, 0.08, 0.3, 0, 1.52, -0.28, "#d7263d")]), pBody.material);
+  riderMesh.castShadow = true;
+  // A bouquet strapped to the top box once you buy flowers in Dago.
+  const bouquet = new THREE.Mesh(merge([colored(new THREE.ConeGeometry(0.11, 0.26, 8).rotateX(Math.PI).translate(0.12, 1.42, -0.95), "#f4ecdb"),
+    ...[[0, 0], [0.12, 0.06], [-0.12, 0.05], [0.05, -0.12], [-0.06, 0.13], [0.1, -0.08]].map(([x, z], k) => colored(new THREE.IcosahedronGeometry(0.06, 0).translate(0.12 + x * 0.5, 1.58, -0.95 + z * 0.5), ["#e63946", "#ff8fab", "#ffd166", "#ffffff", "#c77dff", "#f72585"][k]))]), pBody.material);
+  bouquet.visible = false;
   pp.body.forEach(g => g.dispose());
   pBody.castShadow = true;
   const headLight = new THREE.Mesh(merge(pp.lights), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
   const tailMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  leanPivot.add(pBody, headLight, new THREE.Mesh(merge(pp.tail), tailMat));
+  leanPivot.add(pBody, riderMesh, bouquet, headLight, new THREE.Mesh(merge(pp.tail), tailMat));
+  // On foot: the rider steps off and walks (handy when the street floods).
+  const walker = new THREE.Group(); walker.visible = false; scene.add(walker);
+  walker.add(new THREE.Mesh(merge([box(0.44, 0.62, 0.28, 0, 1.12, 0, "#1d1f24"), box(0.1, 0.55, 0.12, -0.28, 1.12, 0, "#1d1f24"), box(0.1, 0.55, 0.12, 0.28, 1.12, 0, "#1d1f24"),
+    colored(new THREE.SphereGeometry(0.21, 12, 10).translate(0, 1.64, 0), "#d7263d"), box(0.3, 0.1, 0.05, 0, 1.62, 0.2, "#111318")]), pBody.material));
+  const legs = [-0.1, 0.1].map(x => { const pv = new THREE.Group(); pv.position.set(x, 0.82, 0); pv.add(new THREE.Mesh(box(0.14, 0.82, 0.15, 0, -0.41, 0, "#2b2f38"), pBody.material)); walker.add(pv); return pv; });
+  walker.traverse(m => (m.castShadow = true));
   const wheels = pp.wheels.map(([x, y, z, r, w]) => {
     const wm = new THREE.Mesh(wheelGeo(r, w), new THREE.MeshStandardMaterial({ color: "#151515", roughness: 0.8 }));
     wm.add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w + 0.02, 12).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#c9ccd1", metalness: 0.8, roughness: 0.3 })));
@@ -1076,8 +1183,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   marker.add(new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 45, 32, 1, true).translate(0, 22.5, 0), markerMat));
   const ringMesh = new THREE.Mesh(new THREE.RingGeometry(3.3, 4.2, 48).rotateX(-Math.PI / 2).translate(0, 0.08, 0), new THREE.MeshBasicMaterial({ color: "#ffb15e", toneMapped: false, transparent: true, opacity: 0.9 }));
   marker.add(ringMesh); scene.add(marker);
-  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.95, 4).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ff8a2a", toneMapped: false }));
-  scene.add(arrow);
+  // Direction arrow above the rider: a flat chevron that points along the route.
+  const arrowShape = new THREE.Shape([[0, 1], [0.8, 0.1], [0.34, 0.1], [0.34, -0.75], [-0.34, -0.75], [-0.34, 0.1], [-0.8, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const arrowGeo = new THREE.ExtrudeGeometry(arrowShape, { depth: 0.1, bevelEnabled: false }).rotateX(Math.PI / 2);
+  const arrow = new THREE.Group(), arrowTilt = new THREE.Group(); arrow.add(arrowTilt); arrowTilt.rotation.x = -0.35;
+  const arrowOut = new THREE.Mesh(arrowGeo.clone().scale(1.22, 1, 1.18).translate(0, -0.04, -0.02), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }));
+  arrowTilt.add(arrowOut, new THREE.Mesh(arrowGeo, new THREE.MeshBasicMaterial({ color: "#1e7bff", toneMapped: false })));
+  arrow.scale.setScalar(0.8); scene.add(arrow);
 
   // Rain
   const DROPS = mobile ? 1200 : 3000;
@@ -1111,6 +1223,25 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   let blocked = 0, stall = 0, lastLight = -1, crash: DriveCrash = null, mapHold = false, soundOn = true, audio: DriveAudio | null = null;
   let chat: L.Chat | null = null, chatId = 0, chatTimer = 6, hornTimer = 5, crowdLevel = 0, trafficLevel = 0;
   let waypoint: { x: number; z: number } | null = null, route: XZ[] = [], routeTimer = 0;
+  let onFoot = false, walkPh = 0, lookYaw = 0, lookPitch = 0, lookIdle = 0, drag: { x: number; y: number } | null = null;
+  const bike = { x: 0, z: 0, h: 0 };
+  const nearStall = () => stalls.some(([x, z]) => Math.abs(x - car.x) < 6 && Math.abs(z - car.z) < 6);
+  function setFoot(f: boolean) { onFoot = f; riderMesh.visible = !f; walker.visible = f; }
+  function toggleWalk() {
+    if (!started || crash) return;
+    if (!onFoot) {
+      if (Math.abs(car.v) > 2) { setToast(L.STOP_FIRST); return; }
+      Object.assign(bike, { x: car.x, z: car.z, h: car.h });
+      car.x += Math.cos(car.h) * 0.9; car.z -= Math.sin(car.h) * 0.9; car.v = car.lean = 0; leanPivot.rotation.set(0, 0, 0);
+      setFoot(true); setToast(L.WALK_OFF); audio?.click();
+    } else if (Math.hypot(car.x - bike.x, car.z - bike.z) > 3) setToast(L.WALK_FAR);
+    else { Object.assign(car, { x: bike.x, z: bike.z, h: bike.h, v: 0, steer: 0 }); setFoot(false); setToast(L.WALK_ON); audio?.click(); }
+  }
+  function buyFlower() {
+    if (!started || !nearStall()) return;
+    const line = points >= 10 ? L.FLOWER_BUY : L.FLOWER_FREE;
+    points = Math.max(0, points - 10); bouquet.visible = true; setToast(line); audio?.chime(); audio?.speak(line.su, 1.1);
+  }
   const setToast = (s: L.Line) => { toast = s; toastId++; };
   const deadEnds = nodes.map((n, id) => (n.deg === 1 && n.out.length ? id : -1)).filter(id => id >= 0);
 
@@ -1191,9 +1322,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const fitMap = (c: HTMLCanvasElement) => { const sc = Math.min(c.width / MAPW, c.height / MAPH); return { sc, ox: (c.width - MAPW * sc) / 2, oy: (c.height - MAPH * sc) / 2 }; };
   function strokeRoute(g: CanvasRenderingContext2D, width: number) {
     if (route.length < 2) return;
-    g.strokeStyle = "#ff8a2a"; g.lineWidth = width; g.lineJoin = g.lineCap = "round"; g.beginPath();
+    g.lineJoin = g.lineCap = "round"; g.beginPath();
     route.forEach(([x, z], i) => (i ? g.lineTo((x + MX) * MAPK, (z + MZ) * MAPK) : g.moveTo((x + MX) * MAPK, (z + MZ) * MAPK)));
-    g.stroke();
+    g.strokeStyle = "#ffffff"; g.lineWidth = width * 1.6; g.stroke();
+    g.strokeStyle = "#1e7bff"; g.lineWidth = width; g.stroke();
   }
   function pin(g: CanvasRenderingContext2D, x: number, y: number, color: string, r: number) {
     g.fillStyle = color; g.strokeStyle = "#ffffff"; g.lineWidth = r * 0.3;
@@ -1213,10 +1345,21 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k) && started) e.preventDefault();
     if (down && (k === "p" || k === "escape") && started) { api.setPaused(!paused); return; }
     if (down && k === "r" && started) { api.reset(); return; }
+    if (down && k === "f" && started) { toggleWalk(); return; }
+    if (down && k === "e" && started) { buyFlower(); return; }
     if (down) keys.add(k); else keys.delete(k);
   };
   const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false), blur = () => keys.clear();
   addEventListener("keydown", kd); addEventListener("keyup", ku); addEventListener("blur", blur);
+  // Drag on the scene to look around; the view eases back behind the rider when you let go.
+  const pd = (e: PointerEvent) => { if (started && e.button <= 0) drag = { x: e.clientX, y: e.clientY }; };
+  const pm = (e: PointerEvent) => {
+    if (!drag) return;
+    lookYaw -= (e.clientX - drag.x) * 0.007; lookPitch = Math.max(-0.25, Math.min(0.7, lookPitch + (e.clientY - drag.y) * 0.004));
+    drag = { x: e.clientX, y: e.clientY }; lookIdle = 0;
+  };
+  const pu = () => { drag = null; };
+  o.host.addEventListener("pointerdown", pd); addEventListener("pointermove", pm); addEventListener("pointerup", pu); addEventListener("pointercancel", pu);
   const resize = () => {
     const w = o.host.clientWidth || 1, h = o.host.clientHeight || 1;
     renderer.setSize(w, h, false); composer.setSize(w, h); bloom.resolution.set(w / 2, h / 2);
@@ -1247,7 +1390,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     signMats.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
     starMat.opacity = env.stars; bloom.strength = env.bloom;
     rainMat.opacity = env.rain * 0.55; rain.visible = env.rain > 0.02;
-    floodMesh.visible = env.rain > 0.3; floodMesh.position.y = 0.05 + env.rain * 0.45;
+    for (const f of floods) { f.mesh.visible = env.rain > 0.3; f.mesh.position.y = 0.05 + env.rain * 0.45; }
     asphaltMat.roughness = 0.92 - env.wet * 0.6; asphaltMat.color.set("#7d8086").lerp(C("#4a4d53"), env.wet);
     cobbleMat.roughness = 0.85 - env.wet * 0.5;
     spot.intensity = Math.min(env.lamps, 1.5) * 35;
@@ -1257,7 +1400,22 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     mountainMat.color.copy(env.fog).lerp(C("#ffffff"), 0.55);
   }
 
+  function stepWalk(dt: number) {
+    const fwd = keys.has("arrowup") || keys.has("w") ? 1 : input.throttle, back = keys.has("arrowdown") || keys.has("s") ? 1 : input.brake;
+    const steerIn = Math.max(-1, Math.min(1, input.steer + (keys.has("arrowleft") || keys.has("a") ? 1 : 0) - (keys.has("arrowright") || keys.has("d") ? 1 : 0)));
+    const wet = floodAt(car.x, car.z);
+    car.h += steerIn * 2.4 * dt;
+    car.v = (fwd - back * 0.6) * (wet ? 1.3 : 2.4);
+    const nx = car.x + Math.sin(car.h) * car.v * dt, nz = car.z + Math.cos(car.h) * car.v * dt;
+    if (!insideBuilding(nx, nz) && inBounds(nx, nz, 10)) { car.x = nx; car.z = nz; }
+    walkPh += Math.abs(car.v) * dt * 4;
+    legs[0].rotation.x = Math.sin(walkPh) * 0.6 * Math.min(1, Math.abs(car.v)); legs[1].rotation.x = -legs[0].rotation.x;
+    walker.position.set(car.x, wet ? -0.25 : 0, car.z); walker.rotation.y = car.h;
+    player.position.set(bike.x, 0, bike.z); player.rotation.y = bike.h;
+  }
+
   function stepPlayer(dt: number) {
+    if (onFoot) { stepWalk(dt); return; }
     const fwdKey = keys.has("arrowup") || keys.has("w"), backKey = keys.has("arrowdown") || keys.has("s");
     const throttle = Math.max(input.throttle, fwdKey ? 1 : 0), brake = Math.max(input.brake, backKey ? 1 : 0);
     const steerIn = Math.max(-1, Math.min(1, input.steer + (keys.has("arrowleft") || keys.has("a") ? 1 : 0) - (keys.has("arrowright") || keys.has("d") ? 1 : 0)));
@@ -1268,9 +1426,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     car.v -= car.v * 0.2 * dt + (throttle || brake ? 0 : Math.sign(car.v) * Math.min(Math.abs(car.v), 1.8 * dt));
     if (hand) car.v *= 1 - 2.5 * dt;
     car.v = Math.min(car.v, 30);
-    if (inFlood(car.x, car.z)) {
+    const fl = floodAt(car.x, car.z);
+    if (fl) {
       car.v = Math.min(car.v, 3.5);
-      if (!floodWarned) { floodWarned = true; setToast(L.FLOOD); audio?.horn(0.6); }
+      if (!floodWarned) { floodWarned = true; setToast(fl.line); audio?.horn(0.6); }
     } else floodWarned = false;
     car.steer += (steerIn - car.steer) * (1 - Math.exp(-dt * 6));
     const sp = Math.abs(car.v);
@@ -1339,7 +1498,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         else if (dot > -0.4 && b.id < a.id) check(b.pos.x, b.pos.z, b.r * 0.5, 0, true);
       }
       check(car.x, car.z, 0.4, 0.8, false);
-      if (inFlood(a.pos.x, a.pos.z)) want = Math.min(want, 2.5);
+      if (env.rain > 0.3) { if (floodAt(a.pos.x, a.pos.z)) want = Math.min(want, 2.2); else if (floodAt(a.pos.x, a.pos.z, 160)) want = Math.min(want, 3.5); } // macét
       a.speed += Math.max(-12 * dt, Math.min(4 * dt, want - a.speed));
       a.stuck = a.speed < 0.2 ? a.stuck + dt : 0;
       const away = Math.hypot(a.pos.x - car.x, a.pos.z - car.z);
@@ -1391,10 +1550,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
     car.camH = lerpAngle(car.camH, car.h + (car.v < -1 ? Math.PI : 0), 1 - Math.exp(-dt * 4));
     const portrait = camera.aspect < 1 ? 1.3 : 1;
-    const dist = (wide ? 9.5 : 5.6) * portrait, h = (wide ? 4.6 : 2.5) * portrait;
-    camPos.set(car.x - Math.sin(car.camH) * dist, h, car.z - Math.cos(car.camH) * dist);
+    lookIdle += dt;
+    if (!drag && lookIdle > 1.5) { const k = Math.exp(-dt * 2); lookYaw *= k; lookPitch *= k; }
+    const dist = (onFoot ? 4.2 : wide ? 9.5 : 5.6) * portrait, h = (onFoot ? 2.3 : wide ? 4.6 : 2.5) * portrait + lookPitch * dist, yaw = car.camH + lookYaw;
+    camPos.set(car.x - Math.sin(yaw) * dist, h, car.z - Math.cos(yaw) * dist);
     camera.position.lerp(camPos, 1 - Math.exp(-dt * 8));
-    look.set(car.x + Math.sin(car.h) * 4, 1.3, car.z + Math.cos(car.h) * 4);
+    const ahead = 4 * Math.max(0, 1 - Math.abs(lookYaw) * 1.5);
+    look.set(car.x + Math.sin(car.h) * ahead, 1.3, car.z + Math.cos(car.h) * ahead);
     camera.lookAt(look);
     camera.rotateZ(car.lean * 0.18);
     const fov = (wide ? 62 : 58) + (portrait > 1 ? 12 : 0) + Math.min(Math.abs(car.v) / 30, 1) * 11;
@@ -1417,7 +1579,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const sy = (x: number, z: number) => cl(MAP / 2 + ((x - car.x) * sp2 + (z - car.z) * cp) * MAPK * s);
     mctx.fillStyle = "#ff8a2a"; mctx.beginPath();
     mctx.arc(sx(m.pos.x, m.pos.z), sy(m.pos.x, m.pos.z), 10 + Math.sin(elapsed * 4) * 3, 0, Math.PI * 2); mctx.fill();
-    if (waypoint) pin(mctx, sx(waypoint.x, waypoint.z), sy(waypoint.x, waypoint.z) + 10, "#2f7df6", 11);
+    if (waypoint) pin(mctx, sx(waypoint.x, waypoint.z), sy(waypoint.x, waypoint.z) + 14, "#e63946", 15);
     mctx.translate(MAP / 2, MAP / 2);
     mctx.fillStyle = "#ffffff"; mctx.strokeStyle = "#111"; mctx.lineWidth = 3;
     mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 6); mctx.lineTo(-10, 11); mctx.closePath(); mctx.fill(); mctx.stroke();
@@ -1440,7 +1602,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       crowdLevel = Math.min(1, peds.filter(p => Math.abs(p.x - car.x) < 40 && Math.abs(p.z - car.z) < 40).length / 25);
       trafficLevel = Math.min(1, ais.filter(a => Math.abs(a.pos.x - car.x) < 50 && Math.abs(a.pos.z - car.z) < 50).length / 14);
     }
-    audio?.update(dt, { speed: Math.abs(car.v), throttle: Math.max(input.throttle, keys.has("arrowup") || keys.has("w") ? 1 : 0), crowd: crowdLevel, traffic: trafficLevel, rain: env.rain, paused: frozen });
+    audio?.update(dt, { speed: Math.abs(car.v), throttle: onFoot ? 0 : Math.max(input.throttle, keys.has("arrowup") || keys.has("w") ? 1 : 0), crowd: crowdLevel, traffic: trafficLevel, rain: env.rain, paused: frozen });
     if (frozen) return;
     elapsed += dt; bump -= dt;
     updateLights();
@@ -1473,7 +1635,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     let ax = d.x, az = d.z;
     for (let i = 1; i < route.length; i++) if (Math.hypot(route[i][0] - car.x, route[i][1] - car.z) > 9) { [ax, az] = route[i]; break; }
     arrow.visible = started;
-    arrow.position.set(car.x + Math.sin(car.h) * 0.4, 2.45 + Math.sin(t * 3) * 0.06, car.z + Math.cos(car.h) * 0.4);
+    arrow.position.set(car.x + Math.sin(car.h) * 0.5, 2.55 + Math.sin(t * 3) * 0.07, car.z + Math.cos(car.h) * 0.5);
     arrow.rotation.y = Math.atan2(ax - car.x, az - car.z);
     stepCamera(dt, t);
     sky.position.copy(camera.position);
@@ -1484,7 +1646,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const hh = Math.floor(clock / 60), mm = Math.floor(clock % 60);
       o.onHud({ speed: Math.round(Math.abs(car.v) * 3.6), street: streetName(), points, clock: `${String(hh).padStart(2, "0")}.${String(mm).padStart(2, "0")}`,
         mission: missionLine(), place: m.place, distance: Math.round(Math.hypot(car.x - m.pos.x, car.z - m.pos.z)), sign: started ? computeSign() : null,
-        waypoint: !!waypoint, toast, toastId, chat, chatId });
+        waypoint: !!waypoint, toast, toastId, chat, chatId, onFoot, canWalk: onFoot || !!floodAt(car.x, car.z, 30), shop: nearStall() });
     }
   }
 
@@ -1511,7 +1673,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   let last = performance.now(), raf = 0;
   const loop = (now: number) => {
     raf = requestAnimationFrame(loop);
-    const dt = Math.min((now - last) / 1000, 0.05); last = now;
+    const dt = Math.max(0, Math.min((now - last) / 1000, 0.05)); last = Math.max(last, now);
     if (document.hidden || paused) return;
     step(dt, now / 1000); render(); adapt(dt);
   };
@@ -1546,7 +1708,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         g.fillStyle = k === mission ? "#ff8a2a" : "#f5f3ee"; g.beginPath(); g.arc(x, y, (k === mission ? 7 : 4.5) * u, 0, Math.PI * 2); g.fill();
         g.strokeStyle = "rgba(10,12,18,.9)"; g.lineWidth = 4 * u; g.strokeText(ms.place, x, y - 10 * u); g.fillText(ms.place, x, y - 10 * u);
       });
-      if (waypoint) { const [x, y] = S(waypoint.x, waypoint.z); pin(g, x, y, "#2f7df6", 11 * u); }
+      if (waypoint) {
+        const [x, y] = S(waypoint.x, waypoint.z), r = 16 * u, ph = (performance.now() / 900) % 1;
+        g.strokeStyle = `rgba(230,57,70,${1 - ph})`; g.lineWidth = 4 * u; g.beginPath(); g.arc(x, y, r * (0.6 + ph * 2.2), 0, Math.PI * 2); g.stroke();
+        pin(g, x, y, "#e63946", r);
+      }
       const [px, py] = S(car.x, car.z);
       g.translate(px, py); g.rotate(-car.h + Math.PI); g.scale(u, u);
       g.fillStyle = "#ffffff"; g.strokeStyle = "#111"; g.lineWidth = 3;
@@ -1566,11 +1732,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     setWeather(w) { weather = w; target = targetEnv(time, weather); },
     setWide(w) { wide = w; },
     setPaused(p) { paused = p; last = performance.now(); keys.clear(); audio?.setOn(soundOn && !p); o.onPause(p); },
-    reset() { routeTimer = 0; Object.assign(car, { x: START.x, z: START.z, h: START.h, v: 0, steer: 0, camH: START.h, lean: 0 }); },
+    toggleWalk, buyFlower,
+    reset() { routeTimer = 0; setFoot(false); Object.assign(car, { x: START.x, z: START.z, h: START.h, v: 0, steer: 0, camH: START.h, lean: 0 }); },
     dispose() {
       if (disposed) return; disposed = true; audio?.dispose();
       cancelAnimationFrame(raf); ro.disconnect();
       removeEventListener("keydown", kd); removeEventListener("keyup", ku); removeEventListener("blur", blur);
+      o.host.removeEventListener("pointerdown", pd); removeEventListener("pointermove", pm); removeEventListener("pointerup", pu); removeEventListener("pointercancel", pu);
       scene.traverse(ob => {
         const m = ob as THREE.Mesh;
         m.geometry?.dispose();

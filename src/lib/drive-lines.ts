@@ -24,10 +24,19 @@ export const WALL: Line[] = [
 export const RED_LIGHT = say("Lampu beureum, A! Antosan heula. −20", "Lampu merah, Kak! Tunggu dulu. −20");
 export const DEAD_END = say("Jalan buntu, A. Dipindahkeun ka jalan nu leres.", "Jalan buntu. Dipindah ke jalan yang benar.");
 export const FLOOD = say("Banjir di kolong tol Cibaduyut! Lalaunan, A.", "Banjir di kolong tol Cibaduyut! Pelan-pelan, Kak.");
+export const FLOOD_KOPO = say("Kopo Citarip caah deui! Macét pisan, A.", "Kopo Citarip banjir lagi! Macet parah, Kak.");
+export const STOP_FIRST = say("Eureun heula, A, kakara turun.", "Berhenti dulu, Kak, baru turun.");
+export const WALK_OFF = say("Turun heula, urang leumpang. Pencét F pikeun naék deui.", "Turun dulu, kita jalan kaki. Tekan F untuk naik lagi.");
+export const WALK_ON = say("Hayu naék deui, A!", "Ayo naik lagi, Kak!");
+export const WALK_FAR = say("Motorna di ditu, A. Deukeutan heula.", "Motornya di sana, Kak. Dekati dulu.");
+export const FLOWER_BUY = say("Kembangna geulis pisan, kanggo saha yeuh? −10", "Bunganya cantik banget, buat siapa nih? −10");
+export const FLOWER_FREE = say("Kanggo Aa mah gratis wé, kanggo kabogoh nya!", "Buat Kakak gratis deh, buat pacar ya!");
 export const WAYPOINT = say("Siap, urang ka ditu!", "Siap, kita ke sana!");
 export const WAYPOINT_DONE = say("Tos dugi ka tanda, A!", "Sudah sampai di tanda, Kak!");
 
 export const MISSION_TEXT: Record<string, Line> = {
+  "Taman Tegalega": say("Ulin ka Taman Tegallega", "Main ke Taman Tegallega"),
+  "Kembang Dago": say("Meser kembang di Dago", "Beli bunga di Dago"),
   "Masjid Raya Bandung": say("Solat heula di Masjid Raya", "Salat dulu di Masjid Raya"),
   "Gedung Merdeka": say("Foto heula di Gedung Merdeka", "Foto dulu di Gedung Merdeka"),
   "JPO Asia Afrika": say("Ningali JPO Asia Afrika nu viral", "Lihat JPO Asia Afrika yang viral"),
@@ -94,6 +103,9 @@ export const CHATTER: Chat[] = [
   { who: "Emang Cuanki", ...say("Cuanki, cuanki! Kuahna meni seger.", "Cuanki! Kuahnya segar banget.") },
   { who: "Teteh Ojol", ...say("Punten, A, orderan abdi telat yeuh.", "Permisi, Kak, orderan saya telat nih.") },
   { who: "Bapak-bapak", ...say("Persib menang deui, A! Maén Bandung!", "Persib menang lagi, Kak! Main Bandung!") },
+  { who: "Tukang Kembang", ...say("Mangga kembangna, A! Mawar seger kanggo nu dipikacinta.", "Silakan bunganya, Kak! Mawar segar buat yang tersayang.") },
+  { who: "Ojol di Kopo", ...say("Ari hujan mah Kopo pasti caah, sabar wé.", "Kalau hujan Kopo pasti banjir, sabar aja.") },
+  { who: "Akang di Tegallega", ...say("Ti halte Tegallega mah tinggal naék Metro Jabar Trans.", "Dari halte Tegallega tinggal naik Metro Jabar Trans.") },
   { who: "Tukang Sapatu", ...say("Sapatu Cibaduyut, A! Kulit asli, harga miring.", "Sepatu Cibaduyut, Kak! Kulit asli, harga miring.") },
   { who: "Warga Cibaduyut", ...say("Ati-ati, A, kolong tol sok banjir mun hujan.", "Hati-hati, Kak, kolong tol suka banjir kalau hujan.") },
   { who: "Akang Kopo", ...say("Kopo mah macét wé unggal poé, sabar nya.", "Kopo memang macet tiap hari, sabar ya.") },

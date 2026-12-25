@@ -103,7 +103,7 @@ export function DriveGame() {
 
   return (
     <div className="fixed inset-0 z-[5] select-none overflow-hidden bg-[#0d1016] font-[family-name:var(--font-manrope)] text-[#f5f3ee]">
-      <div ref={host} className="absolute inset-0" tabIndex={-1} aria-label="Muter Bandung, game naék motor 3D" role="application" />
+      <div ref={host} className="absolute inset-0 touch-none" tabIndex={-1} aria-label="Muter Bandung, game naék motor 3D" role="application" />
 
       <p className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-[0.6rem] opacity-60">Peta: © OpenStreetMap contributors (ODbL)</p>
 
@@ -121,7 +121,6 @@ export function DriveGame() {
           <div className="flex items-center gap-2">
             <Chip><span className="font-[family-name:var(--font-plex-mono)] tabular-nums">{hud.clock}</span></Chip>
             <Chip><b className="font-[family-name:var(--font-plex-mono)] tabular-nums text-[#ffb15e]">{hud.points}</b> <span className="text-xs opacity-70">poin</span></Chip>
-            <IconBtn label="Peta (M)" onClick={toggleMap}>🗺</IconBtn>
             <IconBtn label={sound ? "Pareuman sora" : "Hurungkeun sora"} onClick={toggleSound}>{sound ? "🔊" : "🔇"}</IconBtn>
             <IconBtn label={wide ? "Pandangan normal" : "Pandangan lebar"} onClick={toggleWide}>{wide ? "▣" : "⛶"}</IconBtn>
             <IconBtn label="Reureuh" onClick={() => api.current?.setPaused(true)}>❚❚</IconBtn>
@@ -162,12 +161,30 @@ export function DriveGame() {
 
       {/* Minimap + speedometer */}
       <div className={`pointer-events-none absolute bottom-3 left-3 transition-opacity duration-500 sm:bottom-5 sm:left-5 [@media(hover:none)]:bottom-28 ${started ? "opacity-100" : "opacity-0"}`}>
-        <canvas ref={map} className="h-[118px] w-[118px] rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,.35)] sm:h-[150px] sm:w-[150px]" aria-label="Peta leutik" />
+        <canvas ref={map} onClick={() => { if (started && !paused && !crash) toggleMap(); }} role="button" title="Klik pikeun muka peta (M)"
+          className={`h-[118px] w-[118px] cursor-pointer rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,.35)] transition hover:scale-[1.04] sm:h-[150px] sm:w-[150px] ${started ? "pointer-events-auto" : ""}`} aria-label="Peta leutik, klik pikeun muka peta gedé" />
+        {started && <p className="mt-1 text-center text-[0.65rem] font-semibold opacity-70">Klik peta pikeun muka</p>}
       </div>
       {started && hud && (
         <div className="pointer-events-none absolute bottom-3 right-3 text-right sm:bottom-5 sm:right-5 [@media(hover:none)]:bottom-auto [@media(hover:none)]:top-[8.5rem]">
           <p className="font-[family-name:var(--font-plex-mono)] text-5xl font-semibold tabular-nums leading-none drop-shadow-[0_2px_12px_rgba(0,0,0,.5)] sm:text-6xl">{hud.speed}</p>
           <p className="mt-1 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.2em] opacity-80">km/jam</p>
+        </div>
+      )}
+
+      {/* Walk / buy flowers */}
+      {started && hud && !crash && !mapOpen && (hud.canWalk || hud.shop) && (
+        <div className="absolute bottom-24 left-1/2 flex -translate-x-1/2 gap-2 [@media(hover:none)]:bottom-48">
+          {hud.canWalk && (
+            <button onClick={() => api.current?.toggleWalk()} className="drive-rise rounded-full bg-[#1e7bff] px-5 py-2.5 text-sm font-extrabold text-white shadow-[0_10px_30px_rgba(30,123,255,.45)] transition hover:brightness-110">
+              {hud.onFoot ? "Naék motor (F)" : "Turun, leumpang (F)"}
+            </button>
+          )}
+          {hud.shop && (
+            <button onClick={() => api.current?.buyFlower()} className="drive-rise rounded-full bg-[#f72585] px-5 py-2.5 text-sm font-extrabold text-white shadow-[0_10px_30px_rgba(247,37,133,.45)] transition hover:brightness-110">
+              💐 Meser kembang (E) · 10 poin
+            </button>
+          )}
         </div>
       )}
 
