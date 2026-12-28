@@ -4,6 +4,31 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const material = (color, options = {}) =>
   new T.MeshStandardMaterial({ color, roughness: 0.55, ...options });
+// Material work is rendered into the directional sheets at authoring time.
+function surfaceGrain(relief) {
+  const size = 64, heights = new Float32Array(size * size);
+  const normal = new Uint8Array(size * size * 4), packed = new Uint8Array(normal.length);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x * Math.PI * 2 / size, v = y * Math.PI * 2 / size;
+    heights[y * size + x] = .5 + .25 * Math.sin(u * 5 + Math.sin(v * 3)) + .2 * Math.cos(v * 7 - u * 3);
+  }
+  const height = (x, y) => heights[((y + size) % size) * size + (x + size) % size];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4, h = height(x, y);
+    const n = new T.Vector3(height(x-1,y)-height(x+1,y), height(x,y-1)-height(x,y+1), 1).normalize();
+    normal.set([(n.x*.5+.5)*255,(n.y*.5+.5)*255,(n.z*.5+.5)*255,255], i);
+    packed.set([228 + h * 27, 176 + h * 77, 0, 255], i);
+  }
+  function tile(bytes) {
+    const map = new T.DataTexture(bytes, size, size);
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.magFilter = T.LinearFilter; map.minFilter = T.LinearMipmapLinearFilter;
+    map.generateMipmaps = true; map.needsUpdate = true;
+    return map;
+  }
+  const channels = tile(packed);
+  return {normalMap: tile(normal), normalScale: new T.Vector2(relief, relief), roughnessMap: channels, aoMap: channels};
+}
 function part(parent, geometry, surface, x = 0, y = 0, z = 0) {
   const mesh = new T.Mesh(geometry, surface);
   mesh.position.set(x, y, z);
@@ -119,7 +144,7 @@ export function koi() {
   geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  part(root, geo, material("white", { map: skin, side: T.DoubleSide, roughness: 0.38 }));
+  part(root, geo, material("white", { ...surfaceGrain(.16), map: skin, side: T.DoubleSide, roughness: 0.38 }));
   const fin = material("#e7c89c", { roughness: 0.42 });
   const tail = new T.Group();
   tail.position.z = 0.89;
@@ -225,7 +250,7 @@ export function boat() {
 export function drone() {
   const root = new T.Group(),
     ceramic = material("#e4dfcb"),
-    carbon = material("#2a3531", { metalness: 0.45 }),
+    carbon = material("#2a3531", { ...surfaceGrain(.27), metalness: 0.45 }),
     copper = material("#bf713c", { metalness: 0.65 });
   oval(root, ceramic, 0, 0.13, 0, 0.34, 0.2, 0.48);
   oval(root, carbon, 0, -0.02, 0, 0.32, 0.14, 0.43);
@@ -415,7 +440,7 @@ export function asteroid() {
   }
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   g.computeVertexNormals();
-  part(root, g, material("white", { vertexColors: true, roughness: 0.98 }));
+  part(root, g, material("white", { ...surfaceGrain(.65), vertexColors: true, roughness: 0.98 }));
   return { root };
 }
 export async function lantern() {

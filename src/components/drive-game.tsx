@@ -103,7 +103,7 @@ export function DriveGame() {
 
   return (
     <div className="fixed inset-0 z-[5] select-none overflow-hidden bg-[#0d1016] font-[family-name:var(--font-manrope)] text-[#f5f3ee]">
-      <div ref={host} className="absolute inset-0 touch-none" tabIndex={-1} aria-label="Muter Bandung, game naék motor 3D" role="application" />
+      <div ref={host} className="absolute inset-0 touch-none" tabIndex={-1} aria-label="Ngurilingan Bandung, game naék motor 3D" role="application" />
 
       <p className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-[0.6rem] opacity-60">Peta: © OpenStreetMap contributors (ODbL)</p>
 
@@ -249,8 +249,8 @@ export function DriveGame() {
       {!started && (
         <div className="absolute inset-0 flex flex-col items-center justify-end bg-[linear-gradient(to_top,rgba(10,12,18,.88),rgba(10,12,18,.15)_55%,rgba(10,12,18,.35))] px-5 pb-10 text-center sm:pb-16">
           <div className="drive-title absolute inset-x-0 top-[14%] text-center">
-            <h1 className="text-[clamp(3.2rem,12vw,9rem)] font-extrabold leading-[0.85] tracking-[-0.05em] drop-shadow-[0_6px_40px_rgba(0,0,0,.45)]">
-              MUTER<br /><span className="text-[#ff8a2a]">BANDUNG</span>
+            <h1 className="text-[clamp(2.2rem,10vw,8rem)] font-extrabold leading-[0.85] tracking-[-0.05em] drop-shadow-[0_6px_40px_rgba(0,0,0,.45)]">
+              NGURILINGAN<br /><span className="text-[#ff8a2a]">BANDUNG</span>
             </h1>
             <p className="mt-4 font-[family-name:var(--font-plex-mono)] text-[0.72rem] uppercase tracking-[0.32em] opacity-85">Ngurilingan dayeuh Bandung kana motor</p>
           </div>

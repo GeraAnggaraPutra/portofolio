@@ -350,6 +350,12 @@ function islandWater(ctx: Brush, plate: Bitmap, t: number) {
       );
     }
     ctx.restore();
+    // Backlit spray spreads from the plunge pool and drifts downwind.
+    ctx.save();
+    ctx.translate(footX + Math.sin(t * .8) * 2, footY - 3);
+    ctx.scale(1, .45);
+    glow(ctx, 0, 0, width * 1.8, "rgba(215,239,228,.29)", "transparent");
+    ctx.restore();
     for (let i = 0; i < 3; i++) {
       const age = (t * 0.68 + i / 3) % 1;
       ctx.strokeStyle = `rgba(224,249,250,${(1 - age) * 0.38})`;
@@ -522,7 +528,9 @@ function drawSites(ctx: Brush, world: World, run: Run, images: Images) {
       shadow(ctx, x, y + 4, size * 0.37, 5, 0.6);
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(1, -0.48);
+      // The water shears the mirrored lantern around its contact point.
+      const slope = Math.sin(t * 1.3 + x * .06) * .10;
+      ctx.transform(1, 0, slope, -.44 + slope * .32, 0, 0);
       ctx.globalAlpha = 0.24;
       sprite(ctx, images.lantern, 0, -size * 0.43, size);
       ctx.restore();
@@ -644,7 +652,8 @@ function actor(ctx: Brush, world: World, run: Run, images: Images, quiet: boolea
     rowboat(ctx, images.boat, x, y + Math.sin(t * 1.6) * 1.3, size, h, run.oarBeat);
   } else if (world.id === "drone") {
     const height = run.progress !== null ? 11 : 23 + Math.sin(t * 2) * 2;
-    shadow(ctx, x + 9, y + 3, 31, 10, 0.64);
+    // The low sun displaces and softens the drone shadow as it gains altitude.
+    shadow(ctx, x + height * .54, y + height * .21, 21 + height * .42, 6 + height * .18, .73 - height * .011);
     sprite(ctx, images.drone, x, y - height, 79, h, t * 14);
     for (const side of [-1, 1]) {
       const a = t * 7 + side;
@@ -654,6 +663,11 @@ function actor(ctx: Brush, world: World, run: Run, images: Images, quiet: boolea
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(h);
+    ctx.save();
+    ctx.translate(0, 19);
+    ctx.scale(1, .65 + speed * .6);
+    glow(ctx, 0, 0, 14 + speed * 14, "rgba(112,197,245,.34)", "transparent");
+    ctx.restore();
     for (const s of [-1, 1]) {
       const length = 7 + speed * 21 + Math.sin(t * 33) * 2;
       const flame = ctx.createLinearGradient(0, 15, 0, 20 + length);

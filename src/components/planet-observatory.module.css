@@ -4,7 +4,7 @@
 .observatory:fullscreen{display:flex;flex-direction:column;overflow:auto}
 .observatory:fullscreen .frame{flex:1;min-height:260px;height:auto}
 .observatory:fullscreen .controls,.observatory:fullscreen .hint{flex:none}
-.cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;padding:clamp(24px,5vw,60px);background:linear-gradient(0deg,#f0f0f0ed,#f0f0f066 75%),url('/games/cosmos.webp') center/cover}
+.cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;padding:clamp(24px,5vw,60px);background:linear-gradient(0deg,#f0f0f0ed,#f0f0f066 75%),url('/games/observatory.webp') center/cover}
 .eyebrow{font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:#3b3b3b}
 .cover h3{font-size:clamp(30px,4vw,52px);letter-spacing:-.045em;font-weight:550;line-height:1.1;margin:15px 0}
 .cover p{max-width:40ch;font-size:16px;line-height:1.7;color:#303030}

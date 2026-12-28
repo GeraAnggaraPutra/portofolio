@@ -41,8 +41,6 @@ import { createPondSurface } from "@/lib/pond-surface";
 import { createArcadeSound } from "@/lib/arcade-sound";
 import styles from "./game-arcade.module.css";
 import { PlanetObservatory } from "./planet-observatory";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { HoverScramble } from "./scramble-text";
 
 const directions = { up: ArrowUp, left: ArrowLeft, down: ArrowDown, right: ArrowRight };
 const keys: Record<string, Direction> = {
@@ -280,7 +278,7 @@ function GameSession({ world, run }: { world: World; run: Run }) {
       width = surface.clientWidth;
       height = surface.clientHeight;
       if (!width || !height) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.65);
+      const dpr = Math.min(window.devicePixelRatio || 1, matchMedia("(pointer: coarse)").matches ? 1.2 : 1.65);
       surface.width = Math.round(width * dpr);
       surface.height = Math.round(height * dpr);
       if (water && pond) {
@@ -598,60 +596,36 @@ function GameSession({ world, run }: { world: World; run: Run }) {
 }
 export function GameArcade() {
   const [selected, setSelected] = useState(0);
-  const [stage, setStage] = useState<"gate" | "choose" | "play">("gate");
+  const [stage, setStage] = useState<"choose" | "play">("choose");
   const [sessions] = useState(() => worlds.map(newRun));
-  const reduced = useReducedMotion();
   const world = worlds[selected];
   const choices = [
+    { title: "Ngurilingan Bandung", region: "Bandung city streets", image: "bandung" },
     ...worlds.map((item) => ({ title: item.title, region: item.region, image: item.image })),
-    { title: "Planet Observatory", region: "A quiet solar system", image: "cosmos" },
+    { title: "Planet Observatory", region: "A quiet solar system", image: "observatory" },
   ];
-  const pick = (i: number) => { setSelected(i); setStage("play"); };
-  if (stage !== "play") return (
+  if (stage === "choose") return (
     <section id="unwind" aria-labelledby="arcade-title" className="container-x py-20 sm:py-28">
       <p className={styles.sectionLabel}>Explore / Interactive worlds</p>
-      <AnimatePresence mode="wait" initial={false}>
-        {stage === "gate" ? (
-          <motion.button key="gate" type="button" onClick={() => setStage("choose")}
-            exit={reduced ? undefined : { opacity: 0, y: -30, filter: "blur(6px)" }} transition={{ duration: .35 }}
-            className="group mt-10 flex w-full flex-wrap items-center gap-x-6 gap-y-2 py-16 text-left focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-white sm:py-24">
-            <span id="arcade-title" className="text-[clamp(2.4rem,6.4vw,6.5rem)] font-normal leading-[1.02] tracking-[-0.05em] text-white">
-              <HoverScramble text="Need a break?" /> <span className="text-zinc-500 transition-colors group-hover:text-white">Play one.</span>
+      <h2 id="arcade-title" className="mt-4 text-[clamp(2.4rem,5vw,5rem)] leading-none tracking-[-.05em]">Pick a world.</h2>
+      <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {choices.map((choice, index) => {
+          const cardClass = "group relative block aspect-[2/1] w-full overflow-hidden rounded-xl border border-white/15 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current sm:aspect-[16/10]";
+          const contents = <>
+            {/* eslint-disable-next-line @next/next/no-img-element -- local, precompressed game artwork */}
+            <img src={`/games/${choice.image}.webp`} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-105" />
+            <span aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(to_top,rgba(6,12,18,.92),transparent_80%)]" />
+            <span className="absolute inset-x-0 bottom-0 p-5 text-[#fff]">
+              <span className="mono block text-[.65rem] uppercase tracking-[.16em]">{choice.region}</span>
+              <span className="mt-1 flex items-center justify-between gap-2 text-xl font-medium tracking-tight">{choice.title}<ArrowRight size={18} aria-hidden="true" /></span>
             </span>
-            <svg viewBox="0 0 64 40" className="h-[clamp(1.6rem,4vw,4rem)] w-auto fill-none stroke-[#1f6feb] transition-transform duration-500 group-hover:translate-x-3" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 20h56M40 3l18 17-18 17" /></svg>
-            <span className="mono w-full text-xs uppercase tracking-[0.2em] text-zinc-500">Five small worlds · click to choose</span>
-          </motion.button>
-        ) : (
-          <motion.div key="choose" className="mt-10">
-            <motion.h2 id="arcade-title" initial={reduced ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .5, ease: [0.22, 1, 0.36, 1] }}
-              className="text-[clamp(2rem,4.6vw,4.4rem)] font-normal leading-[1.05] tracking-[-0.045em] text-white">Pick a world.</motion.h2>
-            <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              {choices.map((c, i) => (
-                <motion.li key={c.title}
-                  initial={reduced ? false : { opacity: 0, y: 60, rotateX: -35, scale: .92 }}
-                  animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
-                  transition={{ duration: .7, delay: .12 + i * .08, ease: [0.22, 1, 0.36, 1] }}
-                  style={{ transformPerspective: 900 }}>
-                  <button type="button" onClick={() => pick(i)}
-                    className="group relative block aspect-[3/4] w-full overflow-hidden rounded-xl border border-white/15 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
-                    <span className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-110" style={{ backgroundImage: `url('/games/${c.image}.webp')` }} aria-hidden="true" />
-                    <span className="absolute inset-0 bg-gradient-to-t from-[#000c] via-[#0004] to-transparent" aria-hidden="true" />
-                    <span className="absolute inset-x-0 bottom-0 p-4 !text-[#fff]">
-                      <span className="mono block text-[0.62rem] uppercase tracking-[0.18em] opacity-75">0{i + 1} / {c.region}</span>
-                      <span className="mt-1 flex items-center justify-between gap-2 text-lg font-medium tracking-tight"><HoverScramble text={c.title} /><ArrowRight size={18} className="shrink-0 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" /></span>
-                    </span>
-                  </button>
-                </motion.li>
-              ))}
-            </ul>
-            <button type="button" onClick={() => setStage("gate")} className="mono mt-6 inline-flex min-h-11 items-center gap-2 text-xs uppercase tracking-[0.18em] text-zinc-500 hover:text-white"><ArrowLeft size={14} aria-hidden="true" /> Back</button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <Link href="/drive" className="group mt-6 inline-flex items-center gap-3 rounded-full border border-white/20 px-5 py-3 text-sm font-medium text-white transition hover:bg-white hover:text-black">
-        <span className="h-2 w-2 rounded-full bg-[#ff8a2a]" />Or take a drive around Bandung
-        <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
-      </Link>
+          </>;
+          return <li key={choice.title}>{index === 0
+            ? <Link href="/drive" prefetch={false} className={cardClass}>{contents}</Link>
+            : <button type="button" className={cardClass} onClick={() => { setSelected(index - 1); setStage("play"); }}>{contents}</button>}
+          </li>;
+        })}
+      </ul>
     </section>
   );
   return (

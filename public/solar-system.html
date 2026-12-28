@@ -198,14 +198,15 @@ renderer.domElement.addEventListener('touchend',e=>{if(e.touches.length<2)pinchD
 
 let composer=null,bloom=null;
 if(!compact){
-  const [{EffectComposer},{RenderPass},{UnrealBloomPass}]=await Promise.all([
+  const [{EffectComposer},{RenderPass},{UnrealBloomPass},{OutputPass}]=await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'),
     import('three/addons/postprocessing/RenderPass.js'),
     import('three/addons/postprocessing/UnrealBloomPass.js'),
+    import('three/addons/postprocessing/OutputPass.js'),
   ]);
   composer=new EffectComposer(renderer);
   bloom=new UnrealBloomPass(new THREE.Vector2(W*.5,H*.5),.55,.4,.9);
-  composer.addPass(new RenderPass(scene,cam));composer.addPass(bloom);
+  composer.addPass(new RenderPass(scene,cam));composer.addPass(bloom);composer.addPass(new OutputPass());
 }
 
 /* ── Nebulae (tracked for pulse animation) ───────────────────── */
@@ -320,6 +321,36 @@ function ringTexture(key){
     }
   });
 }
+// Bake small material maps once from the local illustrations. Oceans stay smooth;
+ // relief belongs to solid ground, while the gas giants retain their painted bands.
+function surfaceMaps(key,map){
+  if(!['earth','mars','mercury'].includes(key))return {};
+  const w=compact?128:256,h=w/2,canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d');ctx.drawImage(map.image,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h).data,heights=new Float32Array(w*h);
+  const normals=new Uint8Array(w*h*4),rough=new Uint8Array(w*h*4);
+  for(let i=0;i<heights.length;i++){
+    const k=i*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];
+    const ocean=key==='earth'&&b>r*1.25&&b>g*1.08;
+    heights[i]=ocean?0:(r*.3+g*.55+b*.15)/255;
+    rough.fill(ocean?85:Math.round(207+heights[i]*36),k,k+3);rough[k+3]=255;
+  }
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x,k=i*4;
+    const dx=(heights[y*w+(x+w-1)%w]-heights[y*w+(x+1)%w])*.48;
+    const dy=(heights[Math.min(h-1,y+1)*w+x]-heights[Math.max(0,y-1)*w+x])*.48;
+    const inv=1/Math.hypot(dx,dy,1);
+    normals[k]=(dx*inv*.5+.5)*255;normals[k+1]=(dy*inv*.5+.5)*255;
+    normals[k+2]=(inv*.5+.5)*255;normals[k+3]=255;
+  }
+  function texture(bytes){
+    const t=new THREE.DataTexture(bytes,w,h);t.flipY=true;t.wrapS=THREE.RepeatWrapping;
+    t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps=true;t.needsUpdate=true;return t;
+  }
+  return {normalMap:texture(normals),roughnessMap:texture(rough)};
+}
 let earthCloudMesh=null,saturnSparkMat=null;
 
 PLANET_DATA.forEach(pd=>{
@@ -327,8 +358,8 @@ PLANET_DATA.forEach(pd=>{
   scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(oP),new THREE.LineBasicMaterial({color:0x1a1a3a,transparent:true,opacity:.45})));
   const seg=compact?24:(pd.r>5?48:32);
   const map=TX[pd.key]?TX[pd.key]():null;
-  const mat=new THREE.MeshPhongMaterial({map,emissiveMap:map,emissive:0xffffff,emissiveIntensity:.07,
-    shininess:pd.key==='earth'?38:pd.r>5?6:10,specular:pd.key==='earth'?new THREE.Color(.12,.16,.24):new THREE.Color(.02,.02,.02)});
+  const mat=new THREE.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,
+    emissiveIntensity:.07,metalness:0,roughness:1,...surfaceMaps(pd.key,map)});
   const mesh=new THREE.Mesh(new THREE.SphereGeometry(pd.r,seg,seg),mat);
   mesh.rotation.z=pd.tilt;mesh.userData={...pd,phase:({earth:.55,jupiter:2.15,neptune:4.55})[pd.key]??Math.random()*Math.PI*2};
   const atmo=ATMOSPHERE[pd.key];

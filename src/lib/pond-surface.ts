@@ -45,9 +45,10 @@ void main() {
     normal=vec2(sin(p.y*.22-seconds*2.2+sin(p.x*.019)),cos(p.x*.047+p.y*.13+seconds*1.6))*(.2+depth*.77);
     for(int i=0;i<20;i++){
       vec4 wave=crests[i];
+      if(wave.w<=0.) continue;
       vec2 delta=(p-wave.xy)*vec2(1.,1.88);
       float r=length(delta), age=wave.z, front=4.+age*32.;
-      if(wave.w>0. && abs(r-front)<17.){
+      if(abs(r-front)<17.){
         float envelope=exp(-.020*(r-front)*(r-front))*(1.-age/1.6)*wave.w;
         normal+=delta/max(1.,r)*sin((r-front)*.61)*envelope*3.8;
       }
@@ -67,7 +68,14 @@ void main() {
   }
   float foam=softOval(p,vec2(182.,275.),vec2(51.,7.));
   color+=vec3(.13,.145,.15)*foam*max(0.,sin(p.x*.72+seconds*6.)*cos(p.y*2.1-seconds*8.));
-  color+=vec3(.020,.025,.025)*normal.y*wet;
+  // At grazing angles more of the pale sky survives the rippled surface.
+  float grazing=1.-smoothstep(shore,shore+160.,p.y);
+  float fresnel=.025+.15*grazing*grazing;
+  color=mix(color,vec3(.57,.65,.67),wet*fresnel*(.75+.15*normal.y));
+  // Intersect two travelling wave families. Only shallow, sunlit water catches their caustics.
+  float bands=sin(p.x*.12+p.y*.09+normal.y+seconds*.9)+sin(p.y*.21-normal.x-seconds*.67);
+  float caustic=smoothstep(1.48,1.94,bands)*wet;
+  color+=vec3(.045,.037,.018)*caustic*smoothstep(.15,.55,color.g);
   gl_FragColor=vec4(color,1.);
 }`;
 

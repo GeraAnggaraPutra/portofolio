@@ -59,7 +59,7 @@ export const id: Record<string, string> = {
   "Back to the top": "Kembali ke atas",
   "Back to home": "Kembali ke beranda",
   "Social links": "Tautan media sosial",
-  "Or take a drive around Bandung": "Atau keliling Kota Bandung",
+  "Bandung city streets": "Jalanan Kota Bandung",
   "Requests in flight · always on": "Request terus mengalir · selalu aktif",
   "Reliable systems": "Sistem yang andal",
   "Clear APIs": "API yang jelas",

@@ -15,6 +15,10 @@
 
   // Serve the repository root locally, then open this file to rebuild a sheet.
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.setSize(160, 160);
   renderer.setClearColor(0, 0);
   const pmrem = new T.PMREMGenerator(renderer);
@@ -31,6 +35,16 @@
     scene.add(root, new T.HemisphereLight(0xffecd4, 0x45505b, spaceLight ? .38 : 1.3));
     const sun = new T.DirectionalLight(0xffe3bd, 2.4);
     sun.position.set(-4, 6, -3);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(512, 512);
+    Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 1, far: 14 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = .012;
+    sun.shadow.radius = 2;
+    root.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      mesh.castShadow = mesh.receiveShadow = true;
+    });
     scene.add(sun);
     const rim = new T.DirectionalLight(0xa7ceef, 1.1);
     rim.position.set(4, 2, 1);

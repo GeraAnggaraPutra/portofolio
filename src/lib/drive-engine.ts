@@ -12,7 +12,7 @@ import { createAudio, type DriveAudio } from "./drive-audio";
 import * as L from "./drive-lines";
 
 /**
- * "Muter Bandung": ride a motorbike around central Bandung.
+ * "Ngurilingan Bandung": ride a motorbike around central Bandung.
  * Streets, building footprints, parks, the river and the railway come from OpenStreetMap
  * (© OpenStreetMap contributors, ODbL), pre-converted to /public/drive/bandung.json in metres
  * (x east, z south). Heights, facades, people and traffic are generated. Traffic keeps left.
@@ -449,19 +449,17 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 1500);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
-  scene.environment = pmrem.fromScene(room, 0.04).texture;
+  const environmentTarget = pmrem.fromScene(room, 0.04);
+  scene.environment = environmentTarget.texture;
   room.dispose();
 
   // Post-processing is built only when a tier needs it, so phones never allocate its targets or shaders.
   let composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null, gtao: GTAOPass | null = null;
   function ensurePost() {
     if (composer) return;
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 0 });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
-    gtao = new GTAOPass(scene, camera, 512, 512);
-    gtao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 2, thickness: 0.8, scale: 1, samples: 12 }); gtao.blendIntensity = 0.75;
-    composer.addPass(gtao);
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.4, 0.85);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
@@ -470,9 +468,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // Shared uniforms for the custom lighting terms below.
   const FX = { uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSss: { value: new THREE.Color() }, uRim: { value: new THREE.Color() } };
   const patchLight = (m: THREE.Material, code: string) => {
+    m.customProgramCacheKey = () => code;
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, FX);
-      sh.fragmentShader = "uniform vec3 uSunView; uniform vec3 uSss; uniform vec3 uRim;\n" + sh.fragmentShader.replace("#include <opacity_fragment>", code + "\n#include <opacity_fragment>");
+      sh.fragmentShader = "uniform vec3 uSunView; uniform vec3 uSss; uniform vec3 uRim;\n" + sh.fragmentShader.replace("#include <opaque_fragment>", code + "\n#include <opaque_fragment>");
     };
   };
   // Subsurface scattering for leaves: sunlight glows through the canopy when you look towards the sun.
@@ -1723,11 +1722,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   o.host.addEventListener("pointerdown", pd); addEventListener("pointermove", pm); addEventListener("pointerup", pu); addEventListener("pointercancel", pu);
   const resize = () => {
     const w = o.host.clientWidth || 1, h = o.host.clientHeight || 1;
-    // 3D canvas resolution is independent from the DOM HUD; keep at least ~560 px of height so markings stay readable.
+    // 3D canvas resolution is independent from the DOM HUD; desktop keeps at least ~560 px of height so markings stay readable.
     const want = Math.min(devicePixelRatio, TIERS[tier].dpr) * resScale;
-    dpr = Math.max(want, Math.min(devicePixelRatio, 560 / h));
+    dpr = mobile ? want : Math.max(want, Math.min(devicePixelRatio, 560 / h));
     renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
-    if (composer) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom!.resolution.set(w / 2, h / 2); gtao!.setSize(w * dpr, h * dpr); }
+    if (composer) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom!.resolution.set(w / 2, h / 2); }
     camera.aspect = w / h; camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(resize); ro.observe(o.host); resize();
@@ -2039,9 +2038,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   /** Apply a quality tier: resolution cap, shadow map, post chain, reflections, shadow casters. */
   function setTier(t: number) {
-    tier = Math.max(0, Math.min(TIERS.length - 1, t));
+    tier = Math.max(0, Math.min(mobile ? 1 : TIERS.length - 1, t));
     const T = TIERS[tier];
+    renderer.shadowMap.enabled = T.cast;
     if (T.post) ensurePost();
+    if (T.ao && composer && !gtao) {
+      gtao = new GTAOPass(scene, camera, 512, 512);
+      gtao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 2, thickness: 0.8, scale: 1, samples: 12 }); gtao.blendIntensity = 0.75;
+      composer.insertPass(gtao, 1);
+    }
     if (gtao) gtao.enabled = T.ao;
     if (sun.shadow.mapSize.x !== T.shadow) { sun.shadow.mapSize.set(T.shadow, T.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     Object.assign(sun.shadow.camera, { left: -T.box, right: T.box, top: T.box, bottom: -T.box }); sun.shadow.camera.updateProjectionMatrix();
@@ -2060,7 +2065,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (win.length < 50) return;
     const sorted = [...win].sort((a, b) => a - b), med = sorted[25], p90 = sorted[45]; win.length = 0;
     if (cool > 0) { cool -= 1; return; }
-    const slowMed = mobile ? 36 : 21, fastMed = mobile ? 20 : 17.6, fastP90 = mobile ? 26 : 21;
+    const slowMed = mobile ? 36 : 21, fastMed = mobile ? 34 : 17.6, fastP90 = mobile ? 35 : 21;
     if (med > slowMed) {
       upStreak = 0; cool = 2;
       if (resScale > 0.75) { resScale = Math.round((resScale - 0.1) * 100) / 100; resize(); settle = 0.5; }
@@ -2069,7 +2074,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (++upStreak < 3) return;
       upStreak = 0; cool = 3;
       if (resScale < 1) { resScale = Math.min(1, resScale + 0.1); resize(); settle = 0.5; }
-      else if (tier < TIERS.length - 1) setTier(tier + 1);
+      else if (tier < (mobile ? 1 : TIERS.length - 1)) setTier(tier + 1);
     } else upStreak = 0;
   }
 
@@ -2086,10 +2091,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   let last = performance.now(), raf = 0;
   const loop = (now: number) => {
     raf = requestAnimationFrame(loop);
-    const dt = Math.max(0, Math.min((now - last) / 1000, 0.05)); last = Math.max(last, now);
-    if (document.hidden || paused) return;
+    if (document.hidden || paused) { last = now; return; }
+    const frameSeconds = (now - last) / 1000;
+    if (mobile && frameSeconds < .031) return;
+    last = now;
+    const dt = Math.min(frameSeconds, .05);
     step(dt, now / 1000); render();
-    if (started && !mapHold && !crash) adapt(dt); else settle = Math.max(settle, 0.5);
+    if (started && !mapHold && !crash) adapt(frameSeconds); else settle = Math.max(settle, 0.5);
   };
   raf = requestAnimationFrame(loop);
   o.onProgress(1, "Siap!");
@@ -2159,7 +2167,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
         mats.forEach(mt => { Object.values(mt).forEach(v => { if (v instanceof THREE.Texture) v.dispose(); }); mt.dispose(); });
       });
-      scene.environment?.dispose(); pmrem.dispose(); composer?.dispose(); reflectors.forEach(r => r.dispose()); sun.shadow.map?.dispose(); renderer.dispose();
+      environmentTarget.dispose(); pmrem.dispose(); composer?.passes.forEach(pass => pass.dispose()); composer?.dispose(); reflectors.forEach(r => r.dispose()); sun.shadow.map?.dispose(); renderer.dispose();
       removeEventListener("visibilitychange", vis);
       renderer.domElement.remove();
     },
