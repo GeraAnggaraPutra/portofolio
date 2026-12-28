@@ -321,10 +321,21 @@ function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): v
 }
 
 function TouchControls({ input }: { input: () => DriveInput | undefined }) {
+  // Each finger is tracked on its own, so gas + steer with two thumbs works and lifting one finger
+  // (even outside its button) only releases what that finger was holding.
+  const held = useRef(new Map<number, [keyof DriveInput, number | boolean]>());
+  const sync = () => {
+    const i = input(); if (!i) return;
+    let steer = 0, thr = 0, br = 0;
+    for (const [k, v] of held.current.values()) { if (k === "steer") steer += v as number; else if (k === "throttle") thr = 1; else if (k === "brake") br = 1; }
+    i.steer = Math.max(-1, Math.min(1, steer)); i.throttle = thr; i.brake = br;
+  };
+  useEffect(() => () => { held.current.clear(); sync(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const release = (e: React.PointerEvent) => { if (held.current.delete(e.pointerId)) sync(); };
   const hold = (key: keyof DriveInput, value: number | boolean) => ({
-    onPointerDown: (e: React.PointerEvent) => { e.currentTarget.setPointerCapture(e.pointerId); const i = input(); if (i) (i as Record<string, number | boolean>)[key] = value; },
-    onPointerUp: () => { const i = input(); if (i) (i as Record<string, number | boolean>)[key] = typeof value === "boolean" ? false : 0; },
-    onPointerCancel: () => { const i = input(); if (i) (i as Record<string, number | boolean>)[key] = typeof value === "boolean" ? false : 0; },
+    onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } held.current.set(e.pointerId, [key, value]); sync(); },
+    onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
   const btn = "grid h-16 w-16 place-items-center rounded-full bg-[#0d1016]/45 text-2xl backdrop-blur-md active:scale-95 active:bg-[#0d1016]/75 touch-none";
   return (

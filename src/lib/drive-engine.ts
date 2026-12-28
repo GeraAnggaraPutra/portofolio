@@ -341,9 +341,45 @@ function segDist(x: number, z: number, s: Seg) {
   return { d: Math.hypot(x - px, z - pz), px, pz, t };
 }
 
+/** Volumetric-style height fog: a low mist layer, thicker near the ground and broken up by procedural noise. */
+function setFogChunks(cheap: boolean) {
+  THREE.ShaderChunk.fog_pars_vertex = "#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogWorld;\n#endif";
+  THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
+    vFogDepth = - mvPosition.z;
+    vec4 fogWp = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+      fogWp = instanceMatrix * fogWp;
+    #endif
+    vFogWorld = (modelMatrix * fogWp).xyz;
+  #endif`;
+  THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
+  uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorld;
+  #ifdef FOG_EXP2
+  uniform float fogDensity;
+  #else
+  uniform float fogNear; uniform float fogFar;
+  #endif
+  float fogHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float fogNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(fogHash(i), fogHash(i + vec2(1, 0)), f.x), mix(fogHash(i + vec2(0, 1)), fogHash(i + vec2(1, 1)), f.x), f.y); }
+  #endif`;
+  THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  float fogFactor = 1.0 - exp(- fogDensity * fogDensity * vFogDepth * vFogDepth);
+  #else
+  float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  float fogN = ${cheap ? "fogNoise(vFogWorld.xz * 0.02)" : "fogNoise(vFogWorld.xz * 0.015) * 0.6 + fogNoise(vFogWorld.xz * 0.06) * 0.4"};
+  float mist = exp(- max(vFogWorld.y, 0.0) * 0.09) * smoothstep(12.0, 110.0, vFogDepth) * (0.4 + 0.6 * fogN);
+  fogFactor = clamp(fogFactor + (1.0 - fogFactor) * mist * 0.28, 0.0, 1.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+  #endif`;
+}
+
 /** Tileable fractal value noise (procedural), baked into a normal map and a roughness map. */
-function noiseMaps(size = 256, cells = 16, base = 0.85, spread = 0.25) {
-  const lat = (c: number) => { const v = new Float32Array(c * c); for (let i = 0; i < v.length; i++) v[i] = Math.random(); return v; };
+function noiseMaps(size = 256, cells = 16, base = 0.85, spread = 0.25, seed = 1, bump = 6, stones = 0) {
+  const rnd = mulberry32(seed);
+  const lat = (c: number) => { const v = new Float32Array(c * c); for (let i = 0; i < v.length; i++) v[i] = rnd(); return v; };
   const octaves = [cells, cells * 2, cells * 4, cells * 8].map(c => ({ c, v: lat(c) }));
   const sm = (t: number) => t * t * (3 - 2 * t);
   const h = new Float32Array(size * size);
@@ -356,6 +392,12 @@ function noiseMaps(size = 256, cells = 16, base = 0.85, spread = 0.25) {
       sum += (a + (b - a) * ty) * amp; norm += amp; amp *= 0.5;
     }
     h[y * size + x] = sum / norm;
+    if (stones) {
+      // Running-bond paving: stones are raised, the joints between them sink.
+      const sy = (y / size) * stones, row = Math.floor(sy), sx = (x / size) * stones + (row % 2) * 0.5;
+      const ex = Math.min(sx - Math.floor(sx), 1 - (sx - Math.floor(sx))), ey = Math.min(sy - row, 1 - (sy - row));
+      h[y * size + x] = h[y * size + x] * 0.35 + Math.min(1, Math.min(ex, ey) * 9) * 0.65;
+    }
   }
   const make = (fill: (i: number, x: number, y: number, d: Uint8ClampedArray) => void) => canvasTex(size, size, g => {
     const img = g.createImageData(size, size);
@@ -364,7 +406,7 @@ function noiseMaps(size = 256, cells = 16, base = 0.85, spread = 0.25) {
   });
   const H = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
   const normal = make((i, x, y, d) => {
-    const dx = (H(x + 1, y) - H(x - 1, y)) * 6, dy = (H(x, y + 1) - H(x, y - 1)) * 6, l = Math.hypot(dx, dy, 1);
+    const dx = (H(x + 1, y) - H(x - 1, y)) * bump, dy = (H(x, y + 1) - H(x, y - 1)) * bump, l = Math.hypot(dx, dy, 1);
     d[i * 4] = (-dx / l * 0.5 + 0.5) * 255; d[i * 4 + 1] = (-dy / l * 0.5 + 0.5) * 255; d[i * 4 + 2] = (1 / l * 0.5 + 0.5) * 255; d[i * 4 + 3] = 255;
   });
   normal.colorSpace = THREE.NoColorSpace;
@@ -374,33 +416,9 @@ function noiseMaps(size = 256, cells = 16, base = 0.85, spread = 0.25) {
 }
 
 // Volumetric-style height fog: a low mist layer, thicker near the ground and broken up by procedural noise.
-THREE.ShaderChunk.fog_pars_vertex = "#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogWorld;\n#endif";
-THREE.ShaderChunk.fog_vertex = "#ifdef USE_FOG\n vFogDepth = - mvPosition.z; vFogWorld = (inverse(viewMatrix) * mvPosition).xyz;\n#endif";
-THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
-uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorld;
-#ifdef FOG_EXP2
-uniform float fogDensity;
-#else
-uniform float fogNear; uniform float fogFar;
-#endif
-float fogHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float fogNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(fogHash(i), fogHash(i + vec2(1, 0)), f.x), mix(fogHash(i + vec2(0, 1)), fogHash(i + vec2(1, 1)), f.x), f.y); }
-#endif`;
-THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
-#ifdef FOG_EXP2
-float fogFactor = 1.0 - exp(- fogDensity * fogDensity * vFogDepth * vFogDepth);
-#else
-float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
-#endif
-float fogN = fogNoise(vFogWorld.xz * 0.015) * 0.6 + fogNoise(vFogWorld.xz * 0.06) * 0.4;
-float mist = exp(- max(vFogWorld.y, 0.0) * 0.09) * smoothstep(8.0, 90.0, vFogDepth) * (0.35 + 0.65 * fogN);
-fogFactor = clamp(fogFactor + (1.0 - fogFactor) * mist * 0.32, 0.0, 1.0);
-gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
-#endif`;
-
 export async function createDrive(o: Opts): Promise<DriveApi> {
   const mobile = matchMedia("(hover: none), (max-width: 760px)").matches;
+  setFogChunks(mobile);
   o.onProgress(0.04, "Ngundeur peta Bandung…");
   const res = await fetch("/drive/bandung.json");
   if (!res.ok) throw new Error("map");
@@ -410,8 +428,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   o.onProgress(0.12, "Nyiapkeun mesin grafis…"); await wait();
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
-  let dpr = Math.min(devicePixelRatio, mobile ? 1 : 2);
-  renderer.setPixelRatio(dpr);
+  // Quality tiers. Phones start at 0 and desktops at 2; the frame-time governor moves between them.
+  // 0: phone-lite  1: phone  2: desktop-lite (post: bloom)  3: desktop-full (post: bloom + GTAO, sharper reflections)
+  const TIERS = [
+    { dpr: 1, shadow: 512, box: 26, post: false, ao: false, refl: 0, cast: false },
+    { dpr: 1.25, shadow: 1024, box: 40, post: false, ao: false, refl: 0, cast: true },
+    { dpr: 1.5, shadow: 2048, box: 60, post: true, ao: false, refl: 256, cast: true },
+    { dpr: 2, shadow: 2048, box: 60, post: true, ao: true, refl: 512, cast: true },
+  ];
+  let tier = mobile ? 0 : 2, resScale = 1, dpr = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // soft edges come from shadow.radius below
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -427,16 +452,20 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   scene.environment = pmrem.fromScene(room, 0.04).texture;
   room.dispose();
 
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 0 : 4 });
-  const composer = new EffectComposer(renderer, rt);
-  composer.addPass(new RenderPass(scene, camera));
-  // Ambient occlusion (GTAO) on desktop; phones skip it to stay smooth.
-  const gtao = mobile ? null : new GTAOPass(scene, camera, 512, 512);
-  if (gtao) { gtao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 1.2, scale: 1, samples: 12 }); gtao.blendIntensity = 0.85; composer.addPass(gtao); }
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.8);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-  let bloomOn = !mobile;
+  // Post-processing is built only when a tier needs it, so phones never allocate its targets or shaders.
+  let composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null, gtao: GTAOPass | null = null;
+  function ensurePost() {
+    if (composer) return;
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    composer = new EffectComposer(renderer, rt);
+    composer.addPass(new RenderPass(scene, camera));
+    gtao = new GTAOPass(scene, camera, 512, 512);
+    gtao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 2, thickness: 0.8, scale: 1, samples: 12 }); gtao.blendIntensity = 0.75;
+    composer.addPass(gtao);
+    bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.4, 0.85);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
 
   // Shared uniforms for the custom lighting terms below.
   const FX = { uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSss: { value: new THREE.Color() }, uRim: { value: new THREE.Color() } };
@@ -449,14 +478,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // Subsurface scattering for leaves: sunlight glows through the canopy when you look towards the sun.
   const SSS = "{ vec3 vd = normalize(-vViewPosition); float back = pow(max(dot(vd, uSunView), 0.0), 4.0); float wrap = max(dot(-normal, uSunView), 0.0) * 0.35; outgoingLight += diffuseColor.rgb * uSss * (back + wrap); }";
   // Fresnel rim light on vehicles and people.
-  const RIM = "{ float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0); outgoingLight += uRim * fr; }";
+  const RIM = "{ float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0); outgoingLight += uRim * fr * smoothstep(0.06, 0.35, dot(diffuseColor.rgb, vec3(0.333))) * (1.0 - roughnessFactor * 0.5); }";
   const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(mobile ? 512 : 2048, mobile ? 512 : 2048);
-  sun.shadow.radius = mobile ? 2 : 4;
-  Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 420 });
-  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+  sun.shadow.radius = 3; sun.shadow.camera.near = 1; sun.shadow.camera.far = 420;
+  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.5;
   scene.add(sun, sun.target);
 
   // Sky, stars, mountains (Bandung sits in a basin ringed by mountains), clouds.
@@ -555,6 +582,59 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     return false;
   };
 
+  // Static scenery is split into 200 m chunks: the frustum culls chunks off-screen, and `updateTiles`
+  // hides chunks beyond a per-kind distance (shorter on phones).
+  const CHUNK = 200, K = mobile ? 0.7 : 1;
+  const VIEW = { road: 760 * K, props: 380 * K, small: 220 * K };
+  const farList: { o: THREE.Object3D; x: number; z: number; far: number }[] = [];
+  const track = (o: THREE.Object3D, x: number, z: number, far: number) => farList.push({ o, x, z, far });
+  const chunkKey = (x: number, z: number) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+  // Road surfaces and street dressing are queued per chunk and built lazily, nearest first.
+  type Q3 = { walk: Quads; kerb: Quads; paint: Quads };
+  const roadJobs = new Map<string, { x: number; z: number; list: ((q: Q3) => void)[] }>();
+  const queue = (x: number, z: number, fn: (q: Q3) => void) => {
+    const k = chunkKey(x, z); let j = roadJobs.get(k);
+    if (!j) { const [i, jj] = k.split(",").map(Number); roadJobs.set(k, (j = { x: (i + 0.5) * CHUNK, z: (jj + 0.5) * CHUNK, list: [] })); }
+    j.list.push(fn);
+  };
+  /** Queue one mesh per chunk from the segments whose midpoint falls in it. */
+  function chunkedSegs(list: Seg[], build: (l: Seg[]) => THREE.BufferGeometry, mat: THREE.Material, far: number) {
+    const groups = new Map<string, Seg[]>();
+    for (const sg of list) { const k = chunkKey((sg.ax + sg.bx) / 2, (sg.az + sg.bz) / 2); let g = groups.get(k); if (!g) groups.set(k, (g = [])); g.push(sg); }
+    for (const [k, l] of groups) {
+      const [i, j] = k.split(",").map(Number), x = (i + 0.5) * CHUNK, z = (j + 0.5) * CHUNK;
+      queue(x, z, () => { const m = new THREE.Mesh(build(l), mat); m.receiveShadow = true; scene.add(m); track(m, x, z, far); m.visible = Math.abs(x - car.x) < far + CHUNK / 2 && Math.abs(z - car.z) < far + CHUNK / 2; });
+    }
+  }
+  /** Quads collected per chunk and material, then built into one mesh per chunk. */
+  const TRI = [0, 1, 2, 0, 2, 3];
+  class Quads {
+    private chunks = new Map<string, { p: number[]; n: number[]; uv: number[] }>();
+    constructor(private mat: THREE.Material, private far: number, private uvS = 1, private cast = false) {}
+    /** a,b,c,d in order around the quad; nrm is the side it should face. u0/u1 run along it for vertical faces. */
+    add(a: number[], b: number[], c: number[], d: number[], nrm: number[], u0 = 0, u1 = 0, v = 0) {
+      const k = chunkKey((a[0] + c[0]) / 2, (a[2] + c[2]) / 2); let ch = this.chunks.get(k); if (!ch) this.chunks.set(k, (ch = { p: [], n: [], uv: [] }));
+      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+      const flip = cx * nrm[0] + cy * nrm[1] + cz * nrm[2] < 0, q = flip ? [a, d, c, b] : [a, b, c, d], us = flip ? [u0, u0, u1, u1] : [u0, u1, u1, u0];
+      const horiz = Math.abs(nrm[1]) > 0.5;
+      for (const i of TRI) {
+        const pt = q[i]; ch.p.push(pt[0], pt[1], pt[2]); ch.n.push(nrm[0], nrm[1], nrm[2]);
+        if (horiz) ch.uv.push(pt[0] / this.uvS, pt[2] / this.uvS); else ch.uv.push(us[i], v + (pt[1] > 0.06 ? 0.5 : 0));
+      }
+    }
+    build() {
+      for (const [k, ch] of this.chunks) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(ch.p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(ch.n, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(ch.uv, 2));
+        const m = new THREE.Mesh(g, this.mat); m.receiveShadow = true; m.castShadow = this.cast; scene.add(m);
+        const [i, j] = k.split(",").map(Number), x = (i + 0.5) * CHUNK, z = (j + 0.5) * CHUNK; track(m, x, z, this.far);
+        m.visible = Math.abs(x - car.x) < this.far + CHUNK / 2 && Math.abs(z - car.z) < this.far + CHUNK / 2;
+      }
+      this.chunks.clear();
+    }
+  }
+
   /** Flat ribbons for every segment plus round joints, as one geometry with world-space UVs. */
   function ribbons(list: Seg[], extra: number, y: number, uvScale: number) {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
@@ -582,18 +662,40 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#a59d8e", roughness: 1 }));
   ground.position.y = -0.05; ground.receiveShadow = true; scene.add(ground);
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: paveTex(), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
-  const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex(), color: "#7d8086", roughness: 0.92 });
+  const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex(), color: "#6f7277", roughness: 1 });
   const cobbleMat = new THREE.MeshStandardMaterial({ map: cobbleTex(), roughness: 0.85 });
-  for (const [m, n, b] of [[asphaltMat, 24, 0.9], [sidewalkMat, 12, 0.95], [cobbleMat, 16, 0.85]] as const) {
-    const nm = noiseMaps(mobile ? 128 : 256, n, b);
-    for (const t of [nm.normal, nm.rough]) t.repeat.copy(m.map!.repeat);
-    m.normalMap = nm.normal; m.normalScale.set(0.6, 0.6); m.roughnessMap = nm.rough; m.roughness = 1;
+  // Procedural surface detail (seeded, generated once): fine-grain asphalt, concrete slabs, Braga's paving.
+  for (const [m, cells, base, spread, seed, bump, stones, ns] of [[asphaltMat, 48, 0.9, 0.18, 11, 3, 0, 0.35], [sidewalkMat, 16, 0.92, 0.2, 23, 5, 8, 0.7], [cobbleMat, 16, 0.8, 0.3, 37, 7, 16, 0.9]] as const) {
+    const nm = noiseMaps(mobile ? 128 : 256, cells, base, spread, seed, bump, stones);
+    for (const t of [nm.normal, nm.rough]) { t.repeat.copy(m.map!.repeat); t.anisotropy = mobile ? 2 : 8; }
+    m.normalMap = nm.normal; m.normalScale.set(ns, ns); m.roughnessMap = nm.rough; m.roughness = 1;
+    m.map!.anisotropy = mobile ? 2 : 8;
   }
+  // Asphalt: large-scale world-space noise for patched repairs, worn wheel paths and, when wet, puddles
+  // that turn glossy in hollows while the rest stays matt — so reflections break up the way real roads do.
+  const roadU = { uWet: { value: 0 } };
+  asphaltMat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, roadU);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoadW;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvRoadW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+      varying vec3 vRoadW; uniform float uWet;
+      float rh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        float big = rn(vRoadW.xz * 0.045) * 0.65 + rn(vRoadW.xz * 0.17) * 0.35;
+        float patchA = smoothstep(0.66, 0.69, rn(vRoadW.xz * 0.03 + 7.0));
+        diffuseColor.rgb *= mix(0.92 + big * 0.16, 0.78, patchA);
+        float puddle = smoothstep(0.58, 0.72, big) * uWet;
+        diffuseColor.rgb *= 1.0 - uWet * 0.35 - puddle * 0.15;`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.7, uWet);
+        roughnessFactor = mix(roughnessFactor, 0.06, puddle);`);
+  };
   const isBraga = (s: Seg) => s.n === "Jalan Braga";
-  const sidewalk = new THREE.Mesh(ribbons(segs.filter(s => s.k !== "living_street"), 2.6, 0.012, 3), sidewalkMat); sidewalk.receiveShadow = true;
-  const asphalt = new THREE.Mesh(ribbons(segs.filter(s => !isBraga(s)), 0, 0.03, 7), asphaltMat); asphalt.receiveShadow = true;
-  const braga = new THREE.Mesh(ribbons(segs.filter(isBraga), 0, 0.031, 3), cobbleMat); braga.receiveShadow = true;
-  scene.add(sidewalk, asphalt, braga);
+  chunkedSegs(segs.filter(s => !isBraga(s)), l => ribbons(l, 0, 0.03, 7), asphaltMat, VIEW.road);
+  chunkedSegs(segs.filter(isBraga), l => ribbons(l, 0, 0.031, 3), cobbleMat, VIEW.road);
   // Tol Padaleunyi runs on an embankment/viaduct: an elevated deck the motorbike can't ride on.
   if (tollSegs.length) {
     const deck = ribbons(tollSegs, 0.6, 6.6, 7); deck.deleteAttribute("uv");
@@ -631,25 +733,111 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // Lane markings and zebra crossings.
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const place = (x: number, y: number, z: number, ry: number, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, ry), new THREE.Vector3(sx, sy, sz));
-  const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], cast = false) => {
-    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
-    m.count = mats.length; mats.forEach((x, k) => m.setMatrixAt(k, x)); m.receiveShadow = true; m.castShadow = cast; scene.add(m); return m;
-  };
-  const isJunction = (x: number, z: number) => { const id = nodeIds.get(`${Math.round(x * 10)},${Math.round(z * 10)}`); return id !== undefined && nodes[id].deg >= 3; };
-  const roadOneway = (s: Seg) => data.roads[s.road].o !== 0;
-  const dashes: THREE.Matrix4[] = [], zebra: THREE.Matrix4[] = [];
-  for (const s of segs) {
-    const ry = Math.atan2(s.ux, s.uz);
-    if (!roadOneway(s) && s.w >= 9) for (let d = 4; d < s.len - 2; d += 8) dashes.push(place(s.ax + s.ux * d, 0.045, s.az + s.uz * d, ry));
-    if (BIG_ROADS.has(s.k) && s.len >= 16) for (const [jx, jz, dir] of [[s.ax, s.az, 1], [s.bx, s.bz, -1]] as const) {
-      if (!isJunction(jx, jz)) continue;
-      const cx = jx + s.ux * dir * 8, cz = jz + s.uz * dir * 8;
-      for (let o2 = -s.w / 2 + 0.9; o2 <= s.w / 2 - 0.6; o2 += 1.25) zebra.push(place(cx - s.uz * o2, 0.046, cz + s.ux * o2, ry));
+  /** Instanced props, one InstancedMesh per chunk so culling skips far ones; returns a handle indexed like `mats`. */
+  const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], cast = false, far = VIEW.props) => {
+    const groups = new Map<string, number[]>();
+    mats.forEach((m, k) => { const key = chunkKey(m.elements[12], m.elements[14]); let g = groups.get(key); if (!g) groups.set(key, (g = [])); g.push(k); });
+    const meshes: THREE.InstancedMesh[] = [], where = new Int32Array(mats.length * 2);
+    for (const ids of groups.values()) {
+      const m = new THREE.InstancedMesh(geo, mat, ids.length);
+      ids.forEach((g, i) => { m.setMatrixAt(i, mats[g]); where[g * 2] = meshes.length; where[g * 2 + 1] = i; });
+      m.receiveShadow = true; m.castShadow = cast; m.computeBoundingSphere(); scene.add(m); meshes.push(m);
+      track(m, m.boundingSphere!.center.x, m.boundingSphere!.center.z, far);
     }
+    return {
+      setColorAt: (k: number, c: THREE.Color) => meshes[where[k * 2]].setColorAt(where[k * 2 + 1], c),
+      setMatrixAt: (k: number, x: THREE.Matrix4) => meshes[where[k * 2]].setMatrixAt(where[k * 2 + 1], x),
+      commit: () => meshes.forEach(m => { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }),
+    };
+  };
+  const roadOneway = (s: Seg) => data.roads[s.road].o !== 0;
+  // Street dressing, per OSM way: raised pavements with kerbs, edge lines, centre dashes, stop lines and
+  // zebras. Every run stops short of a junction by the widest crossing road, so junctions stay clean asphalt.
+  const paint = new THREE.MeshStandardMaterial({ color: "#eeece4", roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const kerbTex = canvasTex(64, 16, g => {
+    // Top half: Bandung's black-and-white painted kerb (main roads). Bottom half: plain concrete.
+    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? "#232427" : "#ecebe6"; g.fillRect(i * 16, 0, 16, 8); }
+    g.fillStyle = "#bdb9b0"; g.fillRect(0, 8, 64, 8);
+  });
+  kerbTex.magFilter = THREE.NearestFilter;
+  const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTex, roughness: 0.85 });
+  const CURB = 0.14, nodeW = new Float32Array(nodes.length);
+  const idAt = (x: number, z: number) => nodeIds.get(`${Math.round(x * 10)},${Math.round(z * 10)}`);
+  for (const sg of segs) for (const id of [idAt(sg.ax, sg.az), idAt(sg.bx, sg.bz)]) if (id !== undefined) nodeW[id] = Math.max(nodeW[id], sg.w);
+  const WALK_ROADS = new Set(["trunk", "primary", "secondary", "tertiary", "residential", "unclassified"]);
+  /** Point at distance d along polyline P (with cumulative lengths L), plus its unit direction. */
+  const at = (P: XZ[], Lc: number[], d: number): [number, number, number, number] => {
+    let i = 1; while (i < P.length - 1 && Lc[i] < d) i++;
+    const l = Lc[i] - Lc[i - 1] || 1, t = (d - Lc[i - 1]) / l, ux = (P[i][0] - P[i - 1][0]) / l, uz = (P[i][1] - P[i - 1][1]) / l;
+    return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * t, ux, uz];
+  };
+  /** Strip along [d0, d1] of the run, between lateral offsets o0..o1 (+ = left of travel), at height y. */
+  const strip = (q: Quads, P: XZ[], Lc: number[], d0: number, d1: number, o0: number, o1: number, y: number) => {
+    const ds = [d0]; for (let i = 1; i < P.length - 1; i++) if (Lc[i] > d0 && Lc[i] < d1) ds.push(Lc[i]); ds.push(d1);
+    for (let i = 0; i < ds.length - 1; i++) {
+      const [ax, az, aux, auz] = at(P, Lc, ds[i] + 1e-4), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1] - 1e-4);
+      q.add([ax - auz * o0, y, az + aux * o0], [ax - auz * o1, y, az + aux * o1], [bx - buz * o1, y, bz + bux * o1], [bx - buz * o0, y, bz + bux * o0], [0, 1, 0]);
+    }
+  };
+  for (const r of data.roads) {
+    if (r.k.startsWith("motorway") || r.k === "pedestrian" || !CAR_ROADS.has(r.k)) continue;
+    const pts = r.p.filter(inMap); if (pts.length < 2) continue;
+    // Split at junctions.
+    const runs: XZ[][] = []; let cur: XZ[] = [pts[0]];
+    for (let i = 1; i < pts.length; i++) { cur.push(pts[i]); const id = idAt(pts[i][0], pts[i][1]); if (i < pts.length - 1 && id !== undefined && nodes[id].deg >= 3) { runs.push(cur); cur = [pts[i]]; } }
+    runs.push(cur);
+    const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, walk = WALK_ROADS.has(r.k);
+    for (const P of runs) queue(P[P.length >> 1][0], P[P.length >> 1][1], q => {
+      const Lc = [0]; for (let i = 1; i < P.length; i++) Lc.push(Lc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      const total = Lc[Lc.length - 1];
+      const jA = idAt(P[0][0], P[0][1]), jB = idAt(P[P.length - 1][0], P[P.length - 1][1]);
+      const trim = (id: number | undefined) => (id !== undefined && nodes[id].deg >= 3 ? nodeW[id] / 2 + 1.5 : 0);
+      const t0 = trim(jA), t1 = total - trim(jB);
+      if (t1 - t0 < 2) return;
+      if (walk) for (const side of [-1, 1]) {
+        strip(q.walk, P, Lc, t0, t1, side * (hw + 0.18), side * (hw + sw), CURB, );
+        // Kerb: vertical face towards the road plus a narrow capstone, striped on main roads.
+        const ds = [t0]; for (let i = 1; i < P.length - 1; i++) if (Lc[i] > t0 && Lc[i] < t1) ds.push(Lc[i]); ds.push(t1);
+        for (let i = 0; i < ds.length - 1; i++) {
+          const [ax, az, aux, auz] = at(P, Lc, ds[i] + 1e-4), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1] - 1e-4), o = side * hw, oc = side * (hw + 0.18);
+          const v = big ? 0 : 0.5;
+          q.kerb.add([ax - auz * o, 0.02, az + aux * o], [ax - auz * o, CURB, az + aux * o], [bx - buz * o, CURB, bz + bux * o], [bx - buz * o, 0.02, bz + bux * o], [auz * side, 0, -aux * side], ds[i] / 2, ds[i + 1] / 2, v);
+          q.kerb.add([ax - auz * o, CURB + 0.003, az + aux * o], [ax - auz * oc, CURB + 0.003, az + aux * oc], [bx - buz * oc, CURB + 0.003, bz + bux * oc], [bx - buz * o, CURB + 0.003, bz + bux * o], [0, 1, 0]);
+        }
+      }
+      const Y = 0.042;
+      if (big && r.w >= 7) for (const side of [-1, 1]) strip(q.paint, P, Lc, t0, t1, side * (hw - 0.45), side * (hw - 0.3), Y);
+      const twoWay = r.o === 0;
+      if (twoWay && r.w >= 6) for (let d = t0 + 2; d + 3 < t1 - 1; d += 8) strip(q.paint, P, Lc, d, d + 3, -0.07, 0.07, Y);
+      if (!twoWay && r.w >= 9) for (const o of [-r.w / 6, r.w / 6]) for (let d = t0 + 2; d + 3 < t1 - 1; d += 8) strip(q.paint, P, Lc, d, d + 3, o - 0.07, o + 0.07, Y);
+      // Zebra crossing and stop line where a main road meets a junction.
+      if (big && t1 - t0 > 24) for (const [jid, d, dir] of [[jA, t0, 1], [jB, t1, -1]] as const) {
+        if (jid === undefined || nodes[jid].deg < 3) continue;
+        for (let o = -hw + 0.6; o < hw - 0.4; o += 1.1) strip(q.paint, P, Lc, Math.min(d, d + dir * 3.2), Math.max(d, d + dir * 3.2), o, o + 0.55, Y);
+        // Traffic keeps left, so the approach lane is on the left of travel towards the junction.
+        const sd = d + dir * 4.2, a0 = twoWay ? (dir < 0 ? -hw + 0.3 : 0) : -hw + 0.3, a1 = twoWay ? (dir < 0 ? 0 : hw - 0.3) : hw - 0.3;
+        strip(q.paint, P, Lc, Math.min(sd, sd + dir * 0.4), Math.max(sd, sd + dir * 0.4), a0, a1, Y);
+      }
+    });
   }
-  const paint = new THREE.MeshStandardMaterial({ color: "#f3f1ea", roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  inst(new THREE.BoxGeometry(0.18, 0.01, 3), paint, dashes);
-  inst(new THREE.BoxGeometry(0.6, 0.01, 3), paint, zebra);
+  /** Build the nearest queued road chunk(s) within reach for up to `ms`; false when nothing is left nearby. */
+  // The chunk being built is kept across frames so one dense chunk never lands in a single frame.
+  let roadCur: { list: ((q: Q3) => void)[]; i: number; q: Q3 } | null = null;
+  function pumpRoads(ms: number, reach = VIEW.road + CHUNK) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+      if (!roadCur) {
+        let best = "", bd = Infinity;
+        for (const [k, j] of roadJobs) { const d = Math.max(Math.abs(j.x - car.x), Math.abs(j.z - car.z)); if (d < reach && d < bd) { bd = d; best = k; } }
+        if (!best) return false;
+        const j = roadJobs.get(best)!; roadJobs.delete(best);
+        roadCur = { list: j.list, i: 0, q: { walk: new Quads(sidewalkMat, VIEW.props, 3), kerb: new Quads(kerbMat, VIEW.props), paint: new Quads(paint, VIEW.small) } };
+      }
+      while (roadCur.i < roadCur.list.length && performance.now() - t0 < ms) roadCur.list[roadCur.i++](roadCur.q);
+      if (roadCur.i >= roadCur.list.length) { roadCur.q.walk.build(); roadCur.q.kerb.build(); roadCur.q.paint.build(); roadCur = null; }
+    }
+    return true;
+  }
 
   // ---------- buildings on their real footprints ----------
   o.onProgress(0.4, "Ngawangun gedong-gedong…"); await wait();
@@ -673,11 +861,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const AWNING = ["#c0392b", "#2c7a4b", "#1f5fae", "#e67e22", "#7b2d26", "#f2f2f2", "#d4a017", "#8e44ad"], AWN_HER = ["#2f4f3a", "#5a2a27", "#3b3b3b", "#1d3b5a", "#6b4f1d"];
   const SIGN_C = ["#c0392b", "#1f5fae", "#f1c40f", "#2c2c2c", "#16a085", "#ffffff", "#e67e22"];
   // Buildings are split into 400 m tiles so far-away blocks can be hidden.
-  type Tile = { x: number; z: number; b: THREE.BufferGeometry[]; h: THREE.BufferGeometry[]; m: THREE.BufferGeometry[]; p: THREE.BufferGeometry[]; s: THREE.BufferGeometry[]; meshes: THREE.Mesh[] };
+  type Tile = { x: number; z: number; b: THREE.BufferGeometry[]; h: THREE.BufferGeometry[]; m: THREE.BufferGeometry[]; p: THREE.BufferGeometry[]; s: THREE.BufferGeometry[]; meshes: THREE.Mesh[]; todo: number[]; next: number; done?: boolean };
   const tiles = new Map<string, Tile>();
   const tileAt = (x: number, z: number) => {
     const i = Math.floor(x / 400), j = Math.floor(z / 400), k = `${i},${j}`;
-    let t = tiles.get(k); if (!t) tiles.set(k, (t = { x: i * 400 + 200, z: j * 400 + 200, b: [], h: [], m: [], p: [], s: [], meshes: [] }));
+    let t = tiles.get(k); if (!t) tiles.set(k, (t = { x: i * 400 + 200, z: j * 400 + 200, b: [], h: [], m: [], p: [], s: [], meshes: [], todo: [], next: 0 }));
     return t;
   };
   const bldGrid = new Grid<Bld>(30), named = new Map<string, Bld>();
@@ -697,13 +885,18 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     bldGrid.add(b, bb.x0, bb.z0, bb.x1, bb.z1);
     if (b.n) named.set(b.n, b);
     if (b.n === "JPO Asia Afrika" || b.t === "bridge") return; // drawn separately
+    const [cx, cz] = centroid(b.p); tileAt(cx, cz).todo.push(i);
+  });
+
+  /** Footprint, roof and shopfronts of building i, added to its tile's lists (run lazily, tile by tile). */
+  function genBuilding(i: number, tl: Tile) {
+    const b = data.buildings[i];
     const a = polyArea(b.p), [cx, cz] = centroid(b.p), r = mulberry32(i * 7 + 3)();
     const lm = b.n ? LANDMARK[b.n] : undefined;
     let h = lm?.h ?? (b.l > 0 ? b.l * 3.6 : a < 80 ? 3.5 + r * 3 : a < 300 ? 6 + r * 5 : a < 1500 ? 8 + r * 10 : 10 + r * 14);
     if (b.t === "roof" || b.t === "kiosk") h = 3.5;
     const her = heritage(cx, cz);
     const col = lm?.c ?? (her ? HERITAGE[Math.floor(r * HERITAGE.length)] : FACADE[Math.floor(r * FACADE.length)]);
-    const tl = tileAt(cx, cz);
     (her && h < 26 ? tl.h : h > 20 ? tl.m : tl.b).push(colored(extruded(b.p, 0, h), h > 20 && !her && !lm ? pick(["#dfe4e8", "#cfd8df", "#e8e4dc", "#c9d3dc"]) : col));
     const pitched = !lm && !her && a > 25 && a < 380 && h < 11 && r < 0.85;
     if (pitched) {
@@ -730,7 +923,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       tl.p.push(box(1.5, 0.12, w2, mx + nx * 0.75, 3.05, mz + nz * 0.75, pick(her ? AWN_HER : AWNING), ry),
         box(0.1, 0.7, Math.min(w2, 8), mx + nx * 0.08, 3.75, mz + nz * 0.08, pick(SIGN_C), ry));
     }
-  });
+  }
 
   // Landmark details.
   const mosque = named.get("Masjid Raya Bandung");
@@ -829,30 +1022,39 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const treeCol = trees.map(() => C(rand() < 0.06 ? "#8a6bbf" : rand() < 0.04 ? "#d8603c" : pick(["#3f6e2f", "#4a7a36", "#355f2a", "#56873d", "#2f5a28", "#5f8f44"])).multiplyScalar(0.85 + rand() * 0.3));
   // Shady rain trees: tall trunk, broad layered canopy.
   const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.38, 5, 7).translate(0, 2.5, 0), new THREE.MeshStandardMaterial({ color: "#4e3b2e", roughness: 1 }), treeCap);
-  const crownGeo = mergeGeometries([[0, 6.2, 0, 3.4], [2.6, 5.8, 0.8, 2.6], [-2.5, 5.9, -0.6, 2.7], [0.6, 6.1, 2.6, 2.5], [-0.8, 6.0, -2.6, 2.5], [0.3, 7.6, 0.2, 2.6], [1.8, 7.0, -1.6, 2.0], [-1.6, 7.1, 1.7, 2.0]]
-    .map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, mobile ? 0 : 1).scale(1, 0.62, 1).translate(x, y, z)))!;
+  const CANOPY = [[0, 6.2, 0, 3.4], [2.6, 5.8, 0.8, 2.6], [-2.5, 5.9, -0.6, 2.7], [0.6, 6.1, 2.6, 2.5], [-0.8, 6.0, -2.6, 2.5], [0.3, 7.6, 0.2, 2.6], [1.8, 7.0, -1.6, 2.0], [-1.6, 7.1, 1.7, 2.0]];
+  const canopy = (detail: number) => mergeGeometries(CANOPY.map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, detail).scale(1, 0.62, 1).translate(x, y, z)))!;
   const crownMat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }); patchLight(crownMat, SSS);
-  const crown = new THREE.InstancedMesh(crownGeo, crownMat, treeCap);
+  const crown = new THREE.InstancedMesh(canopy(0), crownMat, treeCap);
+  // LOD: on desktop the ~260 nearest trees get the rounder canopy; the rest stay low-poly.
+  const NEAR_CAP = mobile ? 0 : 260, crownNear = new THREE.InstancedMesh(canopy(1), crownMat, Math.max(1, NEAR_CAP));
+  crownNear.count = 0;
+  const treeM: (THREE.Matrix4 | undefined)[] = [];
+  const treeMat = (k: number) => (treeM[k] ??= place(trees[k].x, 0, trees[k].z, treeRot[k], trees[k].s, trees[k].s * treeH[k], trees[k].s));
   let treeAt = { x: Infinity, z: Infinity };
   const refreshTrees = () => {
-    if (Math.abs(treeAt.x - car.x) < 70 && Math.abs(treeAt.z - car.z) < 70) return;
+    if (Math.abs(treeAt.x - car.x) < 35 && Math.abs(treeAt.z - car.z) < 35) return;
     treeAt = { x: car.x, z: car.z };
-    let n = 0;
+    let n = 0, nn = 0;
     for (let ring = 0; ring <= 5 && n < treeCap; ring++) for (let i = -ring; i <= ring && n < treeCap; i++) for (let j = -ring; j <= ring && n < treeCap; j++) {
       if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
       for (const k of treeGrid.at(car.x + i * 100, car.z + j * 100)) {
         if (n >= treeCap) break;
-        const t = trees[k], mm = place(t.x, 0, t.z, treeRot[k], t.s, t.s * treeH[k], t.s);
-        trunk.setMatrixAt(n, mm); crown.setMatrixAt(n, mm); crown.setColorAt(n, treeCol[k]); n++;
+        const t = trees[k], mm = treeMat(k);
+        trunk.setMatrixAt(n, mm);
+        if (nn < NEAR_CAP && Math.abs(t.x - car.x) < 70 && Math.abs(t.z - car.z) < 70) { crownNear.setMatrixAt(nn, mm); crownNear.setColorAt(nn, treeCol[k]); nn++; }
+        else { crown.setMatrixAt(n - nn, mm); crown.setColorAt(n - nn, treeCol[k]); }
+        n++;
       }
     }
-    trunk.count = crown.count = n;
+    trunk.count = n; crown.count = n - nn; crownNear.count = nn;
+    crownNear.instanceMatrix.needsUpdate = true; if (crownNear.instanceColor) crownNear.instanceColor.needsUpdate = true; crownNear.computeBoundingSphere();
     trunk.instanceMatrix.needsUpdate = crown.instanceMatrix.needsUpdate = true;
     if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
     trunk.computeBoundingSphere(); crown.computeBoundingSphere();
   };
-  trunk.castShadow = crown.castShadow = true; crown.receiveShadow = true;
-  scene.add(trunk, crown);
+  trunk.castShadow = crown.castShadow = crownNear.castShadow = true; crown.receiveShadow = crownNear.receiveShadow = true;
+  scene.add(trunk, crown, crownNear);
   trunk.frustumCulled = crown.frustumCulled = false;
 
   const poleMat = new THREE.MeshStandardMaterial({ color: "#2d2f33", roughness: 0.6, metalness: 0.4 });
@@ -1017,18 +1219,44 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const st = lightState(h.g);
       lightLamps.forEach((m, c) => m.setColorAt(k, C(lampColors[c]).multiplyScalar((st === "r" && c === 0) || (st === "y" && c === 1) || (st === "g" && c === 2) ? 2.2 : 0.12)));
     });
-    lightLamps.forEach(m => { if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+    lightLamps.forEach(m => m.commit());
   };
 
   const shopMat = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: C("#ffcf8a"), emissiveIntensity: 0, roughness: 0.15, metalness: 0.4 });
-  for (const t of tiles.values()) {
+  // Buildings are generated lazily, nearest tile first, within a per-frame time budget; only the tiles
+  // around the start are built before the first frame, so phones get into the game much sooner.
+  const TILE_VIEW = mobile ? 500 : 900;
+  /** Merge one of the tile's material lists per call; returns true when all are done. */
+  function finishTile(t: Tile, ms: number, t0: number) {
     for (const [list, mat] of [[t.b, bldMat], [t.h, herMat], [t.m, modMat], [t.p, propMat], [t.s, shopMat]] as const) {
       if (!list.length) continue;
-      const m = new THREE.Mesh(merge(list), mat); m.castShadow = mat !== shopMat; m.receiveShadow = true; scene.add(m); t.meshes.push(m);
+      if (performance.now() - t0 > ms) return false;
+      const m = new THREE.Mesh(merge(list), mat); m.castShadow = TIERS[tier].cast && mat !== shopMat; m.receiveShadow = true;
+      m.visible = Math.abs(t.x - car.x) < TILE_VIEW && Math.abs(t.z - car.z) < TILE_VIEW; scene.add(m); t.meshes.push(m); list.length = 0;
     }
+    t.done = true;
+    return true;
   }
-  const TILE_VIEW = mobile ? 500 : 900;
-  const updateTiles = () => { for (const t of tiles.values()) { const v = Math.abs(t.x - car.x) < TILE_VIEW && Math.abs(t.z - car.z) < TILE_VIEW; for (const m of t.meshes) m.visible = v; } };
+  /** Work on the nearest unfinished tile within reach for up to `ms`; returns false when nothing is left nearby. */
+  function pumpTiles(ms: number, reach = TILE_VIEW + 250) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+      let best: Tile | null = null, bd = Infinity;
+      for (const t of tiles.values()) {
+        if (t.done || !t.todo.length) continue;
+        const d = Math.max(Math.abs(t.x - car.x), Math.abs(t.z - car.z));
+        if (d < reach && d < bd) { bd = d; best = t; }
+      }
+      if (!best) return false;
+      while (best.next < best.todo.length && performance.now() - t0 < ms) genBuilding(best.todo[best.next++], best);
+      if (best.next >= best.todo.length && !finishTile(best, ms, t0)) return true;
+    }
+    return true;
+  }
+  const updateTiles = () => {
+    for (const t of tiles.values()) { const v = Math.abs(t.x - car.x) < TILE_VIEW && Math.abs(t.z - car.z) < TILE_VIEW; for (const m of t.meshes) m.visible = v; }
+    for (const f of farList) f.o.visible = Math.abs(f.x - car.x) < f.far + CHUNK / 2 && Math.abs(f.z - car.z) < f.far + CHUNK / 2;
+  };
   const propMesh = new THREE.Mesh(merge(props), propMat); propMesh.castShadow = propMesh.receiveShadow = true; scene.add(propMesh);
 
   // Name boards on well-known buildings, facing their street.
@@ -1104,31 +1332,64 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   inst(kuntiGeo, ghostMat, kuntis.map(g => place(g.x, 0, g.z, g.ry)), true);
 
   // Flood spots when it rains: the Cibaduyut underpass beneath the toll road, and Kopo Citarip.
-  type Flood = { x: number; z: number; ux: number; uz: number; len: number; w: number; line: L.Line; mesh: THREE.Object3D };
-  // Water caustics: animated light ripples drawn over the flood water.
-  const causticMat = new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uO: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: "varying vec2 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }",
-    fragmentShader: `uniform float uT; uniform float uO; varying vec2 vW;
-      void main() { vec2 p = vW * 0.55; float t = uT;
-        float a = sin(p.x * 1.7 + sin(p.y * 1.3 + t) * 1.5 + t * 0.7), b = sin(p.y * 1.9 + sin(p.x * 1.1 - t * 0.8) * 1.5 - t * 0.5);
-        float c = pow(1.0 - abs(a * b), 7.0);
-        gl_FragColor = vec4(vec3(1.0, 0.93, 0.75) * c * 0.4 * uO, 1.0); }`,
-  });
+  type Flood = { x: number; z: number; ux: number; uz: number; len: number; w: number; line: L.Line; mesh: THREE.Group; plain: THREE.Mesh; refl: Reflector | null };
+  // Floodwater: one shader for every tier. Ripples perturb the normal; Fresnel blends the murky body
+  // (with faint caustics on the submerged asphalt, dimmed by turbidity and the light level) into a
+  // reflection — a planar Reflector on desktop tiers, the procedural sky colour on phones.
+  const WATER_V = `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
+    void main() { vUv = textureMatrix * vec4(position, 1.0); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+  const WATER_F = `uniform vec3 color; uniform sampler2D tDiffuse; uniform float uT; uniform vec3 uSky; uniform vec3 uBody; uniform vec3 uSunC; uniform vec3 uSunD; uniform float uCaus;
+    varying vec4 vUv; varying vec3 vW;
+    float caus(vec2 p, float t) { float a = sin(p.x * 1.7 + sin(p.y * 1.3 + t) * 1.5 + t * 0.7), b = sin(p.y * 1.9 + sin(p.x * 1.1 - t * 0.8) * 1.5 - t * 0.5); return pow(1.0 - abs(a * b), 6.0); }
+    void main() {
+      vec2 rip = vec2(sin(vW.x * 2.3 + uT * 1.9) + sin(vW.z * 3.7 - uT * 1.3), cos(vW.z * 2.1 + uT * 1.6) + cos(vW.x * 3.3 - uT * 1.1)) * 0.5;
+      vec3 N = normalize(vec3(rip.x * 0.05, 1.0, rip.y * 0.05)), V = normalize(cameraPosition - vW);
+      float fr = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+      #ifdef USE_REFL
+        vec4 uv = vUv; uv.xy += rip * 0.01 * uv.w; vec3 refl = texture2DProj(tDiffuse, uv).rgb * color;
+      #else
+        vec3 refl = mix(uSky, uSky * 1.25, clamp(-dot(reflect(-V, N), vec3(0.0, 1.0, 0.0)) * -1.0, 0.0, 1.0));
+      #endif
+      vec3 body = uBody + uSunC * caus(vW.xz * 0.9, uT) * uCaus;
+      float spec = pow(max(dot(N, normalize(V + uSunD)), 0.0), 180.0);
+      gl_FragColor = vec4(mix(body, refl, clamp(fr + 0.25, 0.0, 1.0)) + uSunC * spec * 0.6, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
+  const waterU = () => ({ color: { value: new THREE.Color(0x9a8a70) }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() },
+    uT: { value: 0 }, uSky: { value: new THREE.Color() }, uBody: { value: new THREE.Color() }, uSunC: { value: new THREE.Color() }, uSunD: { value: new THREE.Vector3() }, uCaus: { value: 0 } });
+  const waterMat = new THREE.ShaderMaterial({ uniforms: waterU(), vertexShader: WATER_V, fragmentShader: WATER_F });
+  const waterMats: THREE.ShaderMaterial[] = [waterMat];
+  const reflectors: Reflector[] = [];
   const floods: Flood[] = [];
-  const floodMat = new THREE.MeshStandardMaterial({ color: "#6b5a3e", roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 });
   const addFlood = (sg: Seg, px: number, pz: number, len: number, line: L.Line) => {
     const mesh = new THREE.Group(), w = sg.w + 5;
-    if (mobile) mesh.add(new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), floodMat));
-    else {
-      // Planar reflection of the street and the toll bridge in the floodwater.
-      const refl = new Reflector(new THREE.PlaneGeometry(w, len), { textureWidth: 512, textureHeight: 512, color: 0x7a6a50, clipBias: 0.003 });
-      refl.rotation.x = -Math.PI / 2; mesh.add(refl);
-    }
-    mesh.add(new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2).translate(0, 0.02, 0), causticMat));
+    const plain = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), waterMat); mesh.add(plain);
     mesh.rotation.y = Math.atan2(sg.ux, sg.uz); mesh.position.set(px, 0.4, pz); scene.add(mesh);
-    floods.push({ x: px, z: pz, ux: sg.ux, uz: sg.uz, len, w: sg.w + 5, line, mesh });
+    floods.push({ x: px, z: pz, ux: sg.ux, uz: sg.uz, len, w, line, mesh, plain, refl: null });
   };
+  /** Planar reflections exist only on tiers that ask for them; resizing rebuilds the render targets. */
+  function setReflections(size: number) {
+    for (const f of floods) {
+      if (f.refl && (!size || (f.refl.getRenderTarget().width !== size))) { f.mesh.remove(f.refl); f.refl.dispose(); reflectors.splice(reflectors.indexOf(f.refl), 1); f.refl = null; }
+      if (size && !f.refl) {
+        const r = new Reflector(new THREE.PlaneGeometry(f.w, f.len), { textureWidth: size, textureHeight: size, clipBias: 0.003,
+          shader: { name: "FloodWater", uniforms: waterU(), vertexShader: WATER_V, fragmentShader: "#define USE_REFL\n" + WATER_F } });
+        r.rotation.x = -Math.PI / 2;
+        // While rendering its mirror image, skip trees and pedestrians: they cost most and barely show in murky water.
+        const draw = r.onBeforeRender;
+        r.onBeforeRender = (...a: Parameters<typeof draw>) => {
+          const hide = [crown, crownNear, trunk, pedLegs, pedBody, pedHead, pedHair];
+          for (const m of hide) m.visible = false;
+          draw.apply(r, a);
+          for (const m of hide) m.visible = true;
+        };
+        f.mesh.add(r); f.refl = r; reflectors.push(r); waterMats.push(r.material as THREE.ShaderMaterial);
+      }
+      f.plain.visible = !f.refl;
+    }
+    for (let i = waterMats.length - 1; i > 0; i--) if (!reflectors.some(r => r.material === waterMats[i])) waterMats.splice(i, 1);
+  }
   {
     let best = Infinity, hit: { sg: Seg; x: number; z: number } | null = null;
     for (const sg of segs) {
@@ -1341,6 +1602,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   /** Dead end or stuck: put the rider back on a proper road nearby. */
   function relocate() {
+    settle = Math.max(settle, 1);
     const s = nearestSegWhere(car.x, car.z, x => BIG_ROADS.has(x.k) && x.len > 20 && Math.hypot((x.ax + x.bx) / 2 - car.x, (x.az + x.bz) / 2 - car.z) > 25) ?? START_SEG;
     const dir = data.roads[s.road].o < 0 ? -1 : 1, ux = s.ux * dir, uz = s.uz * dir, off = roadOneway(s) ? 0 : s.w / 4;
     Object.assign(car, { x: (s.ax + s.bx) / 2 + uz * off, z: (s.az + s.bz) / 2 - ux * off, h: Math.atan2(ux, uz), v: 0, steer: 0, lean: 0 });
@@ -1443,6 +1705,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (down && k === "e" && started) { buyFlower(); return; }
     if (down) keys.add(k); else keys.delete(k);
   };
+  const vis = () => {
+    if (document.hidden) { keys.clear(); audio?.setOn(false); }
+    else { last = performance.now(); settle = Math.max(settle, 1.5); audio?.setOn(soundOn && !paused); }
+  };
+  addEventListener("visibilitychange", vis);
   const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false), blur = () => keys.clear();
   addEventListener("keydown", kd); addEventListener("keyup", ku); addEventListener("blur", blur);
   // Drag on the scene to look around; the view eases back behind the rider when you let go.
@@ -1456,13 +1723,19 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   o.host.addEventListener("pointerdown", pd); addEventListener("pointermove", pm); addEventListener("pointerup", pu); addEventListener("pointercancel", pu);
   const resize = () => {
     const w = o.host.clientWidth || 1, h = o.host.clientHeight || 1;
-    renderer.setSize(w, h, false); composer.setSize(w, h); bloom.resolution.set(w / 2, h / 2);
+    // 3D canvas resolution is independent from the DOM HUD; keep at least ~560 px of height so markings stay readable.
+    const want = Math.min(devicePixelRatio, TIERS[tier].dpr) * resScale;
+    dpr = Math.max(want, Math.min(devicePixelRatio, 560 / h));
+    renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+    if (composer) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom!.resolution.set(w / 2, h / 2); gtao!.setSize(w * dpr, h * dpr); }
     camera.aspect = w / h; camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(resize); ro.observe(o.host); resize();
 
+  const LAMP_C = C("#ffb36b"), warmLamp = new THREE.Color();
+  const lr = new THREE.Vector3(), lu = new THREE.Vector3(), upY = new THREE.Vector3(0, 1, 0);
   const sunDir = new THREE.Vector3(), tmp = new THREE.Vector3(), camPos = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
-  let frame = 0, hudTimer = 0, slow = 0, sampled = 0, steps = 0;
+  let frame = 0, hudTimer = 0;
 
   function applyEnv(dt: number) {
     lerpEnv(env, target, 1 - Math.exp(-dt * 1.6));
@@ -1471,7 +1744,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     hemi.color.copy(env.hemiSky); hemi.groundColor.copy(env.hemiGround); hemi.intensity = env.hemi;
     sunDir.set(Math.cos(env.sunEl) * Math.sin(env.sunAz), Math.sin(env.sunEl), Math.cos(env.sunEl) * Math.cos(env.sunAz));
     sun.color.copy(env.sun); sun.intensity = env.sunI;
-    sun.position.set(car.x, 0, car.z).addScaledVector(sunDir, 160); sun.target.position.set(car.x, 0, car.z);
+    // Snap the shadow camera to whole shadow texels in light space so shadows don't crawl while riding.
+    const texel = (TIERS[tier].box * 2) / TIERS[tier].shadow;
+    lr.crossVectors(upY, sunDir).normalize(); lu.crossVectors(sunDir, lr);
+    const cr = car.x * lr.x + car.z * lr.z, cu = car.x * lu.x + car.z * lu.z;
+    const sx = car.x + lr.x * (Math.round(cr / texel) * texel - cr) + lu.x * (Math.round(cu / texel) * texel - cu);
+    const sz = car.z + lr.z * (Math.round(cr / texel) * texel - cr) + lu.z * (Math.round(cu / texel) * texel - cu);
+    const sy = lr.y * (Math.round(cr / texel) * texel - cr) + lu.y * (Math.round(cu / texel) * texel - cu);
+    sun.position.set(sx, sy, sz).addScaledVector(sunDir, 160); sun.target.position.set(sx, sy, sz);
     skyMat.uniforms.sunDir.value.copy(sunDir);
     skyMat.uniforms.sunColor.value.copy(env.sun).multiplyScalar(Math.min(1, env.sunI / 2) * (1 - env.rain * 0.9));
     renderer.toneMappingExposure = env.exposure;
@@ -1482,15 +1762,21 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     shopMat.emissiveIntensity = 0.05 + env.windows * 0.9;
     globeMat.emissiveIntensity = 0.25 + env.lamps * 1.6;
     signMats.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
-    starMat.opacity = env.stars; bloom.strength = env.bloom;
+    starMat.opacity = env.stars; if (bloom) bloom.strength = env.bloom;
     rainMat.opacity = env.rain * 0.55; rain.visible = env.rain > 0.02;
-    causticMat.uniforms.uT.value += dt; causticMat.uniforms.uO.value = Math.min(1, env.sunI / 1.5 + env.lamps * 0.3);
+    for (const wm of waterMats) {
+      const u = wm.uniforms; u.uT.value += dt;
+      // At night the water mirrors the warm street lamps, so the flood still reads on a dark street.
+      u.uSky.value.copy(env.horizon).lerp(env.top, 0.35).multiplyScalar(0.8).add(warmLamp.copy(LAMP_C).multiplyScalar(env.lamps * 0.06));
+      u.uBody.value.set("#4a3c28").multiplyScalar(0.25 + Math.min(env.sunI, 3) * 0.12 + env.lamps * 0.09);
+      u.uSunC.value.copy(env.sun).multiplyScalar(Math.min(env.sunI, 3) * 0.5).add(warmLamp.copy(LAMP_C).multiplyScalar(env.lamps * 0.25)); u.uSunD.value.copy(sunDir);
+      u.uCaus.value = 0.12 * Math.min(1, env.sunI / 2) * (1 - env.rain * 0.6); // turbid floodwater: faint by day, nearly none at night
+    }
     FX.uSunView.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     FX.uSss.value.copy(env.sun).multiplyScalar(Math.min(env.sunI, 2.5) * 0.35 * (1 - env.rain * 0.7));
-    FX.uRim.value.copy(env.horizon).multiplyScalar(0.35);
-    for (const f of floods) { f.mesh.visible = env.rain > 0.3; f.mesh.position.y = 0.05 + env.rain * 0.45; }
-    asphaltMat.roughness = 0.92 - env.wet * 0.6; asphaltMat.color.set("#7d8086").lerp(C("#4a4d53"), env.wet);
-    cobbleMat.roughness = 0.85 - env.wet * 0.5;
+    FX.uRim.value.copy(env.horizon).lerp(env.sun, 0.3).multiplyScalar(0.18 + env.lamps * 0.05);
+    for (const f of floods) { if (f.refl) f.refl.visible = Math.abs(f.x - car.x) < 160 && Math.abs(f.z - car.z) < 160; f.mesh.visible = env.rain > 0.3; f.mesh.position.y = 0.05 + env.rain * 0.45; }
+    roadU.uWet.value = env.wet; cobbleMat.roughness = 1 - env.wet * 0.45; sidewalkMat.roughness = 1 - env.wet * 0.3;
     spot.intensity = Math.min(env.lamps, 1.5) * 35;
     (headLight.material as THREE.MeshBasicMaterial).color.setScalar(1 + env.lamps);
     lightMat.color.setScalar(1 + env.lamps * 0.8);
@@ -1568,7 +1854,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
   }
 
+  const aiCells = new Map<number, Ai[]>();
+  const aiKey = (x: number, z: number) => (Math.floor(x / 24) + 2000) * 4096 + Math.floor(z / 24) + 2000;
   function stepTraffic(dt: number) {
+    for (const l of aiCells.values()) l.length = 0;
+    for (const b of ais) { const k = aiKey(b.pos.x, b.pos.z); let l = aiCells.get(k); if (!l) aiCells.set(k, (l = [])); l.push(b); }
     for (const a of ais) {
       if (a.wps.length < 2) { const n = nextEdge(a); if (n < 0) { spawn(a, true); continue; } pushEdge(a, n); }
       const tgt = a.wps[0]; tmp.subVectors(tgt, a.pos); const dist = tmp.length();
@@ -1589,7 +1879,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         if (!crossing && lat < (a.kind === "bike" ? 0.9 : 1.4) + r) want = Math.min(want, Math.max(0, (ahead - half - otherHalf - 1.2) * 1.5));
         else if (crossing && ahead < 6 + half && lat < 1.8 + r) want = 0;
       };
-      for (const b of ais) {
+      for (let ci = -1; ci <= 1; ci++) for (let cj = -1; cj <= 1; cj++) for (const b of aiCells.get(aiKey(a.pos.x + ci * 24, a.pos.z + cj * 24)) ?? []) {
         if (b === a || Math.abs(b.pos.x - a.pos.x) > 24 || Math.abs(b.pos.z - a.pos.z) > 24) continue;
         const dot = Math.sin(b.h) * fwd.x + Math.cos(b.h) * fwd.z;
         if (dot > 0.4) check(b.pos.x, b.pos.z, b.kind === "bike" ? 0.3 : 0.9, LENGTH[b.kind] / 2, false);
@@ -1623,12 +1913,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         ry = Math.atan2(p.s.ux * Math.sign(p.sp), p.s.uz * Math.sign(p.sp));
         bob = Math.abs(Math.sin(t * 9 + k)) * 0.05;
       } else ry = Math.sin(t * 0.3 + k) * 1.5 + k;
-      m4.compose(v3.set(x, bob, z), q.setFromAxisAngle(up, ry), one);
+      m4.compose(v3.set(x, bob + CURB, z), q.setFromAxisAngle(up, ry), one);
       pedLegs.setMatrixAt(k, m4); pedBody.setMatrixAt(k, m4); pedHead.setMatrixAt(k, m4); pedHair.setMatrixAt(k, m4);
     });
     for (const m of [pedLegs, pedBody, pedHead, pedHair]) m.instanceMatrix.needsUpdate = true;
     pocongs.forEach((g, k) => { m4.compose(v3.set(g.x, Math.abs(Math.sin(t * 3 + g.ph)) * 0.3, g.z), q.setFromAxisAngle(up, g.ry), one); pocongMesh.setMatrixAt(k, m4); });
-    pocongMesh.instanceMatrix.needsUpdate = true;
+    pocongMesh.commit();
     clouds.forEach((c, k) => { c.position.x += dt * (1.5 + (k % 3)); if (c.position.x > 900) c.position.x = -900; });
     if (rain.visible) {
       for (let k = 0; k < DROPS; k++) { const i = k * 6; let y = rainPos[i + 1] - dt * 32; if (y < 0) y += 40; rainPos[i + 1] = y; rainPos[i + 4] = y - 1; }
@@ -1705,8 +1995,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     elapsed += dt; bump -= dt;
     updateLights();
     if (frame % 20 === 0) { refreshTrees(); updateTiles(); }
+    if (!pumpRoads(mobile ? 2 : 3)) pumpTiles(mobile ? 3 : 4);
     if (started) {
-      stepPlayer(dt);
+      const sub = Math.ceil(dt * 60 - 1e-6) || 1;
+      for (let i = 0; i < sub; i++) stepPlayer(dt / sub);
       clock = (clock + dt) % 1440;
       const m = missions[mission];
       if (Math.hypot(car.x - m.pos.x, car.z - m.pos.z) < 6) {
@@ -1743,24 +2035,52 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
   }
 
-  function render() { if (bloomOn) composer.render(); else renderer.render(scene, camera); }
+  function render() { if (TIERS[tier].post && composer) composer.render(); else renderer.render(scene, camera); }
+
+  /** Apply a quality tier: resolution cap, shadow map, post chain, reflections, shadow casters. */
+  function setTier(t: number) {
+    tier = Math.max(0, Math.min(TIERS.length - 1, t));
+    const T = TIERS[tier];
+    if (T.post) ensurePost();
+    if (gtao) gtao.enabled = T.ao;
+    if (sun.shadow.mapSize.x !== T.shadow) { sun.shadow.mapSize.set(T.shadow, T.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    Object.assign(sun.shadow.camera, { left: -T.box, right: T.box, top: T.box, bottom: -T.box }); sun.shadow.camera.updateProjectionMatrix();
+    for (const tl of tiles.values()) for (const m of tl.meshes) m.castShadow = T.cast && m.material !== shopMat;
+    trunk.castShadow = crown.castShadow = crownNear.castShadow = T.cast;
+    setReflections(T.refl);
+    resize(); settle = 1.2;
+  }
+  // Frame-time governor: windows of ~1 s, a cooldown between corrections, and no sampling right after
+  // loading, resuming, teleporting or a tier change (shader compiles land there).
+  const win: number[] = [];
+  let settle = 2, cool = 0, upStreak = 0, upBlockedUntil = 0;
   function adapt(dt: number) {
-    if (steps >= 3 || frame < 60) return;
-    sampled++; if (dt > 1 / 40) slow++;
-    if (sampled < 120) return;
-    if (slow > 50) {
-      steps++;
-      if (bloomOn) bloomOn = false;
-      else if (dpr > 1) { dpr = 1; renderer.setPixelRatio(1); composer.setPixelRatio(1); resize(); }
-      else { renderer.shadowMap.enabled = false; scene.traverse(ob => { const mm = (ob as THREE.Mesh).material as THREE.Material | undefined; if (mm) mm.needsUpdate = true; }); }
-    }
-    sampled = slow = 0;
+    if (settle > 0) { settle -= dt; win.length = 0; return; }
+    win.push(dt * 1000);
+    if (win.length < 50) return;
+    const sorted = [...win].sort((a, b) => a - b), med = sorted[25], p90 = sorted[45]; win.length = 0;
+    if (cool > 0) { cool -= 1; return; }
+    const slowMed = mobile ? 36 : 21, fastMed = mobile ? 20 : 17.6, fastP90 = mobile ? 26 : 21;
+    if (med > slowMed) {
+      upStreak = 0; cool = 2;
+      if (resScale > 0.75) { resScale = Math.round((resScale - 0.1) * 100) / 100; resize(); settle = 0.5; }
+      else if (tier > 0) { upBlockedUntil = elapsed + 25; resScale = 0.9; setTier(tier - 1); }
+    } else if (med < fastMed && p90 < fastP90 && elapsed > upBlockedUntil) {
+      if (++upStreak < 3) return;
+      upStreak = 0; cool = 3;
+      if (resScale < 1) { resScale = Math.min(1, resScale + 0.1); resize(); settle = 0.5; }
+      else if (tier < TIERS.length - 1) setTier(tier + 1);
+    } else upStreak = 0;
   }
 
   o.onProgress(0.94, "Manaskeun motor…"); await wait();
+  while (pumpRoads(40, 520) || pumpTiles(40, 450)) await wait(); // the streets and blocks around the start, before the first frame
   refreshTrees(); updateTiles();
   applyEnv(10); stepCamera(1, 0); camera.position.copy(camPos);
-  renderer.compile(scene, camera);
+  setTier(tier);
+  // Compile shaders for things that appear later (rain, floodwater) now instead of mid-ride.
+  const later = [rain, ...floods.map(f => f.mesh)], was = later.map(m => m.visible);
+  later.forEach(m => (m.visible = true)); renderer.compile(scene, camera); later.forEach((m, i) => (m.visible = was[i]));
   render();
 
   let last = performance.now(), raf = 0;
@@ -1768,7 +2088,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     raf = requestAnimationFrame(loop);
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.05)); last = Math.max(last, now);
     if (document.hidden || paused) return;
-    step(dt, now / 1000); render(); adapt(dt);
+    step(dt, now / 1000); render();
+    if (started && !mapHold && !crash) adapt(dt); else settle = Math.max(settle, 0.5);
   };
   raf = requestAnimationFrame(loop);
   o.onProgress(1, "Siap!");
@@ -1838,7 +2159,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
         mats.forEach(mt => { Object.values(mt).forEach(v => { if (v instanceof THREE.Texture) v.dispose(); }); mt.dispose(); });
       });
-      scene.environment?.dispose(); pmrem.dispose(); composer.dispose(); rt.dispose(); renderer.dispose();
+      scene.environment?.dispose(); pmrem.dispose(); composer?.dispose(); reflectors.forEach(r => r.dispose()); sun.shadow.map?.dispose(); renderer.dispose();
+      removeEventListener("visibilitychange", vis);
       renderer.domElement.remove();
     },
   };
