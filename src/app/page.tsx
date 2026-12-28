@@ -1,5 +1,5 @@
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
-import { GameArcade } from "@/components/game-arcade";
+import Link from "next/link";
 import { About } from "@/components/about";
 import { AskBackend } from "@/components/ai-thinking";
 import { CareerTimeline } from "@/components/career-timeline";
@@ -26,7 +26,9 @@ export default function Home() {
           <CareerTimeline />
           <TechStack />
           <Education />
-          <GameArcade />
+          <section id="unwind" className="container-x py-16">
+            <Link href="/games" className="flex items-center justify-between border-y border-current py-7 text-4xl tracking-tight sm:text-6xl">Pick a world. <span aria-hidden="true">→</span></Link>
+          </section>
           <AskBackend />
           <ClosingLine />
         </main>

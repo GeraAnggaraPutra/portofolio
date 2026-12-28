@@ -110,7 +110,7 @@ export function DriveGame() {
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3 sm:p-5">
         <div className="pointer-events-auto flex items-center gap-2">
-          <Link href="/" className="grid h-10 w-10 place-items-center rounded-full bg-[#0d1016]/55 text-lg backdrop-blur-md transition hover:bg-[#0d1016]/80" aria-label="Uih ka portfolio">←</Link>
+          <Link href="/games" className="relative z-[1] grid h-10 w-10 place-items-center rounded-full bg-[#0d1016]/55 text-lg backdrop-blur-md transition hover:bg-[#0d1016]/80" aria-label="Uih ka galéri kaulinan">←</Link>
           {started && hud && (
             <div className="hidden whitespace-nowrap rounded-full bg-[#0d1016]/55 px-4 py-2 text-sm font-semibold tracking-tight backdrop-blur-md sm:block">
               <span className="mr-2 inline-block h-2 w-2 rounded-full bg-[#2ecc71] align-middle" />{hud.street}
@@ -189,7 +189,7 @@ export function DriveGame() {
       )}
 
       {/* Touch controls */}
-      {started && !paused && !crash && !mapOpen && <TouchControls input={() => api.current?.input} />}
+      {started && !paused && !crash && !mapOpen && <TouchControls input={api.current?.input} horn={() => api.current?.horn()} />}
 
       {/* Crash: pick how to handle it */}
       {crash && (
@@ -240,16 +240,16 @@ export function DriveGame() {
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <button onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Teraskeun</button>
             <button onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Mimitian deui</button>
-            <Link href="/" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Uih ka portfolio</Link>
+            <Link href="/games" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Uih ka galéri kaulinan</Link>
           </div>
         </Overlay>
       )}
 
       {/* Title / loading */}
       {!started && (
-        <div className="absolute inset-0 flex flex-col items-center justify-end bg-[linear-gradient(to_top,rgba(10,12,18,.88),rgba(10,12,18,.15)_55%,rgba(10,12,18,.35))] px-5 pb-10 text-center sm:pb-16">
-          <div className="drive-title absolute inset-x-0 top-[14%] text-center">
-            <h1 className="text-[clamp(2.2rem,10vw,8rem)] font-extrabold leading-[0.85] tracking-[-0.05em] drop-shadow-[0_6px_40px_rgba(0,0,0,.45)]">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-end bg-[linear-gradient(to_top,rgba(10,12,18,.88),rgba(10,12,18,.15)_55%,rgba(10,12,18,.35))] px-5 pb-10 text-center sm:pb-16 [@media(max-height:480px)]:pb-3">
+          <div className="drive-title absolute inset-x-0 top-[14%] text-center [@media(max-height:480px)]:top-3">
+            <h1 className="text-[clamp(2.2rem,10vw,8rem)] [@media(max-height:480px)]:text-[clamp(2rem,9vh,3rem)] font-extrabold leading-[0.85] tracking-[-0.05em] drop-shadow-[0_6px_40px_rgba(0,0,0,.45)]">
               NGURILINGAN<br /><span className="text-[#ff8a2a]">BANDUNG</span>
             </h1>
             <p className="mt-4 font-[family-name:var(--font-plex-mono)] text-[0.72rem] uppercase tracking-[0.32em] opacity-85">Ngurilingan dayeuh Bandung kana motor</p>
@@ -262,13 +262,13 @@ export function DriveGame() {
               <div className="mt-2 h-[3px] overflow-hidden rounded-full bg-[#f5f3ee]/20"><div className="h-full bg-[#ff8a2a] transition-[width] duration-300" style={{ width: `${load.p * 100}%` }} /></div>
             </div>
           ) : (
-            <div className="drive-rise flex flex-col items-center">
+            <div className="drive-rise pointer-events-auto flex flex-col items-center">
               <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} />
               <button onClick={start} autoFocus className="group mt-7 rounded-full bg-[#ff8a2a] px-9 py-4 text-lg font-extrabold tracking-tight text-[#1a0d02] shadow-[0_12px_50px_rgba(255,138,42,.45)] transition hover:scale-[1.03] hover:brightness-110">
                 Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
               </button>
               <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · M peta · P reureuh · R mimitian deui</p>
-              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Pake tombol di layar kanggo belok, gas, sareng rem</p>
+              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Tahan setir kanggo maju · puter kanggo mengkol · rem kanggo eureun</p>
             </div>
           )}
         </div>
@@ -299,7 +299,7 @@ function IconBtn({ label, onClick, children }: { label: string; onClick(): void;
   return <button onClick={onClick} aria-label={label} title={label} className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-[#0d1016]/55 text-sm backdrop-blur-md transition hover:bg-[#0d1016]/85">{children}</button>;
 }
 function Overlay({ children }: { children: ReactNode }) {
-  return <div className="absolute inset-0 grid place-items-center bg-[#0a0c12]/60 p-5 text-center backdrop-blur-sm"><div className="drive-rise flex flex-col items-center">{children}</div></div>;
+  return <div className="absolute inset-0 grid overflow-y-auto place-items-center bg-[#0a0c12]/60 p-5 text-center backdrop-blur-sm"><div className="drive-rise flex flex-col items-center">{children}</div></div>;
 }
 function Segmented<T extends string>({ label, value, items, onPick }: { label: string; value: T; items: [T, string][]; onPick(v: T): void }) {
   return (
@@ -320,34 +320,49 @@ function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): v
   );
 }
 
-function TouchControls({ input }: { input: () => DriveInput | undefined }) {
-  // Each finger is tracked on its own, so gas + steer with two thumbs works and lifting one finger
-  // (even outside its button) only releases what that finger was holding.
-  const held = useRef(new Map<number, [keyof DriveInput, number | boolean]>());
-  const sync = () => {
-    const i = input(); if (!i) return;
-    let steer = 0, thr = 0, br = 0;
-    for (const [k, v] of held.current.values()) { if (k === "steer") steer += v as number; else if (k === "throttle") thr = 1; else if (k === "brake") br = 1; }
-    i.steer = Math.max(-1, Math.min(1, steer)); i.throttle = thr; i.brake = br;
+function TouchControls({ input, horn }: { input?: DriveInput; horn: () => void }) {
+  const wheel = useRef<SVGSVGElement>(null);
+  const drag = useRef<{id: number; angle: number; turn: number} | null>(null);
+  useEffect(() => () => { if (input) { input.steer = input.brake = input.throttle = 0; } }, [input]);
+  const angle = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return Math.atan2(e.clientY - rect.top - rect.height / 2, e.clientX - rect.left - rect.width / 2);
   };
-  useEffect(() => () => { held.current.clear(); sync(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const release = (e: React.PointerEvent) => { if (held.current.delete(e.pointerId)) sync(); };
-  const hold = (key: keyof DriveInput, value: number | boolean) => ({
-    onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } held.current.set(e.pointerId, [key, value]); sync(); },
-    onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release,
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  });
-  const btn = "grid h-16 w-16 place-items-center rounded-full bg-[#0d1016]/45 text-2xl backdrop-blur-md active:scale-95 active:bg-[#0d1016]/75 touch-none";
-  return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden justify-between p-4 pb-6 [@media(hover:none)]:flex">
-      <div className="pointer-events-auto flex gap-3">
-        <button aria-label="Belok kénca" className={btn} {...hold("steer", 1)}>◀</button>
-        <button aria-label="Belok katuhu" className={btn} {...hold("steer", -1)}>▶</button>
-      </div>
-      <div className="pointer-events-auto flex items-end gap-3">
-        <button aria-label="Rem" className={`${btn} h-14 w-14 text-base font-bold`} {...hold("brake", 1)}>REM</button>
-        <button aria-label="Gas" className={`${btn} h-20 w-20 bg-[#ff8a2a]/85 text-base font-extrabold text-[#1a0d02] active:bg-[#ff8a2a]`} {...hold("throttle", 1)}>GAS</button>
-      </div>
+  const release = (e: React.PointerEvent) => {
+    if (drag.current?.id !== e.pointerId || !input) return;
+    drag.current = null;
+    input.steer = input.throttle = 0;
+    if (wheel.current) wheel.current.style.transform = "";
+  };
+  const brakeEnd = () => { if (input) { input.brake = 0; input.throttle = drag.current ? .65 : 0; } };
+  return <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between p-4 [@media(hover:none)]:flex">
+    <button aria-label="Setir: tahan kanggo maju, puter kanggo mengkol" className="pointer-events-auto h-24 w-24 touch-none rounded-full bg-[#16191de6] p-1 shadow-lg"
+      onPointerDown={e => {
+        if (!input || drag.current) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { id: e.pointerId, angle: angle(e), turn: 0 };
+        input.throttle = input.brake ? 0 : .65;
+      }}
+      onPointerMove={e => {
+        const state = drag.current;
+        if (!input || !state || state.id !== e.pointerId) return;
+        const next = angle(e), delta = next - state.angle;
+        state.turn = Math.max(-1.5, Math.min(1.5, state.turn + Math.atan2(Math.sin(delta), Math.cos(delta))));
+        state.angle = next;
+        input.steer = -state.turn / 1.5;
+        if (wheel.current) wheel.current.style.transform = `rotate(${state.turn}rad)`;
+      }} onPointerUp={release} onLostPointerCapture={release} onPointerCancel={release}>
+      <svg ref={wheel} viewBox="0 0 100 100" fill="none" aria-hidden="true">
+        <circle cx="50" cy="50" r="43" stroke="#b5b6b7" strokeWidth="7"/>
+        <path d="M10 36L50 54L90 36M50 54V90" stroke="#a4a6a8" strokeWidth="8"/>
+        <circle cx="50" cy="50" r="13" fill="#484d52"/><path d="M45 7H55" stroke="#ff8a2a" strokeWidth="7"/>
+      </svg>
+    </button>
+    <div className="pointer-events-auto flex items-end gap-2">
+      <button className="h-14 rounded-full bg-[#242931] px-4 font-bold touch-none" onPointerDown={e => {
+        e.currentTarget.setPointerCapture(e.pointerId); if (input) { input.brake = 1; input.throttle = 0; }
+      }} onPointerUp={brakeEnd} onPointerCancel={brakeEnd} onLostPointerCapture={brakeEnd}>Rem</button>
+      <button className="h-16 rounded-full bg-[#ff8a2a] px-4 font-bold text-[#24150d] active:scale-95" onClick={horn}>Klakson</button>
     </div>
-  );
+  </div>;
 }

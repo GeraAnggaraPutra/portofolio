@@ -35,6 +35,7 @@ export type DriveApi = {
   setWide(w: boolean): void; setPaused(p: boolean): void; reset(): void; dispose(): void;
   setSound(on: boolean): void; resolveCrash(i: number): void; setHold(h: boolean): void;
   drawMap(c: HTMLCanvasElement): void; mapClick(c: HTMLCanvasElement, px: number, py: number): void; clearWaypoint(): void;
+  horn(): void;
   toggleWalk(): void; buyFlower(): void;
 };
 type Opts = {
@@ -768,23 +769,36 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const at = (P: XZ[], Lc: number[], d: number): [number, number, number, number] => {
     let i = 1; while (i < P.length - 1 && Lc[i] < d) i++;
     const l = Lc[i] - Lc[i - 1] || 1, t = (d - Lc[i - 1]) / l, ux = (P[i][0] - P[i - 1][0]) / l, uz = (P[i][1] - P[i - 1][1]) / l;
+    // Use one bounded miter at each bend for both adjacent pavement strips.
+    if (i < P.length - 1 && Math.abs(d - Lc[i]) < .00001) {
+      const length = Lc[i + 1] - Lc[i];
+      const vx = (P[i+1][0] - P[i][0]) / length, vz = (P[i+1][1] - P[i][1]) / length;
+      const divisor = Math.max(.65, 1 + ux * vx + uz * vz);
+      return [P[i][0], P[i][1], (ux + vx) / divisor, (uz + vz) / divisor];
+    }
     return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * t, ux, uz];
   };
   /** Strip along [d0, d1] of the run, between lateral offsets o0..o1 (+ = left of travel), at height y. */
   const strip = (q: Quads, P: XZ[], Lc: number[], d0: number, d1: number, o0: number, o1: number, y: number) => {
     const ds = [d0]; for (let i = 1; i < P.length - 1; i++) if (Lc[i] > d0 && Lc[i] < d1) ds.push(Lc[i]); ds.push(d1);
     for (let i = 0; i < ds.length - 1; i++) {
-      const [ax, az, aux, auz] = at(P, Lc, ds[i] + 1e-4), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1] - 1e-4);
+      const [ax, az, aux, auz] = at(P, Lc, ds[i]), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1]);
       q.add([ax - auz * o0, y, az + aux * o0], [ax - auz * o1, y, az + aux * o1], [bx - buz * o1, y, bz + bux * o1], [bx - buz * o0, y, bz + bux * o0], [0, 1, 0]);
     }
   };
   for (const r of data.roads) {
     if (r.k.startsWith("motorway") || r.k === "pedestrian" || !CAR_ROADS.has(r.k)) continue;
-    const pts = r.p.filter(inMap); if (pts.length < 2) continue;
-    // Split at junctions.
-    const runs: XZ[][] = []; let cur: XZ[] = [pts[0]];
-    for (let i = 1; i < pts.length; i++) { cur.push(pts[i]); const id = idAt(pts[i][0], pts[i][1]); if (i < pts.length - 1 && id !== undefined && nodes[id].deg >= 3) { runs.push(cur); cur = [pts[i]]; } }
-    runs.push(cur);
+    const runs: XZ[][] = [];
+    let cur: XZ[] = [];
+    for (const pt of r.p) {
+      if (!inMap(pt)) { if (cur.length > 1) runs.push(cur); cur = []; continue; }
+      const prev = cur[cur.length - 1];
+      if (prev && Math.hypot(pt[0]-prev[0], pt[1]-prev[1]) < .05) continue;
+      cur.push(pt);
+      const id = idAt(...pt);
+      if (cur.length > 1 && id !== undefined && nodes[id].deg >= 3) { runs.push(cur); cur = [pt]; }
+    }
+    if (cur.length > 1) runs.push(cur);
     const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, walk = WALK_ROADS.has(r.k);
     for (const P of runs) queue(P[P.length >> 1][0], P[P.length >> 1][1], q => {
       const Lc = [0]; for (let i = 1; i < P.length; i++) Lc.push(Lc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
@@ -798,7 +812,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         // Kerb: vertical face towards the road plus a narrow capstone, striped on main roads.
         const ds = [t0]; for (let i = 1; i < P.length - 1; i++) if (Lc[i] > t0 && Lc[i] < t1) ds.push(Lc[i]); ds.push(t1);
         for (let i = 0; i < ds.length - 1; i++) {
-          const [ax, az, aux, auz] = at(P, Lc, ds[i] + 1e-4), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1] - 1e-4), o = side * hw, oc = side * (hw + 0.18);
+          const [ax, az, aux, auz] = at(P, Lc, ds[i]), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1]), o = side * hw, oc = side * (hw + 0.18);
           const v = big ? 0 : 0.5;
           q.kerb.add([ax - auz * o, 0.02, az + aux * o], [ax - auz * o, CURB, az + aux * o], [bx - buz * o, CURB, bz + bux * o], [bx - buz * o, 0.02, bz + bux * o], [auz * side, 0, -aux * side], ds[i] / 2, ds[i + 1] / 2, v);
           q.kerb.add([ax - auz * o, CURB + 0.003, az + aux * o], [ax - auz * oc, CURB + 0.003, az + aux * oc], [bx - buz * oc, CURB + 0.003, bz + bux * oc], [bx - buz * o, CURB + 0.003, bz + bux * o], [0, 1, 0]);
@@ -2108,6 +2122,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       started = true; car.camH = car.h;
       try { audio = createAudio(); audio.setOn(soundOn); audio.resume(); } catch { audio = null; }
     },
+    horn() { if (started && !paused && !mapHold && !crash) audio?.horn(1); },
     setSound(on) { soundOn = on; audio?.setOn(on && !paused); },
     setHold(h) { mapHold = h; last = performance.now(); keys.clear(); },
     resolveCrash(i) {

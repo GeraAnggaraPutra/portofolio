@@ -54,7 +54,7 @@ export const navItems = [
   { label: "Projects", href: "/#projects" },
   { label: "Experience", href: "/#experience" },
   { label: "Stack", href: "/#stack" },
-  { label: "Explore", href: "/#unwind" },
+  { label: "Explore", href: "/games" },
   { label: "Contact", href: "/contact" },
 ] as const;
 
