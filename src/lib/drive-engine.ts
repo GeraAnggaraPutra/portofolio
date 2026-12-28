@@ -4,6 +4,8 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { createAudio, type DriveAudio } from "./drive-audio";
@@ -339,6 +341,64 @@ function segDist(x: number, z: number, s: Seg) {
   return { d: Math.hypot(x - px, z - pz), px, pz, t };
 }
 
+/** Tileable fractal value noise (procedural), baked into a normal map and a roughness map. */
+function noiseMaps(size = 256, cells = 16, base = 0.85, spread = 0.25) {
+  const lat = (c: number) => { const v = new Float32Array(c * c); for (let i = 0; i < v.length; i++) v[i] = Math.random(); return v; };
+  const octaves = [cells, cells * 2, cells * 4, cells * 8].map(c => ({ c, v: lat(c) }));
+  const sm = (t: number) => t * t * (3 - 2 * t);
+  const h = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let sum = 0, amp = 1, norm = 0;
+    for (const { c, v } of octaves) {
+      const fx = (x / size) * c, fy = (y / size) * c, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = sm(fx - x0), ty = sm(fy - y0);
+      const at = (i: number, j: number) => v[((j % c) * c) + (i % c)];
+      const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx, b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
+      sum += (a + (b - a) * ty) * amp; norm += amp; amp *= 0.5;
+    }
+    h[y * size + x] = sum / norm;
+  }
+  const make = (fill: (i: number, x: number, y: number, d: Uint8ClampedArray) => void) => canvasTex(size, size, g => {
+    const img = g.createImageData(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) fill(y * size + x, x, y, img.data);
+    g.putImageData(img, 0, 0);
+  });
+  const H = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
+  const normal = make((i, x, y, d) => {
+    const dx = (H(x + 1, y) - H(x - 1, y)) * 6, dy = (H(x, y + 1) - H(x, y - 1)) * 6, l = Math.hypot(dx, dy, 1);
+    d[i * 4] = (-dx / l * 0.5 + 0.5) * 255; d[i * 4 + 1] = (-dy / l * 0.5 + 0.5) * 255; d[i * 4 + 2] = (1 / l * 0.5 + 0.5) * 255; d[i * 4 + 3] = 255;
+  });
+  normal.colorSpace = THREE.NoColorSpace;
+  const rough = make((i, _x, _y, d) => { const r = (base + (h[i] - 0.5) * spread * 2) * 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = r; d[i * 4 + 3] = 255; });
+  rough.colorSpace = THREE.NoColorSpace;
+  return { normal, rough };
+}
+
+// Volumetric-style height fog: a low mist layer, thicker near the ground and broken up by procedural noise.
+THREE.ShaderChunk.fog_pars_vertex = "#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogWorld;\n#endif";
+THREE.ShaderChunk.fog_vertex = "#ifdef USE_FOG\n vFogDepth = - mvPosition.z; vFogWorld = (inverse(viewMatrix) * mvPosition).xyz;\n#endif";
+THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
+uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorld;
+#ifdef FOG_EXP2
+uniform float fogDensity;
+#else
+uniform float fogNear; uniform float fogFar;
+#endif
+float fogHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float fogNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(fogHash(i), fogHash(i + vec2(1, 0)), f.x), mix(fogHash(i + vec2(0, 1)), fogHash(i + vec2(1, 1)), f.x), f.y); }
+#endif`;
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+#ifdef FOG_EXP2
+float fogFactor = 1.0 - exp(- fogDensity * fogDensity * vFogDepth * vFogDepth);
+#else
+float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+#endif
+float fogN = fogNoise(vFogWorld.xz * 0.015) * 0.6 + fogNoise(vFogWorld.xz * 0.06) * 0.4;
+float mist = exp(- max(vFogWorld.y, 0.0) * 0.09) * smoothstep(8.0, 90.0, vFogDepth) * (0.35 + 0.65 * fogN);
+fogFactor = clamp(fogFactor + (1.0 - fogFactor) * mist * 0.32, 0.0, 1.0);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+#endif`;
+
 export async function createDrive(o: Opts): Promise<DriveApi> {
   const mobile = matchMedia("(hover: none), (max-width: 760px)").matches;
   o.onProgress(0.04, "Ngundeur peta Bandung…");
@@ -350,10 +410,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   o.onProgress(0.12, "Nyiapkeun mesin grafis…"); await wait();
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
-  let dpr = Math.min(devicePixelRatio, mobile ? 1.5 : 2);
+  let dpr = Math.min(devicePixelRatio, mobile ? 1 : 2);
   renderer.setPixelRatio(dpr);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // soft edges come from shadow.radius below
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
@@ -370,15 +430,31 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 0 : 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
+  // Ambient occlusion (GTAO) on desktop; phones skip it to stay smooth.
+  const gtao = mobile ? null : new GTAOPass(scene, camera, 512, 512);
+  if (gtao) { gtao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 1.2, scale: 1, samples: 12 }); gtao.blendIntensity = 0.85; composer.addPass(gtao); }
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.8);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   let bloomOn = !mobile;
 
+  // Shared uniforms for the custom lighting terms below.
+  const FX = { uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSss: { value: new THREE.Color() }, uRim: { value: new THREE.Color() } };
+  const patchLight = (m: THREE.Material, code: string) => {
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, FX);
+      sh.fragmentShader = "uniform vec3 uSunView; uniform vec3 uSss; uniform vec3 uRim;\n" + sh.fragmentShader.replace("#include <opacity_fragment>", code + "\n#include <opacity_fragment>");
+    };
+  };
+  // Subsurface scattering for leaves: sunlight glows through the canopy when you look towards the sun.
+  const SSS = "{ vec3 vd = normalize(-vViewPosition); float back = pow(max(dot(vd, uSunView), 0.0), 4.0); float wrap = max(dot(-normal, uSunView), 0.0) * 0.35; outgoingLight += diffuseColor.rgb * uSss * (back + wrap); }";
+  // Fresnel rim light on vehicles and people.
+  const RIM = "{ float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0); outgoingLight += uRim * fr; }";
   const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+  sun.shadow.mapSize.set(mobile ? 512 : 2048, mobile ? 512 : 2048);
+  sun.shadow.radius = mobile ? 2 : 4;
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 420 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   scene.add(sun, sun.target);
@@ -508,6 +584,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: paveTex(), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex(), color: "#7d8086", roughness: 0.92 });
   const cobbleMat = new THREE.MeshStandardMaterial({ map: cobbleTex(), roughness: 0.85 });
+  for (const [m, n, b] of [[asphaltMat, 24, 0.9], [sidewalkMat, 12, 0.95], [cobbleMat, 16, 0.85]] as const) {
+    const nm = noiseMaps(mobile ? 128 : 256, n, b);
+    for (const t of [nm.normal, nm.rough]) t.repeat.copy(m.map!.repeat);
+    m.normalMap = nm.normal; m.normalScale.set(0.6, 0.6); m.roughnessMap = nm.rough; m.roughness = 1;
+  }
   const isBraga = (s: Seg) => s.n === "Jalan Braga";
   const sidewalk = new THREE.Mesh(ribbons(segs.filter(s => s.k !== "living_street"), 2.6, 0.012, 3), sidewalkMat); sidewalk.receiveShadow = true;
   const asphalt = new THREE.Mesh(ribbons(segs.filter(s => !isBraga(s)), 0, 0.03, 7), asphaltMat); asphalt.receiveShadow = true;
@@ -742,7 +823,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
   }
   // Every candidate tree is kept; the instanced meshes show the ones around the rider.
-  const treeCap = mobile ? 1800 : 4500, treeGrid = new Grid<number>(100);
+  const treeCap = mobile ? 900 : 4500, treeGrid = new Grid<number>(100);
   trees.forEach((t, k) => treeGrid.add(k, t.x, t.z, t.x, t.z));
   const treeRot = trees.map(() => rand() * 6), treeH = trees.map(() => 0.9 + rand() * 0.25);
   const treeCol = trees.map(() => C(rand() < 0.06 ? "#8a6bbf" : rand() < 0.04 ? "#d8603c" : pick(["#3f6e2f", "#4a7a36", "#355f2a", "#56873d", "#2f5a28", "#5f8f44"])).multiplyScalar(0.85 + rand() * 0.3));
@@ -750,7 +831,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.38, 5, 7).translate(0, 2.5, 0), new THREE.MeshStandardMaterial({ color: "#4e3b2e", roughness: 1 }), treeCap);
   const crownGeo = mergeGeometries([[0, 6.2, 0, 3.4], [2.6, 5.8, 0.8, 2.6], [-2.5, 5.9, -0.6, 2.7], [0.6, 6.1, 2.6, 2.5], [-0.8, 6.0, -2.6, 2.5], [0.3, 7.6, 0.2, 2.6], [1.8, 7.0, -1.6, 2.0], [-1.6, 7.1, 1.7, 2.0]]
     .map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, mobile ? 0 : 1).scale(1, 0.62, 1).translate(x, y, z)))!;
-  const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), treeCap);
+  const crownMat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }); patchLight(crownMat, SSS);
+  const crown = new THREE.InstancedMesh(crownGeo, crownMat, treeCap);
   let treeAt = { x: Infinity, z: Infinity };
   const refreshTrees = () => {
     if (Math.abs(treeAt.x - car.x) < 70 && Math.abs(treeAt.z - car.z) < 70) return;
@@ -945,7 +1027,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const m = new THREE.Mesh(merge(list), mat); m.castShadow = mat !== shopMat; m.receiveShadow = true; scene.add(m); t.meshes.push(m);
     }
   }
-  const updateTiles = () => { for (const t of tiles.values()) { const v = Math.abs(t.x - car.x) < 900 && Math.abs(t.z - car.z) < 900; for (const m of t.meshes) m.visible = v; } };
+  const TILE_VIEW = mobile ? 500 : 900;
+  const updateTiles = () => { for (const t of tiles.values()) { const v = Math.abs(t.x - car.x) < TILE_VIEW && Math.abs(t.z - car.z) < TILE_VIEW; for (const m of t.meshes) m.visible = v; } };
   const propMesh = new THREE.Mesh(merge(props), propMat); propMesh.castShadow = propMesh.receiveShadow = true; scene.add(propMesh);
 
   // Name boards on well-known buildings, facing their street.
@@ -1021,12 +1104,29 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   inst(kuntiGeo, ghostMat, kuntis.map(g => place(g.x, 0, g.z, g.ry)), true);
 
   // Flood spots when it rains: the Cibaduyut underpass beneath the toll road, and Kopo Citarip.
-  type Flood = { x: number; z: number; ux: number; uz: number; len: number; w: number; line: L.Line; mesh: THREE.Mesh };
+  type Flood = { x: number; z: number; ux: number; uz: number; len: number; w: number; line: L.Line; mesh: THREE.Object3D };
+  // Water caustics: animated light ripples drawn over the flood water.
+  const causticMat = new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 }, uO: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: "varying vec2 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: `uniform float uT; uniform float uO; varying vec2 vW;
+      void main() { vec2 p = vW * 0.55; float t = uT;
+        float a = sin(p.x * 1.7 + sin(p.y * 1.3 + t) * 1.5 + t * 0.7), b = sin(p.y * 1.9 + sin(p.x * 1.1 - t * 0.8) * 1.5 - t * 0.5);
+        float c = pow(1.0 - abs(a * b), 7.0);
+        gl_FragColor = vec4(vec3(1.0, 0.93, 0.75) * c * 0.4 * uO, 1.0); }`,
+  });
   const floods: Flood[] = [];
   const floodMat = new THREE.MeshStandardMaterial({ color: "#6b5a3e", roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 });
   const addFlood = (sg: Seg, px: number, pz: number, len: number, line: L.Line) => {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floodMat);
-    mesh.scale.set(sg.w + 5, 1, len); mesh.rotation.y = Math.atan2(sg.ux, sg.uz); mesh.position.set(px, 0.4, pz); scene.add(mesh);
+    const mesh = new THREE.Group(), w = sg.w + 5;
+    if (mobile) mesh.add(new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), floodMat));
+    else {
+      // Planar reflection of the street and the toll bridge in the floodwater.
+      const refl = new Reflector(new THREE.PlaneGeometry(w, len), { textureWidth: 512, textureHeight: 512, color: 0x7a6a50, clipBias: 0.003 });
+      refl.rotation.x = -Math.PI / 2; mesh.add(refl);
+    }
+    mesh.add(new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2).translate(0, 0.02, 0), causticMat));
+    mesh.rotation.y = Math.atan2(sg.ux, sg.uz); mesh.position.set(px, 0.4, pz); scene.add(mesh);
     floods.push({ x: px, z: pz, ux: sg.ux, uz: sg.uz, len, w: sg.w + 5, line, mesh });
   };
   {
@@ -1059,7 +1159,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   // ---------- traffic ----------
   o.onProgress(0.84, "Ngaramekeun jalan…"); await wait();
-  const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 });
+  const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }); patchLight(carMat, RIM);
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   type Ai = { g: THREE.Group; kind: Kind; pos: THREE.Vector3; h: number; speed: number; edge: number; wps: THREE.Vector3[]; r: number; id: number; lane: number; stuck: number };
   const ais: Ai[] = [];
@@ -1101,7 +1201,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       return;
     }
   }
-  const TRAFFIC = mobile ? 110 : 280, ACTIVE = mobile ? 200 : 260;
+  const TRAFFIC = mobile ? 70 : 280, ACTIVE = mobile ? 160 : 260;
   for (let id = 0; id < TRAFFIC; id++) {
     const r = rand();
     const kind: Kind = id < 4 ? "bandros" : id < 10 ? "brt" : r < 0.46 ? "bike" : r < 0.62 ? "hatch" : r < 0.76 ? "mpv" : r < 0.92 ? "angkot" : "truck";
@@ -1135,6 +1235,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     box(0.74, 0.05, 0.05, 0, 1.14, 0.48, "#16181d"), box(0.1, 0.07, 0.07, -0.37, 1.14, 0.48, "#2b2b2b"), box(0.1, 0.07, 0.07, 0.37, 1.14, 0.48, "#2b2b2b"),
     cyl(0.04, 0.04, 0.7, 0, 0.62, 0.6, "#9aa0a6", 8),
   ]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.3 }));
+  patchLight(pBody.material as THREE.Material, RIM);
   const riderMesh = new THREE.Mesh(merge([...riderParts("#1d1f24", "#d7263d", 0.86, -0.12), box(0.32, 0.13, 0.07, 0, 1.78, 0.12, "#111318"), box(0.44, 0.08, 0.3, 0, 1.52, -0.28, "#d7263d")]), pBody.material);
   riderMesh.castShadow = true;
   // A bouquet strapped to the top box once you buy flowers in Dago.
@@ -1183,13 +1284,6 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   marker.add(new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 45, 32, 1, true).translate(0, 22.5, 0), markerMat));
   const ringMesh = new THREE.Mesh(new THREE.RingGeometry(3.3, 4.2, 48).rotateX(-Math.PI / 2).translate(0, 0.08, 0), new THREE.MeshBasicMaterial({ color: "#ffb15e", toneMapped: false, transparent: true, opacity: 0.9 }));
   marker.add(ringMesh); scene.add(marker);
-  // Direction arrow above the rider: a flat chevron that points along the route.
-  const arrowShape = new THREE.Shape([[0, 1], [0.8, 0.1], [0.34, 0.1], [0.34, -0.75], [-0.34, -0.75], [-0.34, 0.1], [-0.8, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)));
-  const arrowGeo = new THREE.ExtrudeGeometry(arrowShape, { depth: 0.1, bevelEnabled: false }).rotateX(Math.PI / 2);
-  const arrow = new THREE.Group(), arrowTilt = new THREE.Group(); arrow.add(arrowTilt); arrowTilt.rotation.x = -0.35;
-  const arrowOut = new THREE.Mesh(arrowGeo.clone().scale(1.22, 1, 1.18).translate(0, -0.04, -0.02), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }));
-  arrowTilt.add(arrowOut, new THREE.Mesh(arrowGeo, new THREE.MeshBasicMaterial({ color: "#1e7bff", toneMapped: false })));
-  arrow.scale.setScalar(0.8); scene.add(arrow);
 
   // Rain
   const DROPS = mobile ? 1200 : 3000;
@@ -1243,7 +1337,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     points = Math.max(0, points - 10); bouquet.visible = true; setToast(line); audio?.chime(); audio?.speak(line.su, 1.1);
   }
   const setToast = (s: L.Line) => { toast = s; toastId++; };
-  const deadEnds = nodes.map((n, id) => (n.deg === 1 && n.out.length ? id : -1)).filter(id => id >= 0);
+  const deadEnds = nodes.map((n, id) => (n.deg === 1 && n.out.length && inBounds(n.x, n.z, -80) ? id : -1)).filter(id => id >= 0);
 
   /** Dead end or stuck: put the rider back on a proper road nearby. */
   function relocate() {
@@ -1390,6 +1484,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     signMats.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
     starMat.opacity = env.stars; bloom.strength = env.bloom;
     rainMat.opacity = env.rain * 0.55; rain.visible = env.rain > 0.02;
+    causticMat.uniforms.uT.value += dt; causticMat.uniforms.uO.value = Math.min(1, env.sunI / 1.5 + env.lamps * 0.3);
+    FX.uSunView.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
+    FX.uSss.value.copy(env.sun).multiplyScalar(Math.min(env.sunI, 2.5) * 0.35 * (1 - env.rain * 0.7));
+    FX.uRim.value.copy(env.horizon).multiplyScalar(0.35);
     for (const f of floods) { f.mesh.visible = env.rain > 0.3; f.mesh.position.y = 0.05 + env.rain * 0.45; }
     asphaltMat.roughness = 0.92 - env.wet * 0.6; asphaltMat.color.set("#7d8086").lerp(C("#4a4d53"), env.wet);
     cobbleMat.roughness = 0.85 - env.wet * 0.5;
@@ -1443,7 +1541,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     stall = throttle > 0 && sp < 0.8 ? stall + dt : 0;
     const fx0 = Math.sin(car.h), fz0 = Math.cos(car.h);
     const deadEnd = sp > 1 && deadEnds.some(id => { const n = nodes[id], dx = n.x - car.x, dz = n.z - car.z; return Math.abs(dx) < 7 && Math.abs(dz) < 7 && dx * fx0 + dz * fz0 > 0; });
-    if (blocked > 2.2 || stall > 2 || deadEnd) relocate();
+    if (blocked > 2.2 || stall > 2 || (deadEnd && !onRoad(car.x + fx0 * 9, car.z + fz0 * 9, 0))) relocate();
     for (const a of ais) {
       const dx = car.x - a.pos.x, dz = car.z - a.pos.z;
       if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue;
@@ -1632,11 +1730,6 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     stepWorld(dt, t);
     const m = missions[mission], d = dest();
     marker.position.set(d.x, 0, d.z);
-    let ax = d.x, az = d.z;
-    for (let i = 1; i < route.length; i++) if (Math.hypot(route[i][0] - car.x, route[i][1] - car.z) > 9) { [ax, az] = route[i]; break; }
-    arrow.visible = started;
-    arrow.position.set(car.x + Math.sin(car.h) * 0.5, 2.55 + Math.sin(t * 3) * 0.07, car.z + Math.cos(car.h) * 0.5);
-    arrow.rotation.y = Math.atan2(ax - car.x, az - car.z);
     stepCamera(dt, t);
     sky.position.copy(camera.position);
     if (frame % 3 === 0) drawMinimap();
