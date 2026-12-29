@@ -607,10 +607,10 @@ export function GameArcade() {
   if (stage === "choose") return (
     <section id="unwind" aria-labelledby="arcade-title" className="container-x py-20 sm:py-28">
       <p className={styles.sectionLabel}>Explore / Interactive worlds</p>
-      <h2 id="arcade-title" className="mt-4 text-[clamp(2.4rem,5vw,5rem)] leading-none tracking-[-.05em]">Pick a world.</h2>
-      <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <h2 id="arcade-title" className="mt-4 text-[clamp(2.4rem,5vw,5rem)] leading-none tracking-[-.05em]">Where to next?</h2>
+      <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {choices.map((choice, index) => {
-          const cardClass = "group relative block aspect-[2/1] w-full overflow-hidden rounded-xl border border-white/15 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current sm:aspect-[16/10]";
+          const cardClass = "group relative block aspect-[2/1] w-full overflow-hidden rounded-xl border border-white/15 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current sm:aspect-auto sm:h-60 lg:h-64";
           const contents = <>
             {/* eslint-disable-next-line @next/next/no-img-element -- local, precompressed game artwork */}
             <img src={`/games/${choice.image}.webp`} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-105" />
@@ -620,7 +620,7 @@ export function GameArcade() {
               <span className="mt-1 flex items-center justify-between gap-2 text-xl font-medium tracking-tight">{choice.title}<ArrowRight size={18} aria-hidden="true" /></span>
             </span>
           </>;
-          return <li key={choice.title}>{index === 0
+          return <li className={index === 0 || index === choices.length-1 ? "lg:col-span-2" : undefined} key={choice.title}>{index === 0
             ? <Link href="/drive" prefetch={false} className={cardClass}>{contents}</Link>
             : <button type="button" className={cardClass} onClick={() => { setSelected(index - 1); setStage("play"); }}>{contents}</button>}
           </li>;

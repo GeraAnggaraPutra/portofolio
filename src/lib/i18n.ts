@@ -248,6 +248,8 @@ export const id: Record<string, string> = {
   "Need a break?": "Lagi butuh jeda?",
   "Play one.": "Main sebentar, yuk.",
   "Five small worlds · click to choose": "Lima dunia kecil · klik untuk memilih",
+  "Explore the arcade": "Jelajahi arena bermain",
+  "Where to next?": "Mau menjelajah ke mana?",
   "Pick a world.": "Pilih duniamu.",
   "Back": "Kembali",
   "All worlds": "Semua dunia",

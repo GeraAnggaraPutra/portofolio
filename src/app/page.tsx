@@ -27,7 +27,7 @@ export default function Home() {
           <TechStack />
           <Education />
           <section id="unwind" className="container-x py-16">
-            <Link href="/games" className="flex items-center justify-between border-y border-current py-7 text-4xl tracking-tight sm:text-6xl">Pick a world. <span aria-hidden="true">→</span></Link>
+            <Link href="/games" className="group flex min-h-52 items-end justify-between rounded-2xl bg-[linear-gradient(90deg,#081a20ed,#081a2044),url(/games/lantern-lake.webp)] bg-cover bg-center p-6 text-4xl tracking-tight text-[#fff] sm:p-10 sm:text-6xl">Explore the arcade <span aria-hidden="true">→</span></Link>
           </section>
           <AskBackend />
           <ClosingLine />

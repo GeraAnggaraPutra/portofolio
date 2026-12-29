@@ -334,14 +334,14 @@ function TouchControls({ input, horn }: { input?: DriveInput; horn: () => void }
     input.steer = input.throttle = 0;
     if (wheel.current) wheel.current.style.transform = "";
   };
-  const brakeEnd = () => { if (input) { input.brake = 0; input.throttle = drag.current ? .65 : 0; } };
+  const brakeEnd = () => { if (input) { input.brake = 0; input.throttle = drag.current ? 1 : 0; } };
   return <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between p-4 [@media(hover:none)]:flex">
     <button aria-label="Setir: tahan kanggo maju, puter kanggo mengkol" className="pointer-events-auto h-24 w-24 touch-none rounded-full bg-[#16191de6] p-1 shadow-lg"
       onPointerDown={e => {
         if (!input || drag.current) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = { id: e.pointerId, angle: angle(e), turn: 0 };
-        input.throttle = input.brake ? 0 : .65;
+        input.throttle = input.brake ? 0 : 1;
       }}
       onPointerMove={e => {
         const state = drag.current;

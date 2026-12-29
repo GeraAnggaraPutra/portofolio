@@ -149,13 +149,15 @@ function facadeTextures() {
       g.fillStyle = "#e2dccf"; g.fillRect(x - 3, y - 3, 36, 44);
       g.fillStyle = "#4a5866"; g.fillRect(x, y, 30, 38);
       g.fillStyle = "#71849a"; g.fillRect(x, y, 30, 9);
+      g.fillStyle = "#383f45"; g.fillRect(x+14,y,2,38); g.fillRect(x,y+15,30,2);
+      g.fillStyle = "#a9a296"; g.fillRect(x-4,y+40,39,4);
       g.fillStyle = "#d6cfc0"; g.fillRect(x - 4, y + 38, 38, 4);
       if ((i * 7 + j * 3) % 5 < 3) lit.push([x, y]);
     }
   });
   const emissive = canvasTex(256, 256, g => {
     g.fillStyle = "#000"; g.fillRect(0, 0, 256, 256);
-    lit.forEach(([x, y], k) => { g.fillStyle = k % 3 ? "#ffd38a" : "#fff0d0"; g.fillRect(x, y, 30, 38); });
+    lit.forEach(([x, y], k) => { g.fillStyle = k % 3 ? "#ffd38a" : "#fff0d0"; g.fillRect(x+1, y+1, 13, 34); g.fillRect(x+16,y+1,13,k%2?34:17); });
   });
   return { map, emissive };
 }
@@ -545,7 +547,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (!inMap(r.p[i]) || !inMap(r.p[i + 1])) continue;
       const len = Math.hypot(bx - ax, bz - az); if (len < 0.05) continue;
       const s: Seg = { ax, az, bx, bz, ux: (bx - ax) / len, uz: (bz - az) / len, len, w: r.w, n: r.n, k: r.k, road: ri };
-      if (r.k.startsWith("motorway")) { tollSegs.push(s); continue; }
+      if (r.k.startsWith("motorway") || (r.b && r.n.startsWith("Jalan Layang"))) { tollSegs.push(s); continue; }
       segs.push(s);
       const pad = r.w / 2 + 3;
       segGrid.add(s, Math.min(ax, bx) - pad, Math.min(az, bz) - pad, Math.max(ax, bx) + pad, Math.max(az, bz) + pad);
@@ -750,6 +752,89 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       commit: () => meshes.forEach(m => { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }),
     };
   };
+  // JPL 164: survey coordinates on the bundled east-west railway at Jalan Sunda.
+  const rail = data.rail[86];
+  const railDistances = [0];
+  for (let i = 1; i < rail.length; i++) railDistances.push(railDistances[i-1] + Math.hypot(rail[i][0]-rail[i-1][0], rail[i][1]-rail[i-1][1]));
+  const crossing = { x: 1069.7, z: -184.9, heading: 2.962, chainage: 2498.54 };
+  const transitMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .76 });
+  const coachParts = [box(2.75, 2.8, 16, 0, 2.05, 0, "#dddcd4"), box(2.78,.26,16.02,0,1.46,0,"#ce512e"),box(2.4,.55,14,0,.54,0,"#3b4042")];
+  for(let z=-6.4; z<7; z+=2) coachParts.push(box(2.78,.83,1.52,0,2.55,z,"#374854"));
+  const coach = new THREE.Mesh(merge(coachParts),transitMat);
+  const coaches = [coach,coach.clone(),coach.clone()];
+  scene.add(...coaches);
+  const gates: THREE.Group[] = [];
+  function transitSign(group: THREE.Group, title: string, w: number, y: number, color: string) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(w,.72),new THREE.MeshBasicMaterial({map:labelTex(title,color),side:THREE.DoubleSide}));
+    sign.position.y=y;group.add(sign);
+  }
+  for (const side of [-1,1]) {
+    const base = new THREE.Group();
+    base.rotation.y = crossing.heading + (side===1?0:Math.PI);
+    base.position.set(crossing.x,0,crossing.z);
+    base.translateZ(-8);base.translateX(-5.8);
+    base.add(new THREE.Mesh(box(.45,2,.5,0,1,0,"#555752"),transitMat));
+    transitSign(base,"AWAS KERETA",2.4,2.7,"#a44429");
+    const pivot = new THREE.Group();pivot.position.y=1.4;base.add(pivot);
+    const stripes = Array.from({length:12},(_,i)=>box(.9,.15,.14,i*.9+.45,0,0,i%2?"#eee9db":"#be372c"));
+    pivot.add(new THREE.Mesh(merge(stripes),transitMat));gates.push(pivot);scene.add(base);
+  }
+  for(const street of ["Jalan Asia Afrika","Jalan Rajawali Barat"]) {
+    const s=segs.find(r=>r.n===street && r.len>20);
+    if(!s)continue;
+    const stop=new THREE.Group(), offset=s.w/2+1.7;
+    stop.position.set((s.ax+s.bx)/2-s.uz*offset,0,(s.az+s.bz)/2+s.ux*offset);
+    stop.rotation.y=Math.atan2(s.ux,s.uz)+Math.PI/2;
+    stop.add(new THREE.Mesh(merge([box(6,.22,2.2,0,2.8,0,"#255b70"),box(4,.22,.65,0,.55,0,"#866a53"),...[-2.6,2.6].map(x=>box(.14,2.8,.14,x,1.4,.7,"#68757a"))]),transitMat));
+    transitSign(stop,"HALTE BRT",3.5,2.32,"#285468");scene.add(stop);
+  }
+  // Rails and sleepers follow the same centreline as the wheelsets.
+  const trackParts: THREE.BufferGeometry[] = [];
+  for (let d=crossing.chainage-270; d<crossing.chainage+270; d+=1.5) {
+    const [x,z,ux,uz]=sampleRail(d);
+    const h=Math.atan2(ux,uz);
+    trackParts.push(box(2.3,.08,.25,x,.055,z,"#5b5148",h));
+    for(const side of [-.55,.55]) trackParts.push(box(.075,.10,1.53,x+uz*side,.13,z-ux*side,"#92969a",h));
+  }
+  scene.add(new THREE.Mesh(merge(trackParts),transitMat));
+  function sampleRail(distance:number):[number,number,number,number] {
+    let i=1;
+    while(i<rail.length-1 && railDistances[i]<distance)i++;
+    const start=rail[i-1], end=rail[i], length=railDistances[i]-railDistances[i-1];
+    const ux=(end[0]-start[0])/length,uz=(end[1]-start[1])/length;
+    return [start[0]+ux*(distance-railDistances[i-1]),start[1]+uz*(distance-railDistances[i-1]),ux,uz];
+  }
+  for(const side of [-1,1]) {
+    const sign=new THREE.Group();
+    sign.rotation.y=crossing.heading+(side===1?0:Math.PI);
+    sign.position.set(crossing.x,0,crossing.z);sign.translateZ(-45);sign.translateX(6.2);
+    sign.add(new THREE.Mesh(cyl(.08,.08,2.8,0,1.4,0,"#666c6f"),transitMat));
+    transitSign(sign,"20 km/h",1.5,2.65,"#983321");scene.add(sign);
+  }
+  function crossingSpeed(x:number,z:number) {
+    const dx=x-crossing.x,dz=z-crossing.z;
+    return Math.abs(dx*Math.cos(crossing.heading)-dz*Math.sin(crossing.heading))<7 &&
+      Math.abs(dx*Math.sin(crossing.heading)+dz*Math.cos(crossing.heading))<45 ? 20/3.6 : Infinity;
+  }
+  let railClosed=false;
+  function moveTrain(time:number) {
+    const phase=time%70;
+    railClosed=phase>=12 && phase<33;
+    const raised=Math.max(0,Math.min(1,(15-phase)/3))+Math.max(0,Math.min(1,(phase-30)/3));
+    for(const pivot of gates)pivot.rotation.z=raised*1.45;
+    for(let i=0;i<coaches.length;i++){
+      const dist=crossing.chainage+(phase-22)*11-i*17;
+      const [x,z,ux,uz]=sampleRail(dist);
+      coaches[i].position.set(x,0,z);coaches[i].rotation.y=Math.atan2(ux,uz);
+    }
+  }
+  function crossingLimit(x:number,z:number,h:number,half:number) {
+    if(!railClosed || Math.abs(x-crossing.x)>35 || Math.abs(z-crossing.z)>35)return Infinity;
+    const dx=crossing.x-x,dz=crossing.z-z;
+    const ahead=dx*Math.sin(h)+dz*Math.cos(h);
+    if(ahead<=3 || Math.abs(dx*Math.cos(h)-dz*Math.sin(h))>7)return Infinity;
+    return Math.max(0,(ahead-9-half)*1.25);
+  }
   const roadOneway = (s: Seg) => data.roads[s.road].o !== 0;
   // Street dressing, per OSM way: raised pavements with kerbs, edge lines, centre dashes, stop lines and
   // zebras. Every run stops short of a junction by the widest crossing road, so junctions stay clean asphalt.
@@ -787,7 +872,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
   };
   for (const r of data.roads) {
-    if (r.k.startsWith("motorway") || r.k === "pedestrian" || !CAR_ROADS.has(r.k)) continue;
+    if (r.k.startsWith("motorway") || (r.b && r.n.startsWith("Jalan Layang")) || r.k === "pedestrian" || !CAR_ROADS.has(r.k)) continue;
     const runs: XZ[][] = [];
     let cur: XZ[] = [];
     for (const pt of r.p) {
@@ -1293,7 +1378,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const walkSegs = segs.filter(s => (BIG_ROADS.has(s.k) || s.k === "pedestrian" || isBraga(s)) && s.len > 6);
   const busy = (s: Seg) => s.n === "Jalan Asia Afrika" || isBraga(s) || s.n === "Jalan Dalem Kaum" || s.n === "Jalan Otto Iskandardinata";
   const weighted = walkSegs.flatMap(s => Array<Seg>(busy(s) ? 4 : 1).fill(s));
-  const pedCount = mobile ? 330 : 1100;
+  const pedCount = mobile ? 160 : 1100;
   const walkSet = new Set(walkSegs);
   for (let k = 0; k < pedCount * 3 && peds.length < pedCount; k++) {
     const s = (rand() < 0.5 ? pick(weighted) : segNear(40, 300, 0, 260, x => walkSet.has(x))) ?? pick(weighted), d = rand() * s.len, side = rand() < 0.5 ? -1 : 1, [x, z] = along(s, d, side, s.w / 2 + 1.6);
@@ -1475,7 +1560,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       return;
     }
   }
-  const TRAFFIC = mobile ? 70 : 280, ACTIVE = mobile ? 160 : 260;
+  const TRAFFIC = mobile ? 48 : 280, ACTIVE = mobile ? 160 : 260;
   for (let id = 0; id < TRAFFIC; id++) {
     const r = rand();
     const kind: Kind = id < 4 ? "bandros" : id < 10 ? "brt" : r < 0.46 ? "bike" : r < 0.62 ? "hatch" : r < 0.76 ? "mpv" : r < 0.92 ? "angkot" : "truck";
@@ -1772,10 +1857,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     headMat.emissiveIntensity = env.lamps * 1.4;
     poolMat.opacity = Math.min(env.lamps / 2, 1) * 0.85;
     bldMat.emissiveIntensity = herMat.emissiveIntensity = modMat.emissiveIntensity = env.windows;
-    shopMat.emissiveIntensity = 0.05 + env.windows * 0.9;
+    shopMat.emissiveIntensity = 0.05 + env.windows * 0.23;
     globeMat.emissiveIntensity = 0.25 + env.lamps * 1.6;
     signMats.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
-    starMat.opacity = env.stars; if (bloom) bloom.strength = env.bloom;
+    starMat.opacity = env.stars; if (bloom) bloom.strength = env.bloom * .32;
     rainMat.opacity = env.rain * 0.55; rain.visible = env.rain > 0.02;
     for (const wm of waterMats) {
       const u = wm.uniforms; u.uT.value += dt;
@@ -1790,9 +1875,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     FX.uRim.value.copy(env.horizon).lerp(env.sun, 0.3).multiplyScalar(0.18 + env.lamps * 0.05);
     for (const f of floods) { if (f.refl) f.refl.visible = Math.abs(f.x - car.x) < 160 && Math.abs(f.z - car.z) < 160; f.mesh.visible = env.rain > 0.3; f.mesh.position.y = 0.05 + env.rain * 0.45; }
     roadU.uWet.value = env.wet; cobbleMat.roughness = 1 - env.wet * 0.45; sidewalkMat.roughness = 1 - env.wet * 0.3;
-    spot.intensity = Math.min(env.lamps, 1.5) * 35;
-    (headLight.material as THREE.MeshBasicMaterial).color.setScalar(1 + env.lamps);
-    lightMat.color.setScalar(1 + env.lamps * 0.8);
+    spot.intensity = Math.min(env.lamps, 1.5) * 19;
+    (headLight.material as THREE.MeshBasicMaterial).color.setScalar(.82 + Math.min(1, env.lamps) * .2);
+    lightMat.color.setScalar(.76 + Math.min(1, env.lamps) * .22);
     cloudMat.color.copy(env.horizon).lerp(C("#ffffff"), 0.55);
     mountainMat.color.copy(env.fog).lerp(C("#ffffff"), 0.55);
   }
@@ -1822,7 +1907,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     car.v += throttle * (car.v < 0 ? 16 : 15 * (1 - car.v / 31)) * dt;
     car.v -= car.v * 0.2 * dt + (throttle || brake ? 0 : Math.sign(car.v) * Math.min(Math.abs(car.v), 1.8 * dt));
     if (hand) car.v *= 1 - 2.5 * dt;
-    car.v = Math.min(car.v, 30);
+    car.v = Math.min(car.v, 30,crossingSpeed(car.x,car.z),crossingLimit(car.x,car.z,car.h,.8));
     const fl = floodAt(car.x, car.z);
     if (fl) {
       car.v = Math.min(car.v, 3.5);
@@ -1880,6 +1965,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       fwd.set(Math.sin(a.h), 0, Math.cos(a.h));
       let want = (SPEED[edges[a.edge].seg.k] ?? 7) * (a.kind === "bike" ? 1.2 : a.kind === "bandros" ? 0.75 : 1);
       const half = LENGTH[a.kind] / 2;
+      want=Math.min(want,crossingSpeed(a.pos.x,a.pos.z),crossingLimit(a.pos.x,a.pos.z,a.h,half));
       const E = edges[a.edge], ap = a.wps.length >= 2 ? E.a : E.b;
       if (lightNodes.has(ap)) {
         const n = nodes[ap], d = Math.hypot(n.x - a.pos.x, n.z - a.pos.z);
@@ -2006,6 +2092,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     audio?.update(dt, { speed: Math.abs(car.v), throttle: onFoot ? 0 : Math.max(input.throttle, keys.has("arrowup") || keys.has("w") ? 1 : 0), crowd: crowdLevel, traffic: trafficLevel, rain: env.rain, paused: frozen });
     if (frozen) return;
     elapsed += dt; bump -= dt;
+    moveTrain(elapsed);
     updateLights();
     if (frame % 20 === 0) { refreshTrees(); updateTiles(); }
     if (!pumpRoads(mobile ? 2 : 3)) pumpTiles(mobile ? 3 : 4);
@@ -2109,7 +2196,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const frameSeconds = (now - last) / 1000;
     if (mobile && frameSeconds < .031) return;
     last = now;
-    const dt = Math.min(frameSeconds, .05);
+    const dt = Math.min(frameSeconds, .12);
     step(dt, now / 1000); render();
     if (started && !mapHold && !crash) adapt(frameSeconds); else settle = Math.max(settle, 0.5);
   };
