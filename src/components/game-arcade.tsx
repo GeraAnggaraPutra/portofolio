@@ -605,12 +605,12 @@ export function GameArcade() {
     { title: "Planet Observatory", region: "A quiet solar system", image: "observatory" },
   ];
   if (stage === "choose") return (
-    <section id="unwind" aria-labelledby="arcade-title" className="container-x py-20 sm:py-28">
-      <p className={styles.sectionLabel}>Explore / Interactive worlds</p>
-      <h2 id="arcade-title" className="mt-4 text-[clamp(2.4rem,5vw,5rem)] leading-none tracking-[-.05em]">Where to next?</h2>
+    <section id="unwind" aria-labelledby="arcade-title" className="container-x py-12 sm:py-16">
+      <p className={styles.sectionLabel}>Arcade   /   06 interactive worlds</p>
+      <h2 id="arcade-title" className="mt-4 text-[clamp(2.4rem,5vw,5rem)] leading-none tracking-[-.05em]">Where to <em className="font-serif text-[#275ee4]">next?</em></h2>
       <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {choices.map((choice, index) => {
-          const cardClass = "group relative block aspect-[2/1] w-full overflow-hidden rounded-xl border border-white/15 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current sm:aspect-auto sm:h-60 lg:h-64";
+          const cardClass = "group relative block motion-safe:transition-transform motion-safe:hover:-translate-y-1 aspect-[2/1] w-full overflow-hidden rounded-xl border border-white/15 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current sm:aspect-auto sm:h-60 lg:h-64";
           const contents = <>
             {/* eslint-disable-next-line @next/next/no-img-element -- local, precompressed game artwork */}
             <img src={`/games/${choice.image}.webp`} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-105" />
@@ -629,10 +629,10 @@ export function GameArcade() {
     </section>
   );
   return (
-    <section id="unwind" aria-labelledby="arcade-title" className="container-x py-20 sm:py-28">
+    <section id="unwind" aria-labelledby="arcade-title" className="container-x py-12 sm:py-16">
       <div className={styles.heading}>
         <div>
-          <p className={styles.sectionLabel}>Explore / Interactive worlds</p>
+          <p className={styles.sectionLabel}>Arcade   /   06 interactive worlds</p>
           <h2 id="arcade-title">A quieter place to explore.</h2>
           <button type="button" onClick={() => setStage("choose")} className="mono mt-4 inline-flex min-h-11 items-center gap-2 text-xs uppercase tracking-[0.18em] opacity-70 hover:opacity-100"><ArrowLeft size={14} aria-hidden="true" /> All worlds</button>
         </div>

@@ -1,10 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { Cloud, CloudRain, Sun } from "lucide-react";
+import { Cloud, CloudRain, Headphones, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DriveApi, DriveCrash, DriveHud, DriveInput, DriveSign, TimeKey, WeatherKey } from "@/lib/drive-engine";
 import type { Line } from "@/lib/drive-lines";
+
+const tracks = [
+  {src:"/drive/senja.mp3",title:"Senja Bandung"},
+  {src:"/drive/braga.mp3",title:"Peuting di Braga"},
+  {src:"/drive/dago.mp3",title:"Isuk di Dago"},
+];
 
 const TIMES: [TimeKey, string][] = [["pagi", "Isuk"], ["siang", "Beurang"], ["sore", "Sore"], ["malam", "Peuting"]];
 const WEATHERS: [WeatherKey, string][] = [["cerah", "Caang"], ["berawan", "Mendung"], ["hujan", "Hujan"]];
@@ -88,7 +94,7 @@ export function DriveGame() {
       const c = bigMap.current;
       if (c) {
         const r = c.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
-        if (c.width !== Math.round(r.width * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+        if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
         api.current?.drawMap(c);
       }
       raf = requestAnimationFrame(draw);
@@ -97,6 +103,41 @@ export function DriveGame() {
     return () => cancelAnimationFrame(raf);
   }, [mapOpen]);
 
+  const player = useRef<HTMLAudioElement>(null);
+  const [music, setMusic] = useState(false);
+  const [track, setTrack] = useState(tracks[0].src);
+  const local = track.startsWith("blob:");
+  const nextTrack = () => setTrack(tracks[(tracks.findIndex(t=>t.src===track)+1)%tracks.length].src);
+  useEffect(() => () => {
+    if (track.startsWith("blob:")) URL.revokeObjectURL(track);
+  }, [track]);
+  useEffect(() => {
+    const el = player.current;
+    if (!el) return;
+    el.volume = .42;
+    if (music && started && !paused && !crash) {
+      void el.play().catch(error => { if (error.name !== "AbortError") setMusic(false); });
+    } else el.pause();
+    return () => el.pause();
+  }, [music, started, paused, crash, track]);
+  useEffect(() => {
+    if (!started || paused || crash) return;
+    const pause = () => {
+      player.current?.pause();
+      api.current?.setHold(false);
+      setMapOpen(false);
+      api.current?.setPaused(true);
+    };
+    const visibility = () => { if (document.hidden) pause(); };
+    window.addEventListener("blur", pause);
+    window.addEventListener("pagehide", pause);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("blur", pause);
+      window.removeEventListener("pagehide", pause);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [started, paused, crash]);
   const start = () => { api.current?.start(); setStarted(true); };
   const pickTime = (t: TimeKey) => { setTime(t); api.current?.setTime(t); };
   const WeatherIcon = weather === "cerah" ? Sun : weather === "hujan" ? CloudRain : Cloud;
@@ -104,6 +145,24 @@ export function DriveGame() {
   const toggleWide = () => { setWide(v => { api.current?.setWide(!v); return !v; }); };
   const toggleSound = () => { setSound(v => { api.current?.setSound(!v); return !v; }); };
   function toggleMap() { setMapOpen(v => { api.current?.setHold(!v); if (!v) setMarked(!!hud?.waypoint); return !v; }); }
+  const fingers = useRef(new Map<number, { x:number; y:number }>());
+  const moved = useRef(false);
+  const zoom = (factor:number) => api.current?.mapView(factor, .5, .5, 0, 0);
+  const panMap = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const points = fingers.current;
+    const old = points.get(e.pointerId);
+    if (!old) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX-old.x, dy = e.clientY-old.y;
+    if (!moved.current && Math.hypot(dx,dy)<5) return;
+    moved.current = true;
+    const other = Array.from(points.entries()).find(([id])=>id!==e.pointerId)?.[1];
+    const x = other ? (old.x+other.x)/2 : old.x;
+    const y = other ? (old.y+other.y)/2 : old.y;
+    const factor = other ? Math.max(1,Math.hypot(e.clientX-other.x,e.clientY-other.y))/Math.max(1,Math.hypot(old.x-other.x,old.y-other.y)) : 1;
+    api.current?.mapView(factor,(x-rect.left)/rect.width,(y-rect.top)/rect.height,dx/rect.width/points.size,dy/rect.height/points.size);
+    points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  };
   const mapClick = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const c = e.currentTarget, r = c.getBoundingClientRect();
     api.current?.mapClick(c, (e.clientX - r.left) * (c.width / r.width), (e.clientY - r.top) * (c.height / r.height));
@@ -112,6 +171,7 @@ export function DriveGame() {
 
   return (
     <div className="fixed inset-0 z-[5] select-none overflow-hidden bg-[#0d1016] font-[family-name:var(--font-manrope)] text-[#f5f3ee]">
+      <audio ref={player} src={track} loop={local} onEnded={nextTrack} preload="none" />
       <div ref={host} className="absolute inset-0 touch-none" tabIndex={-1} aria-label="Ngurilingan Bandung, game naék motor 3D" role="application" />
 
       <p className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-[0.6rem] opacity-60">Peta: © OpenStreetMap contributors (ODbL)</p>
@@ -129,7 +189,11 @@ export function DriveGame() {
         {started && hud && (
           <div className="flex items-center gap-1 sm:gap-2">
             <div className="hidden sm:block"><Chip><span className="font-[family-name:var(--font-plex-mono)] tabular-nums">{hud.clock}</span></Chip></div>
-            <Chip><b className="font-[family-name:var(--font-plex-mono)] tabular-nums text-[#ffb15e]">{hud.points}</b> <span className="text-xs opacity-70">poin</span></Chip>
+            <div className="hidden min-[410px]:block"><Chip><b className="font-[family-name:var(--font-plex-mono)] tabular-nums text-[#ffb15e]">{hud.points}</b> <span className="text-xs opacity-70">poin</span></Chip></div>
+            <button aria-label="TWS" aria-pressed={music} onClick={()=>setMusic(v=>!v)}
+              className="pointer-events-auto grid size-10 place-items-center rounded-full bg-[#0d1016]/70 aria-pressed:bg-[#ff8a2a] aria-pressed:text-black">
+              <Headphones size={18}/>
+            </button>
             <label className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-[#0d1016]/70 focus-within:ring-2 focus-within:ring-[#ffad66]">
               <WeatherIcon size={19} aria-hidden="true" />
               <select aria-label="Ganti cuaca" value={weather} onChange={e => pickWeather(e.target.value as WeatherKey)}
@@ -148,7 +212,13 @@ export function DriveGame() {
       {started && hud && (
         <div className="pointer-events-none absolute left-1/2 top-16 flex w-[min(560px,calc(100vw-1.5rem))] -translate-x-1/2 flex-col items-center gap-2 min-[1440px]:top-5">
           {hud.sign && <RoadSign sign={hud.sign} />}
-          <div className="flex max-w-full items-center gap-3 rounded-2xl bg-[#0d1016]/60 px-4 py-2 backdrop-blur-md">
+          {chat && !crash && (
+            <div className="mr-20 max-w-[calc(100%-5rem)] rounded-xl bg-[#f5f3ee] px-3 py-2 text-xs text-[#14161b] min-[1320px]:hidden">
+              <p className="font-semibold"><b className="text-[#0f7a43]">{chat.who} · </b>{chat.su}</p>
+              <p className="italic opacity-70">{chat.id}</p>
+            </div>
+          )}
+          <div className={`${chat && !crash ? "hidden min-[1320px]:flex" : "flex"} max-w-full items-center gap-3 rounded-2xl bg-[#0d1016]/60 px-4 py-2 backdrop-blur-md [@media(hover:none)]:mr-20 [@media(hover:none)]:max-w-[calc(100%-5rem)]`}>
             <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#ff8a2a] text-xs font-bold text-[#1a0d02]">!</span>
             <div className="min-w-0 leading-tight">
               <p className="truncate text-sm font-bold">{hud.mission.su}</p>
@@ -160,7 +230,7 @@ export function DriveGame() {
 
       {/* People talking */}
       {started && chat && !crash && (
-        <div key={`c${hud?.chatId}`} className="drive-rise pointer-events-none absolute left-3 top-[9.5rem] max-w-[min(340px,calc(100vw-1.5rem))] rounded-2xl bg-[#f5f3ee] px-4 py-3 text-[#14161b] shadow-[0_12px_40px_rgba(0,0,0,.35)] sm:left-5 sm:top-24">
+        <div key={`c${hud?.chatId}`} className="drive-rise hidden min-[1320px]:block pointer-events-none absolute left-3 top-[9.5rem] max-w-[min(340px,calc(100vw-1.5rem))] rounded-2xl bg-[#f5f3ee] px-4 py-3 text-[#14161b] shadow-[0_12px_40px_rgba(0,0,0,.35)] sm:left-5 sm:top-24">
           <p className="text-xs font-bold text-[#0f7a43]">{chat.who}</p>
           <p className="text-[0.95rem] font-semibold leading-snug">{chat.su}</p>
           <p className="mt-0.5 text-xs italic opacity-60">{chat.id}</p>
@@ -185,6 +255,7 @@ export function DriveGame() {
         <div className="pointer-events-none absolute bottom-3 right-3 text-right sm:bottom-5 sm:right-5 [@media(hover:none)]:bottom-auto [@media(hover:none)]:top-[8.5rem]">
           <p className="font-[family-name:var(--font-plex-mono)] text-5xl font-semibold tabular-nums leading-none drop-shadow-[0_2px_12px_rgba(0,0,0,.5)] sm:text-6xl">{hud.speed}</p>
           <p className="mt-1 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.2em] opacity-80">km/jam</p>
+          <p className="text-xs min-[410px]:hidden">{hud.points} poin</p>
         </div>
       )}
 
@@ -232,18 +303,36 @@ export function DriveGame() {
 
       {/* Big map: tap a street to set a destination */}
       {mapOpen && (
-        <div className="absolute inset-0 flex flex-col bg-[#0a0c12]/80 p-3 backdrop-blur-md sm:p-6">
+        <div className="absolute inset-0 z-20 flex flex-col bg-[#0a0c12]/80 p-3 backdrop-blur-md sm:p-6">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-lg font-extrabold tracking-tight">Peta Bandung</p>
-              <p className="text-xs opacity-70">Toél jalan pikeun nandaan tujuan · <i>Ketuk jalan untuk menandai tujuan</i></p>
+              <p className="text-xs opacity-70">Toél jalan pikeun nandaan tujuan · Gesér atawa zum</p>
             </div>
             <div className="flex gap-2">
               {marked && <button onClick={() => { api.current?.clearWaypoint(); setMarked(false); }} className="rounded-full border border-[#f5f3ee]/30 px-4 py-2 text-sm font-semibold transition hover:bg-[#f5f3ee]/10">Hapus tanda</button>}
               <button onClick={toggleMap} className="rounded-full bg-[#ff8a2a] px-5 py-2 text-sm font-bold text-[#1a0d02] transition hover:brightness-110">Tutup</button>
             </div>
           </div>
-          <canvas ref={bigMap} onPointerDown={mapClick} className="min-h-0 w-full flex-1 cursor-crosshair rounded-2xl touch-none" aria-label="Peta Bandung, toél pikeun nandaan tujuan" />
+          <div className="absolute bottom-7 right-6 z-10 flex flex-col gap-1 rounded-2xl bg-[#192330] p-1 text-xl shadow-lg">
+            <button className="size-11" aria-label="Zoom in" onClick={()=>zoom(1.6)}>+</button>
+            <button className="size-11" aria-label="Zoom out" onClick={()=>zoom(1/1.6)}>−</button>
+            <button className="size-11" aria-label="Reset map" onClick={()=>zoom(0)}>⟲</button>
+          </div>
+          <canvas ref={bigMap}
+            onPointerDown={e=>{
+              e.currentTarget.setPointerCapture(e.pointerId);
+              moved.current=fingers.current.size>0;
+              fingers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
+            }}
+            onPointerMove={panMap}
+            onLostPointerCapture={e=>fingers.current.delete(e.pointerId)}
+            onPointerCancel={e=>fingers.current.delete(e.pointerId)}
+            onPointerUp={e=>{if(fingers.current.delete(e.pointerId) && !moved.current)mapClick(e);}}
+            onWheel={e=>{
+              const rect=e.currentTarget.getBoundingClientRect();
+              api.current?.mapView(Math.exp(-e.deltaY*.002),(e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height,0,0);
+            }} className="min-h-0 w-full flex-1 cursor-crosshair rounded-2xl touch-none" aria-label="Peta Bandung, toél pikeun nandaan tujuan" />
         </div>
       )}
 
@@ -252,11 +341,26 @@ export function DriveGame() {
         <Overlay>
           <p className="font-[family-name:var(--font-plex-mono)] text-xs uppercase tracking-[0.3em] text-[#ffb15e]">Reureuh</p>
           <h2 className="mt-2 text-4xl font-extrabold tracking-tight">Reureuh heula, A.</h2>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
+            <button aria-pressed={music} onClick={()=>setMusic(v=>!v)} className="rounded-full border border-white/30 px-4 py-2">TWS {music ? "On" : "Off"}</button>
+            <select aria-label="Pilih musik" value={track} onChange={e=>{setTrack(e.target.value);setMusic(true);}}
+              className="max-w-44 rounded-full bg-[#232936] px-3 py-2 text-sm text-[#fff]">
+              {local && <option value={track}>Lagu lokal</option>}
+              {tracks.map(t=><option key={t.src} value={t.src}>{t.title}</option>)}
+            </select>
+            <label className="cursor-pointer underline focus-within:outline">Pilih lagu lokal
+              <input type="file" accept="audio/*" className="sr-only" onChange={e=>{
+                const file=e.target.files?.[0];
+                if(file){ setTrack(URL.createObjectURL(file)); setMusic(true); }
+              }}/>
+            </label>
+
+          </div>
           <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} />
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <button onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Teraskeun</button>
             <button onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Mimitian deui</button>
-            <Link href="/games" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Uih ka galéri kaulinan</Link>
+            <Link href="/games" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Kaluar · Galéri kaulinan</Link>
           </div>
         </Overlay>
       )}
@@ -315,7 +419,7 @@ function IconBtn({ label, onClick, children }: { label: string; onClick(): void;
   return <button onClick={onClick} aria-label={label} title={label} className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-[#0d1016]/55 text-sm backdrop-blur-md transition hover:bg-[#0d1016]/85">{children}</button>;
 }
 function Overlay({ children }: { children: ReactNode }) {
-  return <div className="absolute inset-0 grid overflow-y-auto place-items-center bg-[#0a0c12]/60 p-5 text-center backdrop-blur-sm"><div className="drive-rise flex flex-col items-center">{children}</div></div>;
+  return <div className="absolute inset-0 z-30 grid overflow-y-auto place-items-center bg-[#0a0c12]/60 p-5 text-center backdrop-blur-sm"><div className="drive-rise flex flex-col items-center">{children}</div></div>;
 }
 function Segmented<T extends string>({ label, value, items, onPick }: { label: string; value: T; items: [T, string][]; onPick(v: T): void }) {
   return (

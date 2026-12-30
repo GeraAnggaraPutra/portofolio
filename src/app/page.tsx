@@ -1,5 +1,6 @@
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import Link from "next/link";
+import { ArcadeArt } from "@/components/arcade-art";
 import { About } from "@/components/about";
 import { AskBackend } from "@/components/ai-thinking";
 import { CareerTimeline } from "@/components/career-timeline";
@@ -27,7 +28,10 @@ export default function Home() {
           <TechStack />
           <Education />
           <section id="unwind" className="container-x py-16">
-            <Link href="/games" className="group flex min-h-52 items-end justify-between rounded-2xl bg-[linear-gradient(90deg,#081a20ed,#081a2044),url(/games/lantern-lake.webp)] bg-cover bg-center p-6 text-4xl tracking-tight text-[#fff] sm:p-10 sm:text-6xl">Explore the arcade <span aria-hidden="true">→</span></Link>
+            <Link href="/games" className="group relative isolate flex min-h-64 items-end justify-between overflow-hidden rounded-3xl bg-[#071535] p-6 text-[#fff] sm:items-center sm:p-10">
+              <ArcadeArt />
+              <span className="relative text-[clamp(1.65rem,5vw,4rem)] leading-tight tracking-[-.06em]">Explore the arcade</span>
+              <span className="relative text-4xl transition-transform group-hover:translate-x-2" aria-hidden="true">→</span></Link>
           </section>
           <AskBackend />
           <ClosingLine />

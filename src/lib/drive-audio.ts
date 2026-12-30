@@ -1,5 +1,6 @@
+import { voiceFiles } from "./drive-voices";
 /** Synthesised sound for /drive: engine, city rumble, crowd murmur, rain, horns, crash, chime,
- *  and spoken lines through the browser's own speech synthesis. No audio files. */
+ *  and locally stored Sundanese dialogue. */
 export type DriveAudio = ReturnType<typeof createAudio>;
 
 export function createAudio() {
@@ -36,21 +37,37 @@ export function createAudio() {
   };
 
   let murmur = 0;
-  // Only speak with an Indonesian/Sundanese voice; never fall back to an English one.
-  let voice: SpeechSynthesisVoice | null = null;
-  const pickVoice = () => {
-    if (typeof speechSynthesis === "undefined") return;
-    const vs = speechSynthesis.getVoices();
-    voice = vs.find(v => v.lang.toLowerCase().startsWith("su")) ?? vs.find(v => /^id|^in-/i.test(v.lang) && /google/i.test(v.name)) ?? vs.find(v => /^id|^in-/i.test(v.lang)) ?? null;
+  let speaking: AudioBufferSourceNode | null = null;
+  let request = 0;
+  const clips = new Map<string, AudioBuffer>();
+  const stopSpeech = () => {
+    request++;
+    speaking?.stop();
+    speaking = null;
   };
-  pickVoice();
-  if (typeof speechSynthesis !== "undefined") speechSynthesis.addEventListener("voiceschanged", pickVoice);
+  async function playVoice(file: string) {
+    stopSpeech();
+    const token = request;
+    let buffer = clips.get(file);
+    if (!buffer) {
+      const res = await fetch("/drive/voice/" + file + ".mp3");
+      if (!res.ok || token !== request) return;
+      buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+      if (token !== request) return;
+      if (clips.size >= 5) clips.clear();
+      clips.set(file,buffer);
+    }
+    speaking = ctx.createBufferSource();
+    speaking.buffer = buffer;
+    speaking.connect(master);
+    speaking.start();
+  }
   return {
     resume() { if (ctx.state !== "running") void ctx.resume(); },
     setOn(v: boolean) {
       on = v;
       master.gain.setTargetAtTime(v ? 0.9 : 0, ctx.currentTime, 0.1);
-      if (!v) speechSynthesis?.cancel();
+      if (!v) stopSpeech();
     },
     update(dt: number, s: { speed: number; throttle: number; crowd: number; traffic: number; rain: number; paused: boolean }) {
       const t = ctx.currentTime, k = s.paused ? 0 : 1;
@@ -74,15 +91,11 @@ export function createAudio() {
     },
     chime() { if (on) [660, 880, 1320].forEach((f, i) => blip(f, 0.45, 0.12, "sine", i * 0.11)); },
     click() { if (on) blip(1200, 0.06, 0.05, "sine"); },
-    speak(text: string, pitch = 1) {
-      if (!on || typeof speechSynthesis === "undefined") return;
-      if (!voice) pickVoice();
-      if (!voice) return;
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = voice; u.lang = voice.lang; u.rate = 1.08; u.pitch = pitch; u.volume = 0.95;
-      speechSynthesis.speak(u);
+    speak(text: string) {
+      const file = voiceFiles.get(text);
+      // Subtitles remain available if the local audio cannot load.
+      if (on && file) void playVoice(file).catch(() => {});
     },
-    dispose() { speechSynthesis?.removeEventListener("voiceschanged", pickVoice); speechSynthesis?.cancel(); void ctx.close(); },
+    dispose() { on=false; stopSpeech(); clips.clear(); void ctx.close(); },
   };
 }
