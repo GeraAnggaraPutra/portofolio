@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Cloud, CloudRain, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DriveApi, DriveCrash, DriveHud, DriveInput, DriveSign, TimeKey, WeatherKey } from "@/lib/drive-engine";
 import type { Line } from "@/lib/drive-lines";
@@ -98,6 +99,7 @@ export function DriveGame() {
 
   const start = () => { api.current?.start(); setStarted(true); };
   const pickTime = (t: TimeKey) => { setTime(t); api.current?.setTime(t); };
+  const WeatherIcon = weather === "cerah" ? Sun : weather === "hujan" ? CloudRain : Cloud;
   const pickWeather = (w: WeatherKey) => { setWeather(w); api.current?.setWeather(w); };
   const toggleWide = () => { setWide(v => { api.current?.setWide(!v); return !v; }); };
   const toggleSound = () => { setSound(v => { api.current?.setSound(!v); return !v; }); };
@@ -119,15 +121,22 @@ export function DriveGame() {
         <div className="pointer-events-auto flex items-center gap-2">
           <Link href="/games" className="relative z-[1] grid h-10 w-10 place-items-center rounded-full bg-[#0d1016]/55 text-lg backdrop-blur-md transition hover:bg-[#0d1016]/80" aria-label="Uih ka galéri kaulinan">←</Link>
           {started && hud && (
-            <div className="hidden whitespace-nowrap rounded-full bg-[#0d1016]/55 px-4 py-2 text-sm font-semibold tracking-tight backdrop-blur-md sm:block">
+            <div className="hidden max-w-[16vw] truncate rounded-full bg-[#0d1016]/55 px-4 py-2 text-sm font-semibold tracking-tight backdrop-blur-md lg:block">
               <span className="mr-2 inline-block h-2 w-2 rounded-full bg-[#2ecc71] align-middle" />{hud.street}
             </div>
           )}
         </div>
         {started && hud && (
-          <div className="flex items-center gap-2">
-            <Chip><span className="font-[family-name:var(--font-plex-mono)] tabular-nums">{hud.clock}</span></Chip>
+          <div className="flex items-center gap-1 sm:gap-2">
+            <div className="hidden sm:block"><Chip><span className="font-[family-name:var(--font-plex-mono)] tabular-nums">{hud.clock}</span></Chip></div>
             <Chip><b className="font-[family-name:var(--font-plex-mono)] tabular-nums text-[#ffb15e]">{hud.points}</b> <span className="text-xs opacity-70">poin</span></Chip>
+            <label className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-[#0d1016]/70 focus-within:ring-2 focus-within:ring-[#ffad66]">
+              <WeatherIcon size={19} aria-hidden="true" />
+              <select aria-label="Ganti cuaca" value={weather} onChange={e => pickWeather(e.target.value as WeatherKey)}
+                className="absolute inset-0 h-full w-full cursor-pointer text-base text-[#151922] opacity-0">
+                {WEATHERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
             <IconBtn label={sound ? "Pareuman sora" : "Hurungkeun sora"} onClick={toggleSound}>{sound ? "🔊" : "🔇"}</IconBtn>
             <IconBtn label={wide ? "Pandangan normal" : "Pandangan lebar"} onClick={toggleWide}>{wide ? "▣" : "⛶"}</IconBtn>
             <IconBtn label="Reureuh" onClick={() => api.current?.setPaused(true)}>❚❚</IconBtn>
@@ -137,7 +146,7 @@ export function DriveGame() {
 
       {/* Green road sign + mission */}
       {started && hud && (
-        <div className="pointer-events-none absolute left-1/2 top-16 flex w-[min(560px,calc(100vw-1.5rem))] -translate-x-1/2 flex-col items-center gap-2 sm:top-5">
+        <div className="pointer-events-none absolute left-1/2 top-16 flex w-[min(560px,calc(100vw-1.5rem))] -translate-x-1/2 flex-col items-center gap-2 min-[1440px]:top-5">
           {hud.sign && <RoadSign sign={hud.sign} />}
           <div className="flex max-w-full items-center gap-3 rounded-2xl bg-[#0d1016]/60 px-4 py-2 backdrop-blur-md">
             <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#ff8a2a] text-xs font-bold text-[#1a0d02]">!</span>
@@ -275,7 +284,7 @@ export function DriveGame() {
                 Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
               </button>
               <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · M peta · P reureuh · R mimitian deui</p>
-              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Tahan stik kanggo maju · geser kanggo mengkol · rem kanggo eureun</p>
+              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Dorong stik ka luhur kanggo nambahan laju · geser kanggo mengkol · rem kanggo eureun</p>
             </div>
           )}
         </div>
@@ -330,6 +339,7 @@ function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): v
 function TouchControls({ input, horn }: { input?: DriveInput; horn: () => void }) {
   const stick = useRef<HTMLSpanElement>(null);
   const pointer = useRef<number | null>(null);
+  const power = useRef(0);
   const braking = useRef<number | null>(null);
   const clear = () => {
     pointer.current = braking.current = null;
@@ -348,7 +358,9 @@ function TouchControls({ input, horn }: { input?: DriveInput; horn: () => void }
     const scale = Math.max(1, Math.hypot(x,y) / 32);
     if (stick.current) stick.current.style.transform = `translate(${x/scale}px,${y/scale}px)`;
     input.steer = -Math.sign(x) * Math.min(1, Math.max(0, Math.abs(x)-4)/30);
-    input.throttle = input.brake ? 0 : 1;
+    // Hold the centre to cruise. Push forward for extra speed, pull back to coast.
+    power.current = Math.max(0, Math.min(.58, .32 - y * .008));
+    input.throttle = input.brake ? 0 : power.current;
   };
   const release = (e: React.PointerEvent) => {
     if (!input) return;
@@ -360,7 +372,7 @@ function TouchControls({ input, horn }: { input?: DriveInput; horn: () => void }
     if (braking.current === e.pointerId) {
       braking.current = null;
       input.brake = 0;
-      input.throttle = pointer.current === null ? 0 : 1;
+      input.throttle = pointer.current === null ? 0 : power.current;
     }
   };
   const events = {onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release};

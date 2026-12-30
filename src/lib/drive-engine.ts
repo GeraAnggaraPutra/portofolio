@@ -965,6 +965,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const FACADE = ["#f4e9d8", "#ead4b2", "#f1c6a8", "#cfe3d6", "#f6f1e7", "#d9a48f", "#a9c6de", "#f2d07a", "#c96f5b", "#9fb8ae", "#e7b9c4", "#d8d3ea", "#eeeeee", "#d0c7b8"];
   const HERITAGE = ["#f6efe0", "#efe1c6", "#f3ece0", "#ebe3d3", "#f7f3ea"];
   const LANDMARK: Record<string, { h: number; c: string }> = {
+    "Gedung Sate": { h: 12, c: "#faf6e9" },
     "Gedung Merdeka": { h: 13, c: "#f3ecdc" }, "Museum Konferensi Asia-Afrika": { h: 12, c: "#f3ecdc" },
     "Masjid Raya Bandung": { h: 17, c: "#f1eee6" }, "Pasar Baru": { h: 38, c: "#d9d4c8" },
     "Museum Wolff Schoemaker (Preanger)": { h: 12, c: "#efe3c4" }, "Bank Indonesia": { h: 24, c: "#f5f3ee" },
@@ -1013,6 +1014,63 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const her = heritage(cx, cz);
     const col = lm?.c ?? (her ? HERITAGE[Math.floor(r * HERITAGE.length)] : FACADE[Math.floor(r * FACADE.length)]);
     (her && h < 26 ? tl.h : h > 20 ? tl.m : tl.b).push(colored(extruded(b.p, 0, h), h > 20 && !her && !lm ? pick(["#dfe4e8", "#cfd8df", "#e8e4dc", "#c9d3dc"]) : col));
+    // The civic facades use surveyed footprint edges as local axes.
+    if (b.n === "Gedung Sate" || b.n === "Gedung Merdeka" || b.n === "Braga Permai") {
+      const sate = b.n === "Gedung Sate";
+      const merdeka = b.n === "Gedung Merdeka";
+      const edge = sate ? 0 : merdeka ? 7 : b.p.length-1;
+      const [ax,az] = b.p[edge], [bx,bz] = b.p[(edge+1)%b.p.length];
+      const width = Math.hypot(bx-ax,bz-az);
+      const yaw = Math.atan2(az-bz,bx-ax);
+      const originX = (ax+bx)/2, originZ = (az+bz)/2;
+      const add = (g:THREE.BufferGeometry) => tl.p.push(g.rotateY(yaw).translate(originX,0,originZ));
+      const ivory = "#f4efdf", stone = "#bcb5a5", glass = "#263842";
+      const bays = sate ? 25 : merdeka ? 9 : 5;
+      const span = width/bays;
+      for (let j=0;j<bays;j++){
+        const x=(j+.5)*span-width/2;
+        add(box(span-.24,3.7,.24,x,2,-.14,glass));
+        add(box(.32,4.4,.64,x-span/2,2.2,-.32,ivory));
+        add(box(.09,3.7,.12,x,2,-.32,stone));
+        if (sate) {
+          add(box(.46,7.5,.52,x-span/2,8,-.25,ivory));
+          add(box(.86,.55,.77,x-span/2,4.65,-.33,stone));
+        }
+      }
+      add(box(width+.45,.35,1.85,0,4.25,-.72,ivory));
+      add(box(width+.6,.48,1.3,0,h,-.35,stone));
+      if (sate) {
+        // Broad hip roof, central observation pavilion and six gilded finial beads.
+        const roof = (w:number,d:number,y:number,rise:number) => {
+          const shape = new THREE.CylinderGeometry(.42,1,rise,4).rotateY(Math.PI/4);
+          add(colored(shape.scale(w/Math.SQRT2,1,d/Math.SQRT2).translate(0,y+rise/2,19),"#35383b"));
+        };
+        roof(width+3,42,h,5);
+        add(box(17,11,16,0,19,19,ivory));
+        for(const side of [-1,1]){
+          add(box(16,3.4,.35,0,22,19+side*8,glass));
+          for(let k=-3;k<=3;k++)add(box(.48,4,.65,k*2.45,22,19+side*8,ivory));
+        }
+        roof(23,22,24,4);
+        roof(12,11,28,3);
+        add(cyl(.14,.17,6,0,34,19,"#af8543"));
+        for(let k=0;k<6;k++)add(colored(new THREE.SphereGeometry(.46-k*.032,10,7).translate(0,31.6+k*.88,19),"#e8ac43"));
+      } else {
+        const band=merdeka ? "#e8e3d6" : "#39584b";
+        for(let j=0;j<3;j++)add(box(width+.3,.18,.65,0,h-1-j*.38,-.36,band));
+        if(merdeka) {
+          add(box(13,.55,3.9,0,4.6,-1.8,ivory));
+          for(const side of [-1,1])add(cyl(.37,.43,4.5,side*5.5,2.25,-3.1,ivory));
+        }
+      }
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(sate?14:11,1.25),new THREE.MeshStandardMaterial({
+        map:labelTex(b.n.toUpperCase(),sate?"#303938":merdeka?"#4b4540":"#234337","#f8edce",512,64)
+      }));
+      sign.position.set(originX-Math.sin(yaw)*.8,5.65,originZ-Math.cos(yaw)*.8);
+      sign.rotation.y=yaw+Math.PI;
+      scene.add(sign);
+      return;
+    }
     const pitched = !lm && !her && a > 25 && a < 380 && h < 11 && r < 0.85;
     if (pitched) {
       // Terracotta hip roof aligned to the house's longest wall.
@@ -2049,7 +2107,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
 
   function stepWalk(dt: number) {
-    const fwd = keys.has("arrowup") || keys.has("w") ? 1 : input.throttle, back = keys.has("arrowdown") || keys.has("s") ? 1 : input.brake;
+    const fwd = keys.has("arrowup") || keys.has("w") ? 1 : Math.min(1,input.throttle/.32), back = keys.has("arrowdown") || keys.has("s") ? 1 : input.brake;
     const steerIn = Math.max(-1, Math.min(1, input.steer + (keys.has("arrowleft") || keys.has("a") ? 1 : 0) - (keys.has("arrowright") || keys.has("d") ? 1 : 0)));
     const wet = floodAt(car.x, car.z);
     car.h += steerIn * 2.4 * dt;
@@ -2065,7 +2123,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   function stepPlayer(dt: number) {
     if (onFoot) { stepWalk(dt); return; }
     const fwdKey = keys.has("arrowup") || keys.has("w"), backKey = keys.has("arrowdown") || keys.has("s");
-    const throttle = Math.max(input.throttle, fwdKey ? 1 : 0), brake = Math.max(input.brake, backKey ? 1 : 0);
+    // The stick requests a cruising speed. Taper drive torque near the target.
+    const targetSpeed = input.throttle * 22;
+    const throttle = fwdKey ? 1 : Math.min(input.throttle, Math.max(0, (targetSpeed-car.v)*.35));
+    const brake = Math.max(input.brake, backKey ? 1 : 0);
     const steerIn = Math.max(-1, Math.min(1, input.steer + (keys.has("arrowleft") || keys.has("a") ? 1 : 0) - (keys.has("arrowright") || keys.has("d") ? 1 : 0)));
     const hand = input.handbrake || keys.has(" ");
     if (brake > 0 && car.v > 0.5) car.v -= 20 * brake * dt;
@@ -2079,7 +2140,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       car.v = Math.min(car.v, 3.5);
       if (!floodWarned) { floodWarned = true; setToast(fl.line); audio?.horn(0.6); }
     } else floodWarned = false;
-    car.steer += (steerIn - car.steer) * (1 - Math.exp(-dt * 6));
+    // Ease into corners on touch, keeping full lock for tight junctions.
+    const steering = input.steer && !fwdKey ? steerIn * (.62 + .38 * Math.abs(steerIn)) : steerIn;
+    car.steer += (steering - car.steer) * (1 - Math.exp(-dt * 6));
     const sp = Math.abs(car.v);
     car.h += car.steer * 2.1 * Math.min(sp / 4, 1) * (1 - Math.min(sp / 40, 0.45)) * Math.sign(car.v || 1) * dt;
     const nx = car.x + Math.sin(car.h) * car.v * dt, nz = car.z + Math.cos(car.h) * car.v * dt;
