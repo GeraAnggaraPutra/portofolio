@@ -58,6 +58,13 @@ export function DriveGame() {
     return () => clearTimeout(t);
   }, [hud?.chatId, hud?.chat]);
 
+  const [showChoices, setShowChoices] = useState(false);
+  useEffect(() => {
+    if (!crash) return;
+    const timer = window.setTimeout(() => setShowChoices(true), 950);
+    return () => { window.clearTimeout(timer); setShowChoices(false); };
+  }, [crash]);
+
   // Crash dialog: keys 1-3, and if nobody answers in 8 s the rider bolts.
   useEffect(() => {
     if (!crash) return;
@@ -192,8 +199,8 @@ export function DriveGame() {
       {started && !paused && !crash && !mapOpen && <TouchControls input={api.current?.input} horn={() => api.current?.horn()} />}
 
       {/* Crash: pick how to handle it */}
-      {crash && (
-        <div className="absolute inset-0 grid place-items-center bg-[#0a0c12]/55 p-4 backdrop-blur-[3px]">
+      {crash && showChoices && (
+        <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-[#0a0c12]/55 p-4 backdrop-blur-[3px]">
           <div className="drive-rise w-[min(460px,100%)] overflow-hidden rounded-3xl border-4 border-[#ffb15e] bg-[#fbf4e6] text-[#1b1d22] shadow-[0_30px_80px_rgba(0,0,0,.5)]">
             <div className="bg-[#7b2d26] px-5 py-2 text-xs font-bold uppercase tracking-[0.2em] text-[#ffd9a8]">{crash.who}</div>
             <div className="px-5 pb-5 pt-4 text-center">
@@ -268,7 +275,7 @@ export function DriveGame() {
                 Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
               </button>
               <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · M peta · P reureuh · R mimitian deui</p>
-              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Tahan setir kanggo maju · puter kanggo mengkol · rem kanggo eureun</p>
+              <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Tahan stik kanggo maju · geser kanggo mengkol · rem kanggo eureun</p>
             </div>
           )}
         </div>
@@ -321,48 +328,61 @@ function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): v
 }
 
 function TouchControls({ input, horn }: { input?: DriveInput; horn: () => void }) {
-  const wheel = useRef<SVGSVGElement>(null);
-  const drag = useRef<{id: number; angle: number; turn: number} | null>(null);
-  useEffect(() => () => { if (input) { input.steer = input.brake = input.throttle = 0; } }, [input]);
-  const angle = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const stick = useRef<HTMLSpanElement>(null);
+  const pointer = useRef<number | null>(null);
+  const braking = useRef<number | null>(null);
+  const clear = () => {
+    pointer.current = braking.current = null;
+    if (input) input.steer = input.throttle = input.brake = 0;
+    if (stick.current) stick.current.style.transform = "";
+  };
+  useEffect(() => {
+    window.addEventListener("blur", clear);
+    return () => { window.removeEventListener("blur", clear); clear(); };
+  }, [input]); // eslint-disable-line react-hooks/exhaustive-deps
+  const move = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!input || pointer.current !== e.pointerId) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    return Math.atan2(e.clientY - rect.top - rect.height / 2, e.clientX - rect.left - rect.width / 2);
+    const x = e.clientX - rect.left - rect.width / 2;
+    const y = e.clientY - rect.top - rect.height / 2;
+    const scale = Math.max(1, Math.hypot(x,y) / 32);
+    if (stick.current) stick.current.style.transform = `translate(${x/scale}px,${y/scale}px)`;
+    input.steer = -Math.sign(x) * Math.min(1, Math.max(0, Math.abs(x)-4)/30);
+    input.throttle = input.brake ? 0 : 1;
   };
   const release = (e: React.PointerEvent) => {
-    if (drag.current?.id !== e.pointerId || !input) return;
-    drag.current = null;
-    input.steer = input.throttle = 0;
-    if (wheel.current) wheel.current.style.transform = "";
+    if (!input) return;
+    if (pointer.current === e.pointerId) {
+      pointer.current = null;
+      input.steer = input.throttle = 0;
+      if (stick.current) stick.current.style.transform = "";
+    }
+    if (braking.current === e.pointerId) {
+      braking.current = null;
+      input.brake = 0;
+      input.throttle = pointer.current === null ? 0 : 1;
+    }
   };
-  const brakeEnd = () => { if (input) { input.brake = 0; input.throttle = drag.current ? 1 : 0; } };
-  return <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between p-4 [@media(hover:none)]:flex">
-    <button aria-label="Setir: tahan kanggo maju, puter kanggo mengkol" className="pointer-events-auto h-24 w-24 touch-none rounded-full bg-[#16191de6] p-1 shadow-lg"
+  const events = {onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release};
+  return <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between p-3 [@media(hover:none)]:flex" onContextMenu={e=>e.preventDefault()}>
+    <button aria-label="Stik: tahan kanggo maju, geser kanggo mengkol" className="pointer-events-auto grid size-24 touch-none place-items-center rounded-full border border-[#ffffff66] bg-[#111824aa] shadow-inner"
       onPointerDown={e => {
-        if (!input || drag.current) return;
+        if (pointer.current !== null) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { id: e.pointerId, angle: angle(e), turn: 0 };
-        input.throttle = input.brake ? 0 : 1;
-      }}
-      onPointerMove={e => {
-        const state = drag.current;
-        if (!input || !state || state.id !== e.pointerId) return;
-        const next = angle(e), delta = next - state.angle;
-        state.turn = Math.max(-1.5, Math.min(1.5, state.turn + Math.atan2(Math.sin(delta), Math.cos(delta))));
-        state.angle = next;
-        input.steer = -state.turn / 1.5;
-        if (wheel.current) wheel.current.style.transform = `rotate(${state.turn}rad)`;
-      }} onPointerUp={release} onLostPointerCapture={release} onPointerCancel={release}>
-      <svg ref={wheel} viewBox="0 0 100 100" fill="none" aria-hidden="true">
-        <circle cx="50" cy="50" r="43" stroke="#b5b6b7" strokeWidth="7"/>
-        <path d="M10 36L50 54L90 36M50 54V90" stroke="#a4a6a8" strokeWidth="8"/>
-        <circle cx="50" cy="50" r="13" fill="#484d52"/><path d="M45 7H55" stroke="#ff8a2a" strokeWidth="7"/>
-      </svg>
+        pointer.current = e.pointerId;
+        move(e);
+      }} onPointerMove={move} {...events}>
+      <span ref={stick} className="pointer-events-none size-10 rounded-full border-2 border-[#fff6] bg-[radial-gradient(circle_at_40%_25%,#ffc178,#ed7023_68%)] shadow-lg"/>
     </button>
     <div className="pointer-events-auto flex items-end gap-2">
-      <button className="h-14 rounded-full bg-[#242931] px-4 font-bold touch-none" onPointerDown={e => {
-        e.currentTarget.setPointerCapture(e.pointerId); if (input) { input.brake = 1; input.throttle = 0; }
-      }} onPointerUp={brakeEnd} onPointerCancel={brakeEnd} onLostPointerCapture={brakeEnd}>Rem</button>
-      <button className="h-16 rounded-full bg-[#ff8a2a] px-4 font-bold text-[#24150d] active:scale-95" onClick={horn}>Klakson</button>
+      <button className="h-16 touch-none rounded-full bg-[#242931] px-5 font-bold active:bg-[#943722]" onPointerDown={e => {
+        if (!input || braking.current !== null) return;
+        braking.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        input.brake = 1;
+        input.throttle = 0;
+      }} {...events}>Rem</button>
+      <button className="h-16 touch-manipulation rounded-full bg-[#ff8a2a] px-4 font-bold text-[#24150d] active:scale-95" onClick={horn}>Klakson</button>
     </div>
   </div>;
 }
