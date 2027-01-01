@@ -36,6 +36,10 @@ export function DriveGame() {
   const [sound, setSound] = useState(true);
   const [mapOpen, setMapOpen] = useState(false);
   const [marked, setMarked] = useState(false);
+  const [feel, setFeel] = useState(FEELS[0][0]);
+  useEffect(() => { try { const v = localStorage.getItem("drive-steer"); if (v && FEELS.some(f => f[0] === v)) setFeel(v); } catch { /* storage blocked */ } }, []);
+  useEffect(() => { if (ready) api.current?.setSteer(FEELS.find(f => f[0] === feel)![2]); }, [feel, ready]);
+  const pickFeel = (v: string) => { setFeel(v); try { localStorage.setItem("drive-steer", v); } catch { /* storage blocked */ } };
   const bigMap = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -246,7 +250,7 @@ export function DriveGame() {
       )}
 
       {/* Minimap + speedometer */}
-      <div className={`pointer-events-none absolute bottom-3 left-3 transition-opacity duration-500 sm:bottom-5 sm:left-5 [@media(hover:none)]:bottom-28 ${started ? "opacity-100" : "opacity-0"}`}>
+      <div className={`pointer-events-none absolute bottom-3 left-3 transition-opacity duration-500 sm:bottom-5 sm:left-5 [@media(hover:none)]:bottom-40 ${started ? "opacity-100" : "opacity-0"}`}>
         <canvas ref={map} onClick={() => { if (started && !paused && !crash) toggleMap(); }} role="button" title="Klik pikeun muka peta (M)"
           className={`h-[118px] w-[118px] cursor-pointer rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,.35)] transition hover:scale-[1.04] sm:h-[150px] sm:w-[150px] ${started ? "pointer-events-auto" : ""}`} aria-label="Peta leutik, klik pikeun muka peta gedé" />
         {started && <p className="mt-1 text-center text-[0.65rem] font-semibold opacity-70">Klik peta pikeun muka</p>}
@@ -356,7 +360,7 @@ export function DriveGame() {
             </label>
 
           </div>
-          <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} />
+          <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} />
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <button onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Teraskeun</button>
             <button onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Mimitian deui</button>
@@ -383,11 +387,11 @@ export function DriveGame() {
             </div>
           ) : (
             <div className="drive-rise pointer-events-auto flex flex-col items-center">
-              <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} />
+              <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} />
               <button onClick={start} autoFocus className="group mt-7 rounded-full bg-[#ff8a2a] px-9 py-4 text-lg font-extrabold tracking-tight text-[#1a0d02] shadow-[0_12px_50px_rgba(255,138,42,.45)] transition hover:scale-[1.03] hover:brightness-110">
                 Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
               </button>
-              <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · M peta · P reureuh · R mimitian deui</p>
+              <p className="mt-5 font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:hidden">W A S D / panah · Spasi rem · M peta · H klakson · P reureuh · R mimitian deui</p>
               <p className="mt-5 hidden font-[family-name:var(--font-plex-mono)] text-[0.7rem] uppercase tracking-[0.16em] opacity-75 [@media(hover:none)]:block">Dorong stik ka luhur kanggo nambahan laju · geser kanggo mengkol · rem kanggo eureun</p>
             </div>
           )}
@@ -431,74 +435,93 @@ function Segmented<T extends string>({ label, value, items, onPick }: { label: s
     </div>
   );
 }
-function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): void; onWeather(w: WeatherKey): void }) {
+function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): void; onWeather(w: WeatherKey): void; feel: string; onFeel(v: string): void }) {
   return (
     <div className="mt-6 flex flex-wrap justify-center gap-2">
       <Segmented label="Waktu" value={p.time} items={TIMES} onPick={p.onTime} />
       <Segmented label="Cuaca" value={p.weather} items={WEATHERS} onPick={p.onWeather} />
+      <div className="hidden w-full items-center justify-center gap-2 text-xs font-semibold [@media(hover:none)]:flex"><span className="opacity-75">Kemudi</span>
+        <Segmented label="Sensitivitas kemudi" value={p.feel} items={FEELS.map(([k, t]) => [k, t] as [string, string])} onPick={p.onFeel} /></div>
     </div>
   );
 }
 
+/** Steering feel on touch screens; the gain goes to the engine, the choice stays on the device. */
+const FEELS: [string, string, number][] = [["leuleus", "Leuleus", .6], ["sedeng", "Sedeng", .78], ["gesit", "Gesit", 1]];
+const RADIUS = 54, DEAD = 7;
+
 function TouchControls({ input, horn }: { input?: DriveInput; horn: () => void }) {
-  const stick = useRef<HTMLSpanElement>(null);
+  const zone = useRef<HTMLDivElement>(null);
+  const base = useRef<HTMLSpanElement>(null);
+  const knob = useRef<HTMLSpanElement>(null);
   const pointer = useRef<number | null>(null);
+  const origin = useRef({ x: 0, y: 0 });
   const power = useRef(0);
   const braking = useRef<number | null>(null);
+  const rest = () => {
+    if (base.current) { base.current.style.transform = ""; base.current.style.opacity = ""; }
+    if (knob.current) knob.current.style.transform = "";
+  };
   const clear = () => {
     pointer.current = braking.current = null;
     if (input) input.steer = input.throttle = input.brake = 0;
-    if (stick.current) stick.current.style.transform = "";
+    rest();
   };
   useEffect(() => {
     window.addEventListener("blur", clear);
     return () => { window.removeEventListener("blur", clear); clear(); };
   }, [input]); // eslint-disable-line react-hooks/exhaustive-deps
-  const move = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const past = (v: number) => Math.sign(v) * Math.min(1, Math.max(0, Math.abs(v) - DEAD) / (RADIUS - DEAD));
+  const move = (e: React.PointerEvent) => {
     if (!input || pointer.current !== e.pointerId) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left - rect.width / 2;
-    const y = e.clientY - rect.top - rect.height / 2;
-    const scale = Math.max(1, Math.hypot(x,y) / 32);
-    if (stick.current) stick.current.style.transform = `translate(${x/scale}px,${y/scale}px)`;
-    input.steer = -Math.sign(x) * Math.min(1, Math.max(0, Math.abs(x)-4)/30);
-    // Hold the centre to cruise. Push forward for extra speed, pull back to coast.
-    power.current = Math.max(0, Math.min(.58, .32 - y * .008));
+    let x = e.clientX - origin.current.x, y = e.clientY - origin.current.y;
+    const over = Math.hypot(x, y) / RADIUS;
+    if (over > 1) { x /= over; y /= over; }
+    if (knob.current) knob.current.style.transform = `translate(${x}px,${y}px)`;
+    input.steer = -past(x);
+    // Resting the thumb cruises. Forward adds speed, back coasts; a dead band keeps steering from changing it.
+    const push = -past(y);
+    power.current = push > 0 ? .32 + push * .46 : Math.max(0, .32 * (1 + push * 1.3));
     input.throttle = input.brake ? 0 : power.current;
   };
   const release = (e: React.PointerEvent) => {
     if (!input) return;
-    if (pointer.current === e.pointerId) {
-      pointer.current = null;
-      input.steer = input.throttle = 0;
-      if (stick.current) stick.current.style.transform = "";
-    }
+    if (pointer.current === e.pointerId) { pointer.current = null; input.steer = input.throttle = 0; rest(); }
     if (braking.current === e.pointerId) {
       braking.current = null;
       input.brake = 0;
       input.throttle = pointer.current === null ? 0 : power.current;
     }
   };
-  const events = {onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release};
-  return <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between p-3 [@media(hover:none)]:flex" onContextMenu={e=>e.preventDefault()}>
-    <button aria-label="Stik: tahan kanggo maju, geser kanggo mengkol" className="pointer-events-auto grid size-24 touch-none place-items-center rounded-full border border-[#ffffff66] bg-[#111824aa] shadow-inner"
+  const events = { onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release };
+  return <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between [@media(hover:none)]:flex" onContextMenu={e => e.preventDefault()}>
+    {/* The stick appears under the thumb anywhere in this zone, so there is nothing to aim for. */}
+    <div ref={zone} role="group" aria-label="Stik: tahan kanggo maju, geser kanggo mengkol" className="pointer-events-auto relative h-40 w-[56%] touch-none"
       onPointerDown={e => {
         if (pointer.current !== null) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
         pointer.current = e.pointerId;
+        const r = e.currentTarget.getBoundingClientRect(), pad = RADIUS + 8;
+        const x = Math.max(r.left + pad, Math.min(r.right - pad, e.clientX)), y = Math.max(r.top + pad, Math.min(r.bottom - pad, e.clientY));
+        // Anchor to the thumb itself, so the first touch never steers.
+        origin.current = { x: e.clientX, y: e.clientY };
+        if (base.current) { base.current.style.transform = `translate(${x - r.left - 76}px,${y - r.bottom + 76}px)`; base.current.style.opacity = "1"; }
         move(e);
       }} onPointerMove={move} {...events}>
-      <span ref={stick} className="pointer-events-none size-10 rounded-full border-2 border-[#fff6] bg-[radial-gradient(circle_at_40%_25%,#ffc178,#ed7023_68%)] shadow-lg"/>
-    </button>
-    <div className="pointer-events-auto flex items-end gap-2">
-      <button className="h-16 touch-none rounded-full bg-[#242931] px-5 font-bold active:bg-[#943722]" onPointerDown={e => {
+      <span ref={base} className="pointer-events-none absolute bottom-5 left-5 grid size-28 place-items-center rounded-full border border-[#ffffff55] bg-[#11182499] opacity-70 shadow-inner transition-opacity">
+        <span className="absolute left-2 text-xs opacity-50">◀</span><span className="absolute right-2 text-xs opacity-50">▶</span><span className="absolute top-1.5 text-xs opacity-50">▲</span>
+        <span ref={knob} className="size-12 rounded-full border-2 border-[#fff6] bg-[radial-gradient(circle_at_40%_25%,#ffc178,#ed7023_68%)] shadow-lg" />
+      </span>
+    </div>
+    <div className="pointer-events-auto flex items-end gap-2 p-4 pb-6">
+      <button aria-label="Klakson" className="grid size-14 touch-manipulation select-none place-items-center rounded-full bg-[#ff8a2a] text-xl font-bold text-[#24150d] active:scale-95" onClick={horn}>📣</button>
+      <button className="size-20 touch-none select-none rounded-full border border-[#ffffff33] bg-[#242931dd] text-base font-extrabold active:bg-[#943722]" onPointerDown={e => {
         if (!input || braking.current !== null) return;
         braking.current = e.pointerId;
-        e.currentTarget.setPointerCapture(e.pointerId);
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
         input.brake = 1;
         input.throttle = 0;
-      }} {...events}>Rem</button>
-      <button className="h-16 touch-manipulation rounded-full bg-[#ff8a2a] px-4 font-bold text-[#24150d] active:scale-95" onClick={horn}>Klakson</button>
+      }} {...events}>REM</button>
     </div>
   </div>;
 }

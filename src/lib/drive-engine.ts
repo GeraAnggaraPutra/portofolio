@@ -12,6 +12,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { createAudio, type DriveAudio } from "./drive-audio";
 import * as L from "./drive-lines";
+import { shatter, solveLimb, stepBodies, type Body } from "./drive-physics";
 
 /**
  * "Ngurilingan Bandung": ride a motorbike around central Bandung.
@@ -38,7 +39,7 @@ export type DriveApi = {
   setSound(on: boolean): void; resolveCrash(i: number): void; setHold(h: boolean): void;
   mapView(factor:number, x:number, y:number, dx:number, dy:number):void;
   drawMap(c: HTMLCanvasElement): void; mapClick(c: HTMLCanvasElement, px: number, py: number): void; clearWaypoint(): void;
-  horn(): void;
+  horn(): void; setSteer(gain: number): void;
   toggleWalk(): void; buyFlower(): void;
 };
 type Opts = {
@@ -688,26 +689,62 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   // Asphalt: large-scale world-space noise for patched repairs, worn wheel paths and, when wet, puddles
   // that turn glossy in hollows while the rest stays matt — so reflections break up the way real roads do.
-  const roadU = { uWet: { value: 0 } };
-  asphaltMat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, roadU);
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoadW;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvRoadW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec3 vRoadW; uniform float uWet;
-      float rh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-      float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + vec2(1, 1)), f.x), f.y); }`)
-      .replace("#include <map_fragment>", `#include <map_fragment>
-        float big = rn(vRoadW.xz * 0.045) * 0.65 + rn(vRoadW.xz * 0.17) * 0.35;
-        float patchA = smoothstep(0.66, 0.69, rn(vRoadW.xz * 0.03 + 7.0));
-        diffuseColor.rgb *= mix(0.92 + big * 0.16, 0.78, patchA);
-        float puddle = smoothstep(0.58, 0.72, big) * uWet;
-        diffuseColor.rgb *= 1.0 - uWet * 0.35 - puddle * 0.15;`)
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.7, uWet);
-        roughnessFactor = mix(roughnessFactor, 0.06, puddle);`);
+  // Wet streets, one shader for every tier. A water film lowers roughness, hollows fill into puddles,
+  // raindrops ring the surface, and the film mirrors the sky plus the nearest moving headlights, brake
+  // lights and street lamps as the long vertical streaks you see on a wet road. It is analytic (no second
+  // render), so phones get real reflections too; desktops add the planar mirror on top.
+  const WET_LIGHTS = mobile ? 4 : 8;
+  const roadU = {
+    uWet: { value: 0 }, uRain: { value: 0 }, uTime: { value: 0 }, uHor: { value: new THREE.Color() }, uTop: { value: new THREE.Color() },
+    uLP: { value: Array.from({ length: WET_LIGHTS }, () => new THREE.Vector3(0, -99, 0)) }, uLC: { value: Array.from({ length: WET_LIGHTS }, () => new THREE.Color(0)) },
   };
+  const wetSurface = (m: THREE.MeshStandardMaterial, asphalt: boolean) => {
+    m.customProgramCacheKey = () => `wet-${asphalt}-${WET_LIGHTS}`;
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, roadU);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoadW;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvRoadW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vRoadW; uniform float uWet; uniform float uRain; uniform float uTime; uniform vec3 uHor; uniform vec3 uTop;
+        uniform vec3 uLP[${WET_LIGHTS}]; uniform vec3 uLC[${WET_LIGHTS}];
+        float rh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+        float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + vec2(1, 1)), f.x), f.y); }
+        // One expanding ring per cell, each on its own clock.
+        vec2 ring(vec2 p) { vec2 c = floor(p), d = fract(p) - 0.5 - (vec2(rh(c), rh(c + 7.0)) - 0.5) * 0.5; float age = fract(uTime * 0.9 + rh(c + 3.0)), r = length(d);
+          return d / (r + 1e-3) * sin((r - age * 0.45) * 48.0) * smoothstep(0.09, 0.0, abs(r - age * 0.45)) * (1.0 - age); }`)
+        .replace("#include <map_fragment>", `#include <map_fragment>
+          float big = rn(vRoadW.xz * 0.045) * 0.65 + rn(vRoadW.xz * 0.17) * 0.35;
+          ${asphalt ? `float patchA = smoothstep(0.66, 0.69, rn(vRoadW.xz * 0.03 + 7.0));
+          diffuseColor.rgb *= mix(0.92 + big * 0.16, 0.78, patchA);` : ""}
+          float puddle = smoothstep(${asphalt ? "0.55, 0.68" : "0.6, 0.76"}, big) * uWet;
+          diffuseColor.rgb *= 1.0 - uWet * 0.35 - puddle * 0.15;`)
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.7, uWet);
+          roughnessFactor = mix(roughnessFactor, 0.14, puddle);`)
+        // Water levels out the grain: without this, every stone sparkles in the headlight.
+        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+          normal = normalize(mix(normal, nonPerturbedNormal, clamp(uWet * 0.75 + puddle, 0.0, 1.0)));`)
+        .replace("#include <opaque_fragment>", `if (uWet > 0.02) {
+            vec3 toCam = cameraPosition - vRoadW; float camD = length(toCam); toCam /= camD;
+            float film = uWet * 0.3 + puddle * 0.7;
+            vec2 rip = (vec2(rn(vRoadW.xz * 9.0), rn(vRoadW.zx * 9.0 + 4.0)) - 0.5) * 0.05 * (1.0 - puddle);
+            if (uRain > 0.05 && camD < 28.0) rip += (ring(vRoadW.xz * 2.1)${mobile ? "" : " + ring(vRoadW.xz * 3.7 + 11.0) * 0.6"}) * uRain * (0.03 + puddle * 0.09) * (1.0 - camD / 28.0);
+            vec3 wn = normalize(vec3(rip.x, 1.0, rip.y)), ray = reflect(-toCam, wn);
+            float fres = 0.04 + 0.96 * pow(1.0 - max(dot(toCam, wn), 0.0), 5.0);
+            vec3 mirror = mix(uHor, uTop, pow(max(ray.y, 0.0), 0.55));
+            outgoingLight = mix(outgoingLight, mirror, clamp(fres * film, 0.0, 0.72));
+            if (camD < 62.0) for (int i = 0; i < ${WET_LIGHTS}; i++) {
+              vec3 d = uLP[i] - vRoadW; float t = max(dot(d, ray), 0.0); vec3 off = d - ray * t;
+              off.y *= 0.3; // a rough film smears highlights vertically
+              float core = exp(-dot(off, off) * mix(7.0, 16.0, puddle));
+              outgoingLight += uLC[i] * (core * (0.1 + fres * 1.5) * film + 0.05 * exp(-dot(d, d) * 0.09));
+            }
+          }
+          #include <opaque_fragment>`);
+    };
+  };
+  wetSurface(asphaltMat, true); wetSurface(cobbleMat, false); if (!mobile) wetSurface(sidewalkMat, false);
   const puddleMirror = mobile ? null : new Reflector(new THREE.PlaneGeometry(1,1), {
     textureWidth:256, textureHeight:256, multisample:0, clipBias:.003
   });
@@ -1110,6 +1147,51 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const [cx, cz] = centroid(b.p); tileAt(cx, cz).todo.push(i);
   });
 
+  /**
+   * Facade grammar for one street elevation. Each building draws a style, then every storey and bay is filled by
+   * rule: string courses between floors, balconies with real railings, window hoods, AC condensers with pipes,
+   * a projecting shop sign. Roof gear comes from `dressRoof`. All boxes merge into the tile: no extra draw calls.
+   */
+  type Face = { mx: number; mz: number; nx: number; nz: number; ry: number; len: number; h: number; her: boolean };
+  function dressFacade(tl: Tile, rnd: () => number, f: Face) {
+    const put = (alongW: number, h: number, depth: number, s: number, y: number, out: number, c: string) =>
+      tl.p.push(box(depth, h, alongW, f.mx + f.nx * out + s * Math.sin(f.ry), y, f.mz + f.nz * out + s * Math.cos(f.ry), c, f.ry));
+    const FLOOR = 3.5, floors = Math.min(mobile ? 3 : 9, Math.floor((f.h - 1) / FLOOR)), style = f.her ? 3 : Math.floor(rnd() * 3), w = f.len * 0.86;
+    const bays = Math.max(1, Math.min(mobile ? 3 : 8, Math.round(w / 3.4))), bw = w / bays, trim = f.her ? "#efe6d3" : ["#cfc8ba", "#8f9499", "#e4ded0"][style], rail = rnd() < .5 ? "#2c3034" : "#7c3b2a";
+    const tower = f.h > 20;
+    for (let k = 1; k < floors; k++) {
+      const y = k * FLOOR + .05;
+      put(w, .13, .2, 0, y, .1, trim);
+      if (tower) { if (!mobile) for (let b = 0; b <= bays; b += 2) put(.1, FLOOR, .22, (b / bays - .5) * w, y + FLOOR / 2, .12, "#b9c2c9"); continue; }
+      for (let b = 0; b < bays; b++) {
+        const s = (b + .5) * bw - w / 2, roll = rnd();
+        if (style === 0 && (b + k) % 2 === 0 && bw > 2) { // ruko balcony: slab, top rail, balusters
+          put(bw * .8, .12, .85, s, y + .02, .42, trim); put(bw * .8, .06, .05, s, y + .95, .82, rail);
+          const n = mobile ? 1 : 7; for (let j = 0; j <= n; j++) put(.035, .9, .035, s + (j / n - .5) * bw * .78, y + .5, .82, rail);
+          if (!mobile) for (const e of [-1, 1]) put(.04, .06, .8, s + e * bw * .39, y + .95, .42, rail);
+        } else if (style === 1 || f.her) { put(bw * .55, .09, .4, s, y + 2.62, .2, trim); if (!mobile) put(bw * .5, .07, .16, s, y + .78, .08, trim); } // hood and sill
+        if (!f.her && roll < .34) { // AC condenser on brackets with its pipe
+          put(.78, .55, .3, s + bw * .22, y + .42, .24, "#e3e4e1"); put(.42, .42, .02, s + bw * .22 - .1, y + .42, .4, "#55595c"); if (!mobile) put(.035, 1.6, .035, s + bw * .22 + .34, y + 1.3, .05, "#d5d2c8");
+        }
+      }
+    }
+    if (!f.her && !tower && f.h > 7 && rnd() < .5) { // neon box hung off the wall
+      const s = (rnd() < .5 ? -1 : 1) * w * .44, hs = Math.min(3.2, f.h - 4.6), c = SIGN_C[Math.floor(rnd() * SIGN_C.length)];
+      put(.16, hs, .8, s, 4.2 + hs / 2, .6, c); put(.18, hs * .86, .1, s, 4.2 + hs / 2, .97, "#f4f1e8"); put(.05, .05, .6, s, 4.1 + hs, .25, "#3a3d40");
+    }
+  }
+  /** Parapet-level gear on flat roofs: orange/blue water tank on legs, stair hut, antenna, satellite dish. */
+  function dressRoof(tl: Tile, rnd: () => number, p: XZ[], cx: number, cz: number, h: number, area: number) {
+    if (area < 70 || !pointInPoly(cx, cz, p)) return;
+    const spot = (r: number): XZ => { const a = rnd() * 6.28, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; return pointInPoly(x, z, p) ? [x, z] : [cx, cz]; };
+    const r = Math.sqrt(area) * .24, [tx, tz] = spot(r);
+    if (rnd() < .7) {
+      for (const a of [-1, 1]) for (const b of [-1, 1]) tl.p.push(box(.08, 1.3, .08, tx + a * .45, h + 1, tz + b * .45, "#5a5e62"));
+      tl.p.push(box(1.2, .07, 1.2, tx, h + 1.67, tz, "#5a5e62"), cyl(.55, .58, 1.25, tx, h + 2.33, tz, rnd() < .6 ? "#e4701e" : "#2b6cb0", mobile ? 8 : 12), cyl(.2, .5, .2, tx, h + 3.05, tz, "#3a3d40", 8));
+    }
+    if (area > 130 && rnd() < .6) { const [x, z] = spot(r); tl.p.push(box(2.6, 2.3, 2.2, x, h + 1.55, z, "#cfc7b8"), box(3, .12, 2.6, x, h + 2.75, z, "#8d8a83")); }
+    if (!mobile && rnd() < .5) { const [x, z] = spot(r); tl.p.push(cyl(.025, .03, 4, x, h + 2.4, z, "#777c80", 5)); for (let k = 0; k < 4; k++) tl.p.push(box(1 - k * .18, .025, .025, x, h + 3.2 + k * .3, z, "#9a9fa3")); }
+  }
   /** Footprint, roof and shopfronts of building i, added to its tile's lists (run lazily, tile by tile). */
   function genBuilding(i: number, tl: Tile) {
     const b = data.buildings[i];
@@ -1189,7 +1271,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const cornersFit = [u0,u1].every(u=>[v0,v1].every(v=>!onRoad(u*sa+v*ca,u*ca-v*sa,.1)));
       if(cornersFit) tl.p.push(colored(new THREE.ConeGeometry(1, rh, 4).rotateY(Math.PI / 4).scale(((v1 - v0) / Math.SQRT2) * .99, 1, ((u1 - u0) / Math.SQRT2) * .99)
         .rotateY(ang).translate(uc * sa + vc * ca, h + rh / 2, uc * ca - vc * sa), pick(["#a9482a", "#8e3b26", "#b65a35", "#7a3424", "#5f5f63"])));
-    } else if (a > 60) tl.p.push(colored(extruded(b.p, h, 0.45), her ? "#d8cfbd" : r < 0.5 ? "#7d7a74" : "#9c4b36"));
+    } else if (a > 60) { if (!lm && !her) dressRoof(tl, mulberry32(i * 13 + 11), b.p, cx, cz, h, a); tl.p.push(colored(extruded(b.p, h, 0.45), her ? "#d8cfbd" : r < 0.5 ? "#7d7a74" : "#9c4b36")); }
     // Street-facing ground floors get a lit shopfront, an awning and a shop sign.
     if (h >= 5 && a < 5000) for (let e = 0; e < b.p.length; e++) {
       const [x1, z1] = b.p[e], [x2, z2] = b.p[(e + 1) % b.p.length], len = Math.hypot(x2 - x1, z2 - z1);
@@ -1215,6 +1297,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
           tl.p.push(box(.34,h-3.5,.45,mx+nx*.17+offset*Math.sin(ry),(h+3.5)/2,mz+nz*.17+offset*Math.cos(ry),"#d3c8b6",ry));
         }
       }
+      dressFacade(tl, mulberry32(i * 31 + e * 7 + 5), { mx, mz, nx, nz, ry, len, h, her });
       tl.p.push(box(.55, 0.12, w2, mx + nx * .275, 3.05, mz + nz * .275, pick(her ? AWN_HER : AWNING), ry),
         box(0.1, 0.7, Math.min(w2, 8), mx + nx * 0.08, 3.75, mz + nz * 0.08, pick(SIGN_C), ry));
     }
@@ -1446,6 +1529,26 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   };
   stallRow(...ll(-6.8975, 107.6128), isDago);
   stallRow(...ll(-6.9100, 107.6090), s => /Wastuk[ae]ncana/.test(s.n));
+  // Sate carts: a charcoal trough with real (volumetric) flames, lit for whichever cart is closest.
+  const grills: THREE.Vector3[] = [];
+  const sate = (hx: number, hz: number, ok: (s: Seg) => boolean) => {
+    const sg = nearestSegWhere(hx, hz, ok); if (!sg || segDist(hx, hz, sg).d > 300) return;
+    const q2 = segDist(hx, hz, sg), d = THREE.MathUtils.clamp(Math.hypot(q2.px - sg.ax, q2.pz - sg.az), 1.5, Math.max(1.5, sg.len - 1.5)), ry = Math.atan2(sg.ux, sg.uz);
+    for (const side of [-1, 1]) {
+      const [x, z] = along(sg, d, side, sg.w / 2 + 1.75);
+      if (insideBuilding(x, z) || onRoad(x, z, 1.4)) continue;
+      const put = (w: number, h: number, l: number, ox: number, y: number, oz: number, c: string) => { const [px, pz] = loc(x, z, ry, ox, oz); props.push(box(w, h, l, px, y, pz, c, ry)); };
+      put(.8, .7, 1.9, 0, .5, 0, "#1f6a4a"); put(.84, .06, 1.94, 0, .87, 0, "#d9d2c2"); put(.02, .34, 1.5, -.41, .55, 0, "#f2e3b8"); put(.02, .34, 1.5, .41, .55, 0, "#f2e3b8");
+      put(.34, .16, 1.0, 0, .98, .3, "#2a2c30"); put(.28, .02, .94, 0, 1.03, .3, "#ff5a1c"); // glowing charcoal
+      for (let k = 0; k < 9; k++) { put(.46, .012, .012, 0, 1.08, -.1 + k * .1, "#c9a26a"); put(.2, .035, .04, 0, 1.09, -.1 + k * .1, "#7a3a1c"); }
+      for (const ox of [-.36, .36]) for (const oz of [-.9, .9]) put(.04, 1.5, .04, ox, 1.6, oz, "#8d8a83");
+      put(1.15, .07, 2.3, 0, 2.38, 0, "#c0392b"); put(1.17, .2, .03, 0, 2.27, 1.15, "#f5e6c8"); put(1.17, .2, .03, 0, 2.27, -1.15, "#f5e6c8");
+      const [gx, gz] = loc(x, z, ry, 0, .3); grills.push(new THREE.Vector3(gx, 1.04, gz));
+      return;
+    }
+  };
+  sate(66, 300, s => s.n === "Jalan Asia Afrika"); sate(-130, 300, s => s.n === "Jalan Asia Afrika"); sate(120, 40, s => BIG_ROADS.has(s.k));
+  sate(...ll(-6.8945, 107.6129), isDago); sate(...ll(-6.9525, 107.5948), s => s.n.includes("Cibaduyut")); sate(-420, 1500, s => s.n.includes("Otto Iskandar"));
   // Sculptures are anchored to the park polygons, with one merged mesh per site.
   const sights = [
     {x:crossing.x,z:crossing.z,name:"KAI · Jl. Sunda"},
@@ -1615,6 +1718,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   };
 
   const shopMat = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: C("#ffcf8a"), emissiveIntensity: 0, roughness: 0.15, metalness: 0.4 });
+  // Occlusion gradient where walls meet the street: cheap ambient occlusion for tiers without GTAO.
+  for (const m of [bldMat, herMat, modMat]) patchLight(m, "outgoingLight *= mix(0.62, 1.0, smoothstep(-0.2, 2.6, vFogWorld.y));");
   // Buildings are generated lazily, nearest tile first, within a per-frame time budget; only the tiles
   // around the start are built before the first frame, so phones get into the game much sooner.
   const TILE_VIEW = mobile ? 500 : 900;
@@ -1808,13 +1913,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const START_SEG = nearestSegWhere(40, 300, s => s.n === "Jalan Asia Afrika") ?? segs[0];
   const sp0 = segDist(40, 300, START_SEG);
   const START = { x: sp0.px - START_SEG.uz * (START_SEG.w * 0.28), z: sp0.pz + START_SEG.ux * (START_SEG.w * 0.28), h: Math.atan2(START_SEG.ux, START_SEG.uz) };
-  const car = { x: START.x, z: START.z, h: START.h, v: 0, steer: 0, camH: START.h, lean: 0 };
+  const car = { x: START.x, z: START.z, h: START.h, v: 0, steer: 0, camH: START.h, lean: 0, brake: 0 };
 
   // ---------- traffic ----------
   o.onProgress(0.84, "Ngaramekeun jalan…"); await wait();
   const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }); patchLight(carMat, RIM);
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  type Ai = { g: THREE.Group; kind: Kind; pos: THREE.Vector3; h: number; speed: number; edge: number; wps: THREE.Vector3[]; r: number; id: number; lane: number; stuck: number };
+  type Ai = { g: THREE.Group; kind: Kind; pos: THREE.Vector3; h: number; speed: number; edge: number; wps: THREE.Vector3[]; r: number; id: number; lane: number; stuck: number;
+    base: THREE.Vector3; off: number; braking: boolean; mood: number; wait: number; yieldT: number; alarm: number };
   const ais: Ai[] = [];
   const allowed = (k: Kind, e: Edge) => k === "bike" ? e.seg.k !== "pedestrian" : k === "brt" || k === "bandros" || k === "truck" ? BIG_ROADS.has(e.seg.k) : CAR_ROADS.has(e.seg.k);
   const laneOf = (a: Ai, e: Edge) => {
@@ -1852,6 +1958,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       a.wps = []; pushEdge(a, ei);
       a.pos.lerpVectors(a.wps[0], a.wps[1], t); a.wps.shift();
       a.h = Math.atan2(e.dx, e.dz); a.speed = 0; a.stuck = 0;
+      a.base.copy(a.pos); a.off = a.wait = a.yieldT = a.alarm = 0;
       a.g.position.copy(a.pos); a.g.rotation.y = a.h;
       return;
     }
@@ -1904,7 +2011,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       for (const s of [-1, 1]) { const l = label.clone(); l.position.set(s * 1.27, kind === "brt" ? 1.25 : 1.05, 0); l.rotation.y = s * Math.PI / 2; g.add(l); }
     }
     scene.add(g);
-    const a: Ai = { g, kind, pos: new THREE.Vector3(), h: 0, speed: 0, edge: 0, wps: [], r: RADIUS[kind], id, lane: kind === "bike" ? (rand() - 0.3) * 2 : 0, stuck: 0 };
+    const a: Ai = { g, kind, pos: new THREE.Vector3(), h: 0, speed: 0, edge: 0, wps: [], r: RADIUS[kind], id, lane: kind === "bike" ? (rand() - 0.3) * 2 : 0, stuck: 0,
+      base: new THREE.Vector3(), off: 0, braking: false, mood: rand(), wait: 0, yieldT: 0, alarm: 0 };
     spawn(a, false);
     ais.push(a);
   }
@@ -1961,6 +2069,18 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       colored(new THREE.CylinderGeometry(.023,.028,.42,8).rotateX(.15).translate(side*.087,.49,.628),graphite)
     );
   }
+  // Hard-surface detail: panel gaps, louvres, a dash, mudguard and a plate that is actually bolted on.
+  const gapC="#0b0c0e";
+  for(const side of [-1,1]){
+    scooter.push(box(.006,.012,.78,side*.24,.735,-.3,gapC), box(.006,.16,.012,side*.245,.66,-.7,gapC), box(.006,.15,.012,side*.236,.63,.1,gapC));
+    for(let i=0;i<4;i++) scooter.push(colored(new THREE.BoxGeometry(.01,.014,.13).rotateX(.35).translate(side*(.2-i*.006),.55+i*.045,.63),gapC));
+    scooter.push(colored(new THREE.BoxGeometry(.07,.016,.15).rotateZ(side*.1).translate(side*.27,.36,-.33),"#54565a")); // folded passenger peg
+  }
+  scooter.push(rbox(.2,.012,.1,0,1.207,.47,"#101317",.005), box(.14,.004,.06,0,1.215,.468,"#3f8fa8"), rbox(.13,.05,.44,0,.6,.6,graphite,.02),
+    box(.1,.006,.1,0,.965,-.35,gapC), rbox(.2,.14,.2,-.02,.33,-.3,"#43464b",.03));
+  for(let i=0;i<5;i++) scooter.push(box(.2,.01,.19,-.02,.285+i*.022,-.3,"#2e3034")); // crankcase fins
+  // The outer fairing is its own mesh: it is the part that shatters, and the pieces are cut from it.
+  const fairing=new THREE.Mesh(merge(scooter.splice(0,2)),undefined as unknown as THREE.Material);
   const pBody=new THREE.Mesh(merge(scooter),new THREE.MeshStandardMaterial({
     vertexColors:true,roughness:.51,metalness:.23
   }));
@@ -1969,15 +2089,18 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     float edge = 1.0 - clamp(dot(normal,normalize(vViewPosition)),0.,1.);
     outgoingLight += vec3(.11,.14,.18) * edge * edge + diffuseColor.rgb * .34;
   }`);
-  const bodyParts=riderParts("#292f3b",black,.86,-.12);
-  bodyParts.splice(5).forEach(part=>part.dispose());
-  const riderMesh=new THREE.Mesh(merge([...bodyParts,
-    rbox(.38,.164,.32,0,1.718,-.077,black,.067),
-    rbox(.357,.126,.135,0,1.795,.044,"#384859",.056),
-    box(.141,.02,.018,0,1.753,-.301,"#c8b99e"),
-    cyl(.096,.098,.168,0,1.581,-.121,"#392e2a"),
-    rbox(.43,.55,.32,0,1.272,-.145,"#303644",.09)
+  const riderMesh=new THREE.Mesh(merge([
+    rbox(.36,.24,.3,0,.96,-.15,"#2b2f38",.09), rbox(.4,.2,.29,0,1.09,-.145,"#292f3b",.08),
+    cyl(.07,.085,.15,0,1.57,-.121,"#8d5b3e"),
+    rbox(.43,.55,.32,0,1.272,-.145,"#303644",.09), box(.3,.012,.004,0,1.3,-.307,"#c8b99e"), box(.012,.42,.006,0,1.3,.017,"#171a20")
   ]),pBody.material);
+  // The helmet turns on its own so the rider looks into the corner.
+  const headMesh=new THREE.Mesh(merge([
+    colored(new THREE.SphereGeometry(.205,18,14).translate(0,.16,.005),black), rbox(.3,.15,.2,0,.07,.07,black,.06),
+    rbox(.3,.125,.12,0,.18,.135,"#384859",.05), box(.33,.018,.02,0,.255,.15,"#c8b99e"), box(.141,.02,.018,0,.15,-.198,"#c8b99e")
+  ]),pBody.material);
+  headMesh.position.set(0,1.6,-.1); headMesh.castShadow=true; riderMesh.add(headMesh);
+  fairing.material=pBody.material; fairing.castShadow=true;
   const metal = new THREE.MeshStandardMaterial({ metalness:.83, roughness:.29, color:"#abb4be" });
   const fittings: THREE.BufferGeometry[] = [];
   const panels: THREE.Mesh[] = [];
@@ -1995,29 +2118,67 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     leanPivot.add(upper,lower);
     return {side,upper,lower};
   });
+  const hex=(x:number,y:number,z:number,ax:"x"|"z",r=.013)=>{const g=new THREE.CylinderGeometry(r,r*1.12,.012,6);fittings.push((ax==="x"?g.rotateZ(Math.PI/2):g.rotateX(Math.PI/2)).translate(x,y,z));};
+  for(const side of [-1,1]) {
+    for(const [y,z] of [[.8,-.62],[.8,-.05],[.48,-.52],[.45,.02],[.72,.44]]) hex(side*.258,y,z,"x");
+    hex(side*.1,.585,-.957,"z",.008);
+    // Twin rear shocks: a rod inside a real coil.
+    fittings.push(new THREE.CylinderGeometry(.011,.011,.3,8).rotateX(-.3).translate(side*.15,.5,-.66));
+    for(let i=0;i<7;i++) fittings.push(new THREE.TorusGeometry(.03,.0065,5,12).rotateX(Math.PI/2-.3).translate(side*.15,.395+i*.034,-.628-i*.0105));
+  }
+  for(let i=0;i<5;i++){const t=i/5*Math.PI*2;hex(.1,.3+Math.cos(t)*.045,.6+Math.sin(t)*.045,"x",.008);}
+  // Front disc, drilled, with its caliper; heat shield on the exhaust.
+  const disc=new THREE.Shape().absarc(0,0,.125,0,Math.PI*2); disc.holes.push(new THREE.Path().absarc(0,0,.072,0,Math.PI*2));
+  for(let i=0;i<10;i++){const t=i/10*Math.PI*2;disc.holes.push(new THREE.Path().absarc(Math.cos(t)*.1,Math.sin(t)*.1,.009,0,Math.PI*2));}
+  fittings.push(new THREE.ExtrudeGeometry(disc,{depth:.006,bevelEnabled:false,curveSegments:mobile?10:20}).rotateY(Math.PI/2).translate(.085,.3,.6));
+  fittings.push(new THREE.BoxGeometry(.035,.09,.05).translate(.095,.39,.535), new THREE.BoxGeometry(.006,.05,.34).translate(-.285,.42,-.58));
   leanPivot.add(new THREE.Mesh(merge(fittings),metal));
   const shoulder=new THREE.Vector3(), elbow=new THREE.Vector3(), grip=new THREE.Vector3();
-  const axis=new THREE.Vector3(), bend=new THREE.Vector3(), vertical=new THREE.Vector3(0,1,0);
+  const axis=new THREE.Vector3(), vertical=new THREE.Vector3(0,1,0);
   function segment(mesh:THREE.Mesh, a:THREE.Vector3,b:THREE.Vector3) {
     axis.subVectors(b,a);
     mesh.scale.y=axis.length();
     mesh.position.lerpVectors(a,b,.5);
     mesh.quaternion.setFromUnitVectors(vertical,axis.normalize());
   }
-  function poseRider() {
-    riderMesh.rotation.z=car.lean*.17;
-    riderMesh.position.x=Math.sin(riderMesh.rotation.z)*.9;
-    riderMesh.position.z=Math.min(.085,Math.abs(car.v)*.004);
+  // Legs: hip to the floorboard, same two-bone solver as the arms; the left boot goes down at a standstill.
+  const jeans=new THREE.MeshStandardMaterial({color:"#2b3242",roughness:.9});
+  // Unit-length limbs (scaled to the bone), with a round joint cap that stays round after that scaling.
+  const limbGeo=(r0:number,r1:number,len:number)=>merge([new THREE.CylinderGeometry(r1,r0,1,10),new THREE.SphereGeometry(r1*1.02,10,8).scale(1,1/len,1).translate(0,.5,0)]);
+  const thighGeo=limbGeo(.088,.068,.44), shinGeo=limbGeo(.066,.05,.42);
+  const bootGeo=merge([rbox(.11,.1,.27,0,-.02,.05,"#16181c",.04),box(.112,.022,.275,0,-.072,.05,"#3a3d42")]);
+  const limbs=[-1,1].map(side=>{
+    const thigh=new THREE.Mesh(thighGeo,jeans), shin=new THREE.Mesh(shinGeo,jeans), boot=new THREE.Mesh(bootGeo,pBody.material);
+    for(const m of [thigh,shin,boot]){m.castShadow=true;leanPivot.add(m);}
+    return {side,thigh,shin,boot};
+  });
+  const hip=new THREE.Vector3(), knee=new THREE.Vector3(), foot=new THREE.Vector3(), pole=new THREE.Vector3(), seat=new THREE.Vector3(0,.95,-.15), turned=new THREE.Vector3();
+  const spring={pitch:0,rate:0,last:0,plant:1};
+  /** The whole body answers the bike: spring-loaded torso, counter-lean, head into the corner, IK limbs. */
+  function poseRider(dt=0) {
+    if(dt>0){
+      const pull=THREE.MathUtils.clamp((car.v-spring.last)/dt,-22,16); spring.last=car.v;
+      const rest=-pull*.014+Math.min(.16,Math.abs(car.v)*.007);
+      spring.rate+=((rest-spring.pitch)*70-spring.rate*11)*dt; spring.pitch+=spring.rate*dt;
+      spring.plant+=((Math.abs(car.v)<.7?1:0)-spring.plant)*(1-Math.exp(-dt*9));
+    }
+    riderMesh.rotation.set(THREE.MathUtils.clamp(spring.pitch,-.16,.42),car.steer*.07,-car.lean*.32);
+    // Rotate about the seat, not the ground, and shift the hips towards the inside of the turn.
+    turned.copy(seat).applyEuler(riderMesh.rotation); riderMesh.position.subVectors(seat,turned); riderMesh.position.x+=car.steer*.045;
+    headMesh.rotation.set(-riderMesh.rotation.x*.8,car.steer*.42,car.lean*.5);
     for(const {side,upper,lower} of arms) {
-      shoulder.set(side*.2,1.41,-.12).applyQuaternion(riderMesh.quaternion).add(riderMesh.position);
-      grip.set(side*.31,1.13,.48-side*car.steer*.06);
-      axis.subVectors(grip,shoulder).normalize();
-      bend.set(side*.45,-1,0);
-      bend.addScaledVector(axis,-bend.dot(axis)).normalize();
-      // Equal-length two-bone IK, with the elbow pole pointing down and out.
-      elbow.lerpVectors(shoulder,grip,.5).addScaledVector(bend,Math.sqrt(Math.max(0,.39**2-shoulder.distanceToSquared(grip)/4)));
-      segment(upper,shoulder,elbow);
-      segment(lower,elbow,grip);
+      shoulder.set(side*.2,1.46,-.12).applyQuaternion(riderMesh.quaternion).add(riderMesh.position);
+      grip.set(side*.33,1.14,.47-side*car.steer*.06);
+      solveLimb(shoulder,grip,pole.set(side*.6,-1,-.25),.37,.37,elbow);
+      segment(upper,shoulder,elbow); segment(lower,elbow,grip);
+    }
+    for(const {side,thigh,shin,boot} of limbs) {
+      hip.set(side*.11,.93,-.12).applyQuaternion(riderMesh.quaternion).add(riderMesh.position);
+      const down=side>0?spring.plant:0, out=Math.max(0,car.steer*side)*.5; // the inside knee opens in a turn
+      foot.set(side*(.12+down*.2),.45-down*.36,.24-down*.16);
+      solveLimb(hip,foot,pole.set(side*(.25+out+down*.3),.5,1),.44,.42,knee);
+      segment(thigh,hip,knee); segment(shin,knee,foot);
+      boot.position.copy(foot); boot.rotation.y=side*(.1+down*.25);
     }
   }
   poseRider();
@@ -2035,7 +2196,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   const headLight = new THREE.Mesh(merge(pp.lights), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
   const tailMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  leanPivot.add(pBody, riderMesh, bouquet, headLight, new THREE.Mesh(merge(pp.tail), tailMat));
+  leanPivot.add(pBody, fairing, riderMesh, bouquet, headLight, new THREE.Mesh(merge(pp.tail), tailMat));
   // On foot: the rider steps off and walks (handy when the street floods).
   const walker = new THREE.Group(); walker.visible = false; scene.add(walker);
   walker.add(new THREE.Mesh(merge([box(0.44, 0.62, 0.28, 0, 1.12, 0, "#1d1f24"), box(0.1, 0.55, 0.12, -0.28, 1.12, 0, "#1d1f24"), box(0.1, 0.55, 0.12, 0.28, 1.12, 0, "#1d1f24"),
@@ -2114,11 +2275,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   let clock = CLOCK[time], points = 0, mission = -1, missionStart = 0, toast: L.Line = { su: "", id: "" }, toastId = 0, bump = 0, elapsed = 0;
   let blocked = 0, stall = 0, lastLight = -1, crash: DriveCrash = null, mapHold = false, soundOn = true, audio: DriveAudio | null = null;
   let chat: L.Chat | null = null, chatId = 0, chatTimer = 6, hornTimer = 5, crowdLevel = 0, trafficLevel = 0;
+  let steerGain = 0.6;
   let waypoint: { x: number; z: number } | null = null, route: XZ[] = [], routeTimer = 0;
   let onFoot = false, walkPh = 0, lookYaw = 0, lookPitch = 0, lookIdle = 0, drag: { x: number; y: number } | null = null;
   const bike = { x: 0, z: 0, h: 0 };
   const nearStall = () => stalls.some(([x, z]) => Math.abs(x - car.x) < 6 && Math.abs(z - car.z) < 6);
-  function setFoot(f: boolean) { onFoot = f; for(const arm of arms) arm.upper.visible = arm.lower.visible = !f; riderMesh.visible = !f; walker.visible = f; }
+  function setFoot(f: boolean) { onFoot = f; for(const arm of arms) arm.upper.visible = arm.lower.visible = !f; for(const l of limbs) l.thigh.visible = l.shin.visible = l.boot.visible = !f; riderMesh.visible = !f; walker.visible = f; }
   function toggleWalk() {
     if (!started || crash) return;
     if (!onFoot) {
@@ -2147,80 +2309,167 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     setToast(L.DEAD_END);
   }
 
-  // Pre-cut the fairing into independent rigid fragments. Nothing is allocated on impact.
-  const chips = Array.from({length:12}, (_,i)=>{
-    const mesh = new THREE.Mesh(box(.052,.115,.26,0,0,0,"#b71f34"),pBody.material);
-    mesh.visible=false;
-    scene.add(mesh);
-    return {mesh,velocity:new THREE.Vector3(),spin:(i%5)-2};
+  // The fairing is cut into solid pieces once at load (Voronoi cells of the real shells, with thickness and a
+  // broken edge); a crash only wakes the rigid bodies. Glass and plastic crumbs fly off the other vehicle.
+  const shards = shatter(fairing.geometry, mobile ? 12 : 22).map(piece=>{
+    const mesh = new THREE.Mesh(piece.geometry,pBody.material);
+    mesh.visible=false; mesh.castShadow=true; scene.add(mesh);
+    const body: Body = {position:mesh.position,quaternion:mesh.quaternion,velocity:new THREE.Vector3(),spin:new THREE.Vector3(),corners:piece.corners,radius:piece.radius,asleep:true};
+    return {mesh,body,centre:piece.centre};
   });
+  const shardBodies=shards.map(x=>x.body);
+  const CRUMBS=mobile?24:48, crumbs=new THREE.InstancedMesh(new THREE.TetrahedronGeometry(.045),new THREE.MeshStandardMaterial({roughness:.15,metalness:.1}),CRUMBS);
+  crumbs.visible=crumbs.frustumCulled=false; scene.add(crumbs);
+  const crumbP=Array.from({length:CRUMBS},(_,i)=>{crumbs.setColorAt(i,C(["#d8eef2","#bfe3ea","#ff8a1c","#e8322a","#d9d9d9"][i%5]));return {p:new THREE.Vector3(),v:new THREE.Vector3(),r:i};});
+  // Volumetric fire: march the box from entry to exit through rising turbulent noise. Temperature sets the
+  // colour (white-hot core, orange, red tips), density both emits and absorbs, and cool gas turns to smoke.
   const fireMaterial = new THREE.ShaderMaterial({
-    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-    uniforms:{age:{value:0}},
+    transparent:true, depthWrite:false, side:THREE.BackSide,
+    blending:THREE.CustomBlending, blendSrc:THREE.OneFactor, blendDst:THREE.OneMinusSrcAlphaFactor,
+    uniforms:{uT:{value:0},uLife:{value:1}},
     vertexShader:`varying vec3 local; varying vec3 eye;
       void main(){local=position;eye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec3 local; varying vec3 eye;
-      uniform float age;
+    fragmentShader:`varying vec3 local; varying vec3 eye; uniform float uT; uniform float uLife;
+      float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+      float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+        return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
       void main(){
-        vec3 ray=normalize(local-eye);
-        vec3 p=local;
-        float heat=0.;
-        for(int i=0;i<${mobile?8:16};i++){
-          float y=p.y+.5;
-          vec2 wobble=vec2(sin(14.*y-9.*age+p.z*7.),cos(8.*y-6.*age+p.x*8.));
-          float radius=.32*(1.-y)+.04*sin(21.*y-14.*age);
-          heat+=max(0.,radius-length(p.xz+wobble*.09*y))*smoothstep(0.,.16,y);
-          p+=ray*${mobile?".15":".075"};
+        vec3 rd=normalize(local-eye), inv=1./rd, a=(-.5-eye)*inv, b=(.5-eye)*inv, lo=min(a,b), hi=max(a,b);
+        float t0=max(max(lo.x,lo.y),max(lo.z,0.)), t1=min(hi.x,min(hi.y,hi.z));
+        if(t1<=t0) discard;
+        float st=(t1-t0)/${mobile ? "9." : "22."}, t=t0+st*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
+        vec3 glow=vec3(0.); float seen=1.;
+        for(int i=0;i<${mobile ? 9 : 22};i++){
+          vec3 p=eye+rd*t; float y=p.y+.5;
+          vec3 f=vec3(p.x*4.2,y*3.1-uT*2.6,p.z*4.2);
+          float n=n3(f)${mobile ? "" : "*.65+n3(f*2.3+vec3(0.,-uT*1.7,4.))*.35"};
+          p.xz+=(n-.5)*y*.42;
+          float body=1.-length(p.xz)/mix(.46,.13,y), d=clamp(body*1.35+(n-.62)*2.2-y*.6,0.,1.)*smoothstep(0.,.07,y)*uLife;
+          float heat=clamp(d*1.35-y*.3,0.,1.);
+          vec3 c=mix(vec3(.55,.035,.004),vec3(1.,.3,.03),smoothstep(.06,.42,heat)); c=mix(c,vec3(1.,.83,.42),smoothstep(.42,.95,heat));
+          float smoke=clamp(body*.5+n-.72,0.,1.)*smoothstep(.45,.95,y)*(1.-smoothstep(.93,1.,y))*.5*uLife;
+          glow+=seen*(c*d*(.25+heat)*6.5+vec3(.05)*smoke)*st; seen*=exp(-(d*5.+smoke*6.)*st);
+          t+=st; if(seen<.03)break;
         }
-        heat*=${mobile?"1.8":".9"};
-        gl_FragColor=vec4(1.,.17+.55*heat,.04+.13*heat,clamp(heat,0.,1.)*(1.-smoothstep(.5,1.65,age)));
+        gl_FragColor=vec4(glow,1.-seen);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`
   });
   const flame=new THREE.Mesh(new THREE.BoxGeometry(),fireMaterial);
-  flame.scale.set(.95,1.45,.95);
   flame.visible=false;
   const flash=new THREE.PointLight(0xff7826,0,5);
-  const trafficLight=new THREE.PointLight(0xffe1ad,0,10);
-  scene.add(flame,flash,trafficLight);
-  let impactAge=Infinity;
-  function fracture() {
-    impactAge=0;
-    panels.forEach(panel=>panel.visible=false);
-    leanPivot.updateWorldMatrix(true,false);
-    chips.forEach(({mesh,velocity},i)=>{
-      const side=i<6?-1:1;
-      mesh.visible=true;
-      mesh.position.set(side*.235,.57+(i%2)*.115,-.43+(Math.floor(i/2)%3)*.26).applyMatrix4(leanPivot.matrixWorld);
-      mesh.rotation.set(0,car.h,0);
-      velocity.set(side*(1.2+i%3),1.6+i%4,-2+i%5).applyAxisAngle(vertical,car.h);
+  // Real point lights that ride with the nearest vehicles and shine on everything around them. The pool is
+  // fixed, so lights move between vehicles without recompiling a single shader.
+  const carLights=Array.from({length:mobile?1:4},()=>{const l=new THREE.PointLight(0xffe1ad,0,13,1.6);scene.add(l);return l;});
+  scene.add(flame,flash);
+  // Lamp halos and brake lights: one draw call of soft sprites. On phones this stands in for bloom.
+  const GLOW=TRAFFIC*4, glowPos=new Float32Array(GLOW*3), glowCol=new Float32Array(GLOW*3);
+  const glowGeo=new THREE.BufferGeometry();
+  glowGeo.setAttribute("position",new THREE.BufferAttribute(glowPos,3)); glowGeo.setAttribute("color",new THREE.BufferAttribute(glowCol,3));
+  const glowMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{uPx:{value:600}},
+    vertexShader:"attribute vec3 color; varying vec3 vC; uniform float uPx; void main(){vC=color;vec4 m=modelViewMatrix*vec4(position,1.);gl_PointSize=min(uPx*.62/max(.5,-m.z),150.);gl_Position=projectionMatrix*m;}",
+    fragmentShader:"varying vec3 vC; void main(){float r=length(gl_PointCoord-.5)*2.;float g=max(0.,1.-r);gl_FragColor=vec4(vC*(g*g*.5+pow(g,7.)*1.4),1.);}"});
+  const glow=new THREE.Points(glowGeo,glowMat); glow.frustumCulled=false; scene.add(glow);
+  // Contact shadows keep every vehicle planted even where shadow maps and GTAO are off.
+  const contact=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:blobTex(),color:0x000000,transparent:true,opacity:.62,depthWrite:false}),TRAFFIC);
+  contact.frustumCulled=false; scene.add(contact);
+  const lampHeads=new Grid<THREE.Vector3>(40);
+  for(const m of lamps){const p=new THREE.Vector3(0,6.2,1.7).applyMatrix4(m);lampHeads.add(p,p.x,p.z,p.x,p.z);}
+  for(const m of classic){const p=new THREE.Vector3(0,4.3,0).applyMatrix4(m);lampHeads.add(p,p.x,p.z,p.x,p.z);}
+  const nearCars:{a:Ai;d:number}[]=[], wetPick:{p:THREE.Vector3;c:THREE.Color;s:number}[]=Array.from({length:40},()=>({p:new THREE.Vector3(),c:new THREE.Color(),s:0}));
+  const HEAD_C=C("#ffe3b3"), TAIL_C=C("#ff2414"), bright=new THREE.Color();
+  function lightTraffic() {
+    const on=Math.min(1,env.lamps), cx=camera.position.x, cz=camera.position.z;
+    camera.getWorldDirection(gaze);
+    nearCars.length=0; let w=0;
+    const offer=(x:number,y:number,z:number,c:THREE.Color,k:number)=>{
+      const d=Math.hypot(x-cx,z-cz), s=k*Math.max(0,1-d/62); if(s<=.01||w>=wetPick.length)return;
+      const o=wetPick[w++]; o.p.set(x,y,z); o.c.copy(c).multiplyScalar(s); o.s=s/(1+d*.04)*((x-cx)*gaze.x+(z-cz)*gaze.z>0?1:.1); // what is behind the camera can't be mirrored ahead of it
+    };
+    ais.forEach((a,i)=>{
+      const sn=Math.sin(a.h), cs=Math.cos(a.h), half=LENGTH[a.kind]/2, wide=a.kind==="bike"?0:a.kind==="brt"||a.kind==="bandros"?.92:.58, y=a.kind==="bike"?.88:.8;
+      const dx=cx-a.pos.x, dz=cz-a.pos.z, d=Math.hypot(dx,dz)||1, facing=(dx*sn+dz*cs)/d, near=Math.max(0,1-d/130)*THREE.MathUtils.clamp((d-3)/5,0,1);
+      const head=on*near*Math.max(0,facing)*1.1, tail=near*Math.max(0,-facing)*(a.braking?1.5:on*.45);
+      for(let k=0;k<4;k++){
+        const front=k<2, side=(k%2?1:-1)*wide, along=front?half+.05:-half-.05, j=(i*4+k)*3, v=(front?head:tail)*(wide?1:.5);
+        glowPos[j]=a.pos.x+sn*along+cs*side; glowPos[j+1]=y; glowPos[j+2]=a.pos.z+cs*along-sn*side;
+        bright.copy(front?HEAD_C:TAIL_C).multiplyScalar(v); glowCol[j]=bright.r; glowCol[j+1]=bright.g; glowCol[j+2]=bright.b;
+      }
+      const sw=a.kind==="bike"?1.1:RADIUS[a.kind]>2.5?3.9:2.9;
+      contact.setMatrixAt(i,m4.compose(v3.set(a.pos.x,.055,a.pos.z),q.setFromAxisAngle(up,a.h),sc3.set(sw,1,LENGTH[a.kind]*1.35)));
+      if(d<70){
+        nearCars.push({a,d});
+        if(head>.02)offer(a.pos.x+sn*half,y,a.pos.z+cs*half,HEAD_C,on*Math.max(0,facing)*1.5);
+        else if(tail>.02)offer(a.pos.x-sn*half,y,a.pos.z-cs*half,TAIL_C,a.braking?1.7:on*.8);
+      }
     });
-    flame.position.set(car.x+Math.sin(car.h)*1.25,.74,car.z+Math.cos(car.h)*1.25);
-    flash.position.copy(flame.position);
+    glowGeo.attributes.position.needsUpdate=glowGeo.attributes.color.needsUpdate=true; contact.instanceMatrix.needsUpdate=true;
+    nearCars.sort((m,n)=>m.d-n.d);
+    carLights.forEach((l,k)=>{
+      const c=nearCars[k]; if(!c||on<.05){l.intensity=0;return;}
+      const a=c.a, front=LENGTH[a.kind]/2+.7;
+      l.position.set(a.pos.x+Math.sin(a.h)*front,.95,a.pos.z+Math.cos(a.h)*front);
+      l.intensity=on*Math.max(0,1-c.d/32)*9; // fades to zero before the light changes hands
+    });
+    if(env.wet>.02){
+      if(on>.05)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of lampHeads.at(cx+i*40,cz+j*40))offer(p.x,p.y,p.z,LAMP_C,on*1.15);
+      if(flash.intensity>.05)offer(flash.position.x,flash.position.y,flash.position.z,flash.color,1.6);
+      const best=wetPick.slice(0,w).sort((m,n)=>n.s-m.s);
+      roadU.uLP.value.forEach((p,k)=>{const o=best[k];if(o){p.copy(o.p);roadU.uLC.value[k].copy(o.c);}else roadU.uLC.value[k].setRGB(0,0,0);});
+    }
+  }
+  let impactAge=Infinity;
+  const FIRE_LIFE=5, wreck=new THREE.Vector3(), inner=new THREE.Vector3();
+  function fracture(speed:number) {
+    impactAge=0; fairing.visible=false; panels.forEach(panel=>panel.visible=false);
+    leanPivot.updateWorldMatrix(true,false);
+    const sn=Math.sin(car.h), cs=Math.cos(car.h);
+    wreck.set(car.x+sn*1.25,0,car.z+cs*1.25);
+    for(const {mesh,body,centre} of shards) {
+      mesh.visible=true; mesh.position.copy(centre).applyMatrix4(leanPivot.matrixWorld); mesh.quaternion.setFromRotationMatrix(leanPivot.matrixWorld);
+      // Blast away from the contact point, keeping some of the speed the bike had.
+      inner.set(wreck.x,.6,wreck.z); body.velocity.subVectors(mesh.position,inner).setLength(1.4+rand()*speed*.17);
+      body.velocity.x+=sn*speed*.22; body.velocity.z+=cs*speed*.22; body.velocity.y=1.4+rand()*2.6;
+      body.spin.set(rand()-.5,rand()-.5,rand()-.5).multiplyScalar(18); body.asleep=false;
+    }
+    crumbs.visible=true;
+    for(const c of crumbP){c.p.set(wreck.x+(rand()-.5)*.8,.5+rand()*.6,wreck.z+(rand()-.5)*.8);c.v.set((rand()-.5)*5-sn*1.5,1+rand()*3.5,(rand()-.5)*5-cs*1.5);}
   }
   function stepImpact(dt:number) {
-    if(impactAge===Infinity)return;
-    impactAge+=dt;
-    flame.visible=impactAge<1.65;
-    fireMaterial.uniforms.age.value=impactAge;
-    flash.intensity=Math.max(0,1.65-impactAge)*(3+.7*Math.sin(impactAge*28));
-    for(const {mesh,velocity,spin} of chips) {
-      velocity.y-=9.81*dt;
-      mesh.position.addScaledVector(velocity,dt);
-      if(mesh.position.y<.062){
-        mesh.position.y=.062;
-        velocity.set(velocity.x*.76,Math.abs(velocity.y)*.32,velocity.z*.76);
-        mesh.rotation.x=0;
-      }else mesh.rotation.x+=spin*dt*4;
-      mesh.rotation.y+=velocity.x*dt;
-      if(impactAge>=3)mesh.visible=false;
+    const t=calm?1.7:performance.now()/1000; fireMaterial.uniforms.uT.value=t;
+    const flicker=.82+.18*Math.sin(t*17)*Math.sin(t*11.3);
+    if(impactAge<Infinity) {
+      impactAge+=dt;
+      stepBodies(shardBodies,Math.min(dt,.05),.035);
+      for(let i=0;i<CRUMBS;i++){
+        const c=crumbP[i]; c.v.y-=9.81*dt; c.p.addScaledVector(c.v,dt);
+        if(c.p.y<.05){c.p.y=.05;c.v.set(c.v.x*.6,Math.abs(c.v.y)*.3,c.v.z*.6);if(c.v.y<.4)c.v.y=0;}else c.r+=dt*12;
+        crumbs.setMatrixAt(i,m4.compose(c.p,q.setFromAxisAngle(up,c.r),one));
+      }
+      crumbs.instanceMatrix.needsUpdate=true;
+      if(impactAge>=8 && !crash){
+        impactAge=Infinity; fairing.visible=true; panels.forEach(panel=>panel.visible=true); crumbs.visible=false; shards.forEach(x=>{x.mesh.visible=false;});
+      }
     }
-    if(impactAge>=3){
-      panels.forEach(panel=>panel.visible=true);
-      impactAge=Infinity;
+    const life=impactAge<FIRE_LIFE?Math.min(1,impactAge*6)*Math.min(1,(FIRE_LIFE-impactAge)*.7):0;
+    if(life>0) {
+      flame.visible=true; fireMaterial.uniforms.uLife.value=life; flame.scale.set(1.35,2.1,1.35); flame.position.set(wreck.x,1.06,wreck.z);
+      flash.position.set(wreck.x,.9,wreck.z); flash.distance=14; flash.intensity=life*flicker*14;
+      return;
     }
+    // No wreck burning: the same volume burns on the nearest sate cart.
+    let best:THREE.Vector3|null=null, bd=55;
+    for(const g of grills){const d=Math.hypot(g.x-car.x,g.z-car.z);if(d<bd){bd=d;best=g;}}
+    flame.visible=!!best;
+    if(best){
+      fireMaterial.uniforms.uLife.value=.85; flame.scale.set(.62,.72,.62); flame.position.set(best.x,best.y+.34,best.z);
+      flash.position.set(best.x,best.y+.5,best.z); flash.distance=7; flash.intensity=flicker*Math.min(1,(55-bd)/15)*(1.2+Math.min(1,env.lamps)*3);
+    } else flash.intensity=0;
   }
   function openCrash(kind: Kind, speed:number) {
-    if(speed>9)fracture();
+    if(speed>7)fracture(speed);
     const line = pick(L.CRASH_LINES[kind] ?? L.CRASH_LINES.hatch);
     crash = { ...line, options: L.CRASH_OPTIONS };
     car.v = 0; audio?.crash(); audio?.horn(1);
@@ -2322,6 +2571,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (down && k === "r" && started) { api.reset(); return; }
     if (down && k === "f" && started) { toggleWalk(); return; }
     if (down && k === "e" && started) { buyFlower(); return; }
+    if (down && k === "h" && started) { if (!e.repeat) honk(); return; }
     if (down) keys.add(k); else keys.delete(k);
   };
   const vis = () => {
@@ -2346,11 +2596,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const want = Math.min(devicePixelRatio, TIERS[tier].dpr) * resScale;
     dpr = mobile ? want : Math.max(want, Math.min(devicePixelRatio, 560 / h));
     renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+    glowMat.uniforms.uPx.value = h * dpr;
     if (composer) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom!.resolution.set(w / 2, h / 2); }
     camera.aspect = w / h; camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(resize); ro.observe(o.host); resize();
 
+  const sc3 = new THREE.Vector3(), gaze = new THREE.Vector3();
   const LAMP_C = C("#ffb36b"), warmLamp = new THREE.Color();
   const lr = new THREE.Vector3(), lu = new THREE.Vector3(), upY = new THREE.Vector3(0, 1, 0);
   const sunDir = new THREE.Vector3(), tmp = new THREE.Vector3(), camPos = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -2410,17 +2662,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         } else puddleMirror.visible=false;
       }
     }
-    roadU.uWet.value = env.wet; cobbleMat.roughness = 1 - env.wet * 0.45; sidewalkMat.roughness = 1 - env.wet * 0.3;
-    let nearestCar=Infinity;
-    for(const a of ais) {
-      const distance=(a.pos.x-car.x)**2+(a.pos.z-car.z)**2;
-      if(distance<nearestCar){
-        nearestCar=distance;
-        const front=LENGTH[a.kind]/2+.6;
-        trafficLight.position.set(a.pos.x+Math.sin(a.h)*front,.86,a.pos.z+Math.cos(a.h)*front);
-      }
-    }
-    trafficLight.intensity=Math.min(1,env.lamps)*Math.max(0,1-nearestCar/625)*6;
+    roadU.uWet.value = env.wet; roadU.uRain.value = env.rain; roadU.uTime.value = calm ? 0 : elapsed; roadU.uHor.value.copy(env.horizon); roadU.uTop.value.copy(env.top); cobbleMat.roughness = 1 - env.wet * 0.45; sidewalkMat.roughness = 1 - env.wet * 0.3;
+    lightTraffic();
     spot.intensity = Math.min(env.lamps, 1.5) * 19;
     (headLight.material as THREE.MeshBasicMaterial).color.setScalar(.82 + Math.min(1, env.lamps) * .2);
     lightMat.color.setScalar(.76 + Math.min(1, env.lamps) * .22);
@@ -2448,7 +2691,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     // The stick requests a cruising speed. Taper drive torque near the target.
     const targetSpeed = input.throttle * 22;
     const throttle = fwdKey ? 1 : Math.min(input.throttle, Math.max(0, (targetSpeed-car.v)*.35));
-    const brake = Math.max(input.brake, backKey ? 1 : 0);
+    // Ramp the brake in over a tenth of a second instead of grabbing.
+    car.brake += (Math.max(input.brake, backKey ? 1 : 0) - car.brake) * (1 - Math.exp(-dt * 11));
+    const brake = car.brake < 0.03 ? 0 : car.brake;
     const steerIn = Math.max(-1, Math.min(1, input.steer + (keys.has("arrowleft") || keys.has("a") ? 1 : 0) - (keys.has("arrowright") || keys.has("d") ? 1 : 0)));
     const hand = input.handbrake || keys.has(" ");
     if (brake > 0 && car.v > 0.5) car.v -= 20 * brake * dt;
@@ -2462,11 +2707,22 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       car.v = Math.min(car.v, 3.5);
       if (!floodWarned) { floodWarned = true; setToast(fl.line); audio?.horn(0.6); }
     } else floodWarned = false;
-    // Ease into corners on touch, keeping full lock for tight junctions.
-    const steering = input.steer && !fwdKey ? steerIn * (.62 + .38 * Math.abs(steerIn)) : steerIn;
-    car.steer += (steering - car.steer) * (1 - Math.exp(-dt * 6));
-    const sp = Math.abs(car.v);
+    // Touch: a soft curve around the centre, scaled by the chosen sensitivity, less lock as speed rises, and
+    // a quicker return to straight than turn-in. Keyboard keeps its direct feel.
+    const sp = Math.abs(car.v), touch = input.throttle > 0 || input.steer !== 0;
+    const steering = touch ? Math.sign(steerIn) * Math.pow(Math.abs(steerIn), 1.7) * steerGain / (1 + sp * 0.028) : steerIn;
+    const centring = Math.abs(steering) < Math.abs(car.steer);
+    car.steer += (steering - car.steer) * (1 - Math.exp(-dt * (touch ? (centring ? 8 : 4.5) : 6)));
     car.h += car.steer * 2.1 * Math.min(sp / 4, 1) * (1 - Math.min(sp / 40, 0.45)) * Math.sign(car.v || 1) * dt;
+    if (touch && Math.abs(steerIn) < 0.06 && car.v > 2.5) {
+      // Hands-off on a street: drift gently back to the direction of the road. Never turns a corner for you.
+      const road = nearestSeg(car.x, car.z);
+      if (road && road.len > 6) {
+        const facing = Math.sin(car.h) * road.ux + Math.cos(car.h) * road.uz, want = Math.atan2(road.ux * Math.sign(facing), road.uz * Math.sign(facing));
+        const error = Math.atan2(Math.sin(want - car.h), Math.cos(want - car.h));
+        if (Math.abs(error) < 0.42) car.h += error * (1 - Math.exp(-dt * 1.5));
+      }
+    }
     const nx = car.x + Math.sin(car.h) * car.v * dt, nz = car.z + Math.cos(car.h) * car.v * dt;
     const wheelClearance = 1.4 + .28; // discard the road query margin, then allow for the scooter width
     if (onRoad(nx, nz, wheelClearance)) { car.x = nx; car.z = nz; }
@@ -2494,7 +2750,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     car.lean += (-car.steer * Math.min(sp / 14, 1) * 0.45 - car.lean) * (1 - Math.exp(-dt * 8));
     player.position.set(car.x, 0, car.z); player.rotation.y = car.h; leanPivot.rotation.z = car.lean;
     leanPivot.rotation.x = THREE.MathUtils.lerp(leanPivot.rotation.x, brake && car.v > 1 ? 0.04 : -throttle * 0.02, 0.12);
-    poseRider();
+    poseRider(dt);
     wheels.forEach(w => (w.wm.rotation.x += (car.v * dt) / w.r));
     tailMat.color.setScalar(brake && car.v > 0.3 ? 3.2 : 1 + env.lamps * 0.4);
     for (const id of lightNodes) {
@@ -2507,12 +2763,21 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   const aiCells = new Map<number, Ai[]>();
   const aiKey = (x: number, z: number) => (Math.floor(x / 24) + 2000) * 4096 + Math.floor(z / 24) + 2000;
+  const driverHorn = (a: Ai, v: number) => audio?.horn(v * Math.max(0, 1 - Math.hypot(a.pos.x - car.x, a.pos.z - car.z) / 45));
+  const near5 = (a: Ai) => { const out: Ai[] = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const b of aiCells.get(aiKey(a.pos.x + i * 24, a.pos.z + j * 24)) ?? []) if (b !== a) out.push(b); return out; };
+  /** The rider's horn: drivers ahead hear it, and most of them pull over for a moment. */
+  function honk() {
+    if (!started || paused || mapHold || crash) return;
+    audio?.horn(1);
+    const fx = Math.sin(car.h), fz = Math.cos(car.h);
+    for (const a of ais) { const dx = a.pos.x - car.x, dz = a.pos.z - car.z, al = dx * fx + dz * fz; if (al > 0 && al < 24 && Math.abs(dx * fz - dz * fx) < 5 && rand() < 0.85) a.yieldT = 2.5 + rand() * 1.5; }
+  }
   function stepTraffic(dt: number) {
     for (const l of aiCells.values()) l.length = 0;
     for (const b of ais) { const k = aiKey(b.pos.x, b.pos.z); let l = aiCells.get(k); if (!l) aiCells.set(k, (l = [])); l.push(b); }
     for (const a of ais) {
       if (a.wps.length < 2) { const n = nextEdge(a); if (n < 0) { spawn(a, true); continue; } pushEdge(a, n); }
-      const tgt = a.wps[0]; tmp.subVectors(tgt, a.pos); const dist = tmp.length();
+      const tgt = a.wps[0]; tmp.subVectors(tgt, a.base); const dist = tmp.length();
       // Reached, or already passed it (never turn around for a waypoint behind us).
       if (dist < 0.6 || (dist < 5 && tmp.x * Math.sin(a.h) + tmp.z * Math.cos(a.h) < 0)) { a.wps.shift(); continue; }
       fwd.set(Math.sin(a.h), 0, Math.cos(a.h));
@@ -2545,22 +2810,53 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         if (dot > 0.4) check(b.pos.x, b.pos.z, b.kind === "bike" ? 0.3 : 0.9, LENGTH[b.kind] / 2, false);
         else if (dot > -0.4 && b.id < a.id) check(b.pos.x, b.pos.z, b.r * 0.5, 0, true);
       }
-      check(car.x, car.z, 0.4, 0.8, false);
+      const clear = want;
+      check(car.x, car.z, 0.4, a.kind === "bike" ? 1.6 : 3.4, false); // stop with room to steer around the rider
       // Anticipate the rider crossing the lane before the current positions overlap.
       const horizon=.72;
       const rx=car.x-a.pos.x, rz=car.z-a.pos.z;
       const vx=Math.sin(car.h)*car.v-fwd.x*a.speed, vz=Math.cos(car.h)*car.v-fwd.z*a.speed;
       const closest=Math.min(horizon,-(rx*vx+rz*vz)/(vx*vx+vz*vz+.001));
-      if(closest>0 && rx*fwd.x+rz*fwd.z>0 && Math.hypot(rx+vx*closest,rz+vz*closest)<a.r+1.1) want=0;
+      if(closest>0 && rx*fwd.x+rz*fwd.z>0 && Math.hypot(rx+vx*closest,rz+vz*closest)<a.r+1.1) { want=0; if(a.speed>4 && a.alarm<=0){ a.alarm=3; driverHorn(a,.8); } }
+      // How this driver answers the rider, scaled by temperament: give way to a horn, squeeze past someone
+      // dawdling in the lane, leave room alongside, and slow down to gawk at a crash.
+      let sway = 0;
+      a.alarm -= dt; a.yieldT -= dt;
+      const ahead = rx * fwd.x + rz * fwd.z, left = rx * fwd.z - rz * fwd.x, range = Math.hypot(rx, rz);
+      const near = started && range < 26, blockedByRider = near && want < clear - 0.5 && a.speed < 5;
+      const room = (o: number) => onRoad(a.base.x + Math.cos(a.h) * o, a.base.z - Math.sin(a.h) * o, 1.4 + (a.kind === "bike" ? 0.4 : 1));
+      if (blockedByRider) {
+        a.wait += dt;
+        const patience = 3.5 - a.mood * 2;
+        if (a.wait > patience && a.alarm <= 0) { a.alarm = 4 + (1 - a.mood) * 5; driverHorn(a, 0.45 + a.mood * 0.4); }
+      } else a.wait = Math.max(0, a.wait - dt * 0.5);
+      if (a.wait > 1.6 - a.mood && ahead > -3 && a.kind !== "brt" && a.kind !== "bandros") {
+        // Overtake on whichever side has asphalt and no one else in it.
+        const gapSide = (a.kind === "bike" ? 1.3 : 2.3);
+        const lane = left + a.off; // the rider's place across the lane, measured from this driver's path
+        for (const o of [lane - gapSide, lane + gapSide].sort((m, n) => Math.abs(m - a.off) - Math.abs(n - a.off))) {
+          if (Math.abs(o) > 3.6 || !room(o)) continue;
+          const taken = near5(a).some(b => { const bx = b.pos.x - a.base.x, bz = b.pos.z - a.base.z, al = bx * fwd.x + bz * fwd.z, la = bx * fwd.z - bz * fwd.x; return al > -2 && al < 16 && Math.abs(la - o) < b.r * 0.5 + 1.1; });
+          if (taken) continue;
+          // Creep while pulling out; only go past once there is clear air beside the rider.
+          sway = o; want = Math.abs(left) > gapSide - 0.45 || ahead < -half ? Math.min(clear, 3.6) : ahead > half + 1.3 ? Math.min(clear, 1.5) : 0; break;
+        }
+      } else if (near && Math.abs(ahead) < half + 2.5 && Math.abs(left) < a.r + 1.5) { const o = -Math.sign(left) * 0.55; if (room(o)) sway = o; }
+      if (a.yieldT > 0) { const o = a.kind === "bike" ? 1.1 : 0.8; if (room(o)) sway = o; want *= 0.55; } // pull to the kerb (traffic keeps left)
+      if (impactAge < 7 && range < 38) want = Math.min(want, 2.4 + range * 0.06);
       if (env.rain > 0.3) { if (floodAt(a.pos.x, a.pos.z)) want = Math.min(want, 2.2); else if (floodAt(a.pos.x, a.pos.z, 160)) want = Math.min(want, 3.5); } // macét
+      a.braking = want < a.speed - 0.6 || a.speed < 0.3;
       a.speed += Math.max(-12 * dt, Math.min(4 * dt, want - a.speed));
       a.speed = Math.min(a.speed,gateSpeed);
       a.stuck = a.speed < 0.2 ? a.stuck + dt : 0;
       const away = Math.hypot(a.pos.x - car.x, a.pos.z - car.z);
       if (away > ACTIVE + 40 || (a.stuck > 25 && away > 80)) { spawn(a, true); continue; } // recycle far cars, clear rare gridlocks off-screen
-      a.pos.addScaledVector(tmp.normalize(), Math.min(dist, a.speed * dt));
+      a.base.addScaledVector(tmp.normalize(), Math.min(dist, a.speed * dt));
       a.h = lerpAngle(a.h, Math.atan2(tmp.x, tmp.z), 1 - Math.exp(-dt * 6));
-      a.g.position.copy(a.pos); a.g.rotation.y = a.h;
+      // Ease sideways only while rolling: a parked car can't slide.
+      a.off += THREE.MathUtils.clamp(sway - a.off, -1, 1) * Math.min(1, a.speed / 1.2) * 1.5 * dt;
+      a.pos.set(a.base.x + Math.cos(a.h) * a.off, 0, a.base.z - Math.sin(a.h) * a.off);
+      a.g.position.copy(a.pos); a.g.rotation.y = a.h + THREE.MathUtils.clamp(sway - a.off, -1, 1) * Math.min(1, a.speed / 1.2) * 0.9 / (1.6 + a.speed);
     }
   }
 
@@ -2787,7 +3083,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         audio.speak(welcome.su);
       } catch { audio = null; }
     },
-    horn() { if (started && !paused && !mapHold && !crash) audio?.horn(1); },
+    horn() { honk(); },
+    setSteer(g) { steerGain = THREE.MathUtils.clamp(g, 0.35, 1); },
     setSound(on) { soundOn = on; audio?.setOn(on && !paused); },
     setHold(h) { mapHold = h; last = performance.now(); keys.clear(); },
     resolveCrash(i) {
