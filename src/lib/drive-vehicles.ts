@@ -2,14 +2,14 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /**
- * Bandung's street fleet for /drive, modelled on photographs: Trans Metro Bandung buses, the Bandros tour
+ * Bandung's street fleet for /drive, modelled on photographs: Metro Jabar Trans buses, the Bandros tour
  * trolley, angkot in their route colours, family MPVs and hatchbacks, light trucks and automatic scooters.
  * Each vehicle is a bevelled side silhouette with its livery projected from one painted atlas, so it costs a
  * single draw call. Local frame: +z forward, +y up, +x the kerb side (traffic keeps left).
  */
 export type Kind = "hatch" | "mpv" | "angkot" | "truck" | "bike" | "brt" | "bandros";
-export const LENGTH: Record<Kind, number> = { bike: 1.9, hatch: 3.8, mpv: 4.4, angkot: 4.0, truck: 5.2, brt: 11.5, bandros: 7.6 };
-export const RADIUS: Record<Kind, number> = { bike: 0.7, hatch: 1.6, mpv: 1.7, angkot: 1.6, truck: 2.2, brt: 3.4, bandros: 2.6 };
+export const LENGTH: Record<Kind, number> = { bike: 1.9, hatch: 3.8, mpv: 4.4, angkot: 4.0, truck: 5.2, brt: 8.7, bandros: 7.6 };
+export const RADIUS: Record<Kind, number> = { bike: 0.7, hatch: 1.6, mpv: 1.7, angkot: 1.6, truck: 2.2, brt: 2.8, bandros: 2.6 };
 
 type P2 = [number, number];
 type Pen = {
@@ -41,54 +41,57 @@ const box2 = (x0: number, y0: number, x1: number, y1: number): P2[] => [[x0, y0]
 const plate = (p: Pen, y: number, s: string) => { p.rect("#f2c218", 0 - 0.24, y - 0.08, 0.48, 0.16); p.text(s, "#151515", 0, y, 0.11); };
 const lamps = (p: Pen, c: string, x: number, y: number, rx: number, ry: number) => { for (const s of [-1, 1]) { if (!p.glow) p.disc("#55595c", s * x, y, rx * 1.15, ry * 1.2); p.disc(c, s * x, y, rx, ry); } };
 
-// ---------- Trans Metro Bandung ----------
+// ---------- Metro Jabar Trans ----------
+const MJT = { white: "#f5f7f8", blue: "#1f45c4", navy: "#16309a", green: "#3fae49", lime: "#a4cf3b", ink: "#1d2c3a" };
+/** The network's mark: a green "M" made of two leaning strokes beside the name on two lines. `dir` is the way text reads along x. */
+function mjtLogo(p: Pen, x: number, y: number, s: number, c = MJT.ink, dir = 1) {
+  const shape = (color: string, pts: [number, number][]) => p.poly(color, pts.map(([u, v]): [number, number] => [x + dir * u * s, y + v * s]));
+  shape(MJT.green, [[-0.62, -0.3], [-0.46, -0.3], [-0.3, 0.3], [-0.46, 0.3]]); shape(MJT.lime, [[-0.3, 0.3], [-0.14, 0.3], [-0.3, -0.02], [-0.38, 0.02]]); shape(MJT.blue, [[-0.14, 0.3], [0.02, 0.3], [-0.14, -0.3], [-0.28, -0.3]]);
+  p.text("Metro", c, x + dir * 0.14 * s, y + 0.15 * s, 0.28 * s, { align: "left" }); p.text("Jabar Trans", c, x + dir * 0.14 * s, y - 0.14 * s, 0.36 * s, { align: "left" });
+}
+/** The 2025 medium bus: white from the nose to the middle door, royal blue behind it, one green sweep below the cab. */
 function bus(): Design {
+  const nose = 4.3, tail = -4.3;
   return {
-    width: 2.5, height: 3.2, bevel: 0.16, belt: 1.5, taper: 0.035, roof: "#2f9fd6", rim: "#b9bec2", wheels: [[3.15, 0.5], [-3.3, 0.5]],
-    profile: [[-5.7, 0.38], [5.5, 0.38], [5.74, 0.75], [5.72, 1.3], [5.35, 2.65], [4.95, 3.06], [4.6, 3.16], [-5.3, 3.16], [-5.7, 2.85]],
-    extras: [[1.5, 0.22, 2.6, 0, 3.24, -1.4, "roof"], [0.14, 0.62, 0.2, 1.42, 2.3, 5.55, "dark"], [0.14, 0.62, 0.2, -1.42, 2.3, 5.55, "dark"]],
+    width: 2.3, height: 3.05, bevel: 0.15, belt: 1.42, taper: 0.035, roof: MJT.white, rim: "#c9cdd0", wheels: [[2.75, 0.45], [-2.35, 0.45]],
+    profile: [[tail, 0.4], [4.12, 0.4], [nose, 0.72], [4.3, 1.3], [4.08, 2.55], [3.78, 2.92], [3.45, 3.02], [-3.95, 3.02], [tail, 2.72]],
+    extras: [[1.45, 0.2, 2.4, 0, 3.1, -1.2, "roof"], [0.12, 0.55, 0.18, 1.3, 2.2, 4.2, "dark"], [0.12, 0.55, 0.18, -1.3, 2.2, 4.2, "dark"]],
     side(p, kerb) {
-      const { g, glow } = p;
-      if (glow) p.rect("#000", -6, 0, 12, 3.4);
+      const { glow } = p;
+      if (glow) p.rect("#000", -5, 0, 10, 3.3);
       else {
-        const sky = g.createLinearGradient(0, 3.1, 0, 0.4); sky.addColorStop(0, "#35b0e6"); sky.addColorStop(0.55, "#1c86d6"); sky.addColorStop(1, "#1652b8"); g.fillStyle = sky; g.fillRect(-6, 0, 12, 3.4);
-        // Green hills rising to the back, and the orange sun.
-        g.fillStyle = "#3f9a35"; g.beginPath(); g.moveTo(-6, 0.3); g.lineTo(1.4, 0.3); g.bezierCurveTo(-0.4, 0.5, -1.2, 1.25, -2.4, 1.2); g.bezierCurveTo(-3.4, 1.15, -4.2, 0.95, -6, 1.5); g.fill();
-        g.fillStyle = "#8fce3a"; g.beginPath(); g.moveTo(-6, 0.3); g.lineTo(-0.3, 0.3); g.bezierCurveTo(-2, 0.45, -2.6, 0.85, -3.8, 0.8); g.bezierCurveTo(-4.8, 0.75, -5.2, 0.95, -6, 1.02); g.fill();
-        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; p.poly("#f28c1a", [[-4.55 + Math.cos(a - 0.16) * 0.3, 1.5 + Math.sin(a - 0.16) * 0.3], [-4.55 + Math.cos(a) * 0.56, 1.5 + Math.sin(a) * 0.56], [-4.55 + Math.cos(a + 0.16) * 0.3, 1.5 + Math.sin(a + 0.16) * 0.3]]); }
-        p.disc("#f7a81f", -4.55, 1.5, 0.31); p.disc("#fdd24a", -4.55, 1.5, 0.2);
+        p.rect(MJT.white, -5, 0, 10, 3.3);
+        p.poly(MJT.blue, [[-5, 0], [-1.35, 0], [-0.55, 3.3], [-5, 3.3]]);
+        p.poly(MJT.navy, [[-5, 0], [-1.35, 0], [-1.2, 0.62], [-5, 0.62]]);
+        p.poly(MJT.white, [[-5, 0.8], [-1.16, 0.8], [-1.12, 0.96], [-5, 0.96]]); // pinstripe across the blue
+        p.poly(MJT.green, [[3.7, 1.36], [3.52, 1.36], [2.1, 0.5], [2.4, 0.5]]); p.poly(MJT.lime, [[3.42, 1.36], [3.34, 1.36], [1.9, 0.5], [2.02, 0.5]]);
+        p.poly("#0d1216", [[-4.1, 1.5], [3.35, 1.5], [4.08, 1.36], [3.95, 2.5], [3.6, 2.7], [-4.1, 2.7]]);
       }
-      // One black window band with slim posts, running into the windscreen.
-      if (!glow) p.poly("#0d1216", [[-5.45, 1.6], [4.55, 1.6], [5.45, 1.42], [5.3, 2.62], [4.9, 2.86], [-5.45, 2.86]]);
-      for (let z = -5.35; z < 4; z += 1.5) pane(p, box2(z, 1.68, Math.min(z + 1.43, 4.05), 2.78));
-      if (!glow) p.poly("#f4f7f8", [[4.02, 0.95], [4.2, 0.95], [3.72, 2.95], [3.5, 2.95]]); // white pillar sweep
+      for (const [z0, z1] of [[-4.0, -2.75], [-2.67, -1.42], [0.5, 1.72], [1.8, 3.0]]) pane(p, box2(z0, 1.58, z1, 2.62));
       if (kerb) {
-        // High-platform doors amidships and the front door.
-        for (const [z0, z1, y0] of [[-0.75, 0.75, 0.98], [4.28, 5.18, 0.5]]) {
-          if (!glow) p.rect("#0e1317", z0 - 0.05, y0 - 0.05, z1 - z0 + 0.1, 2.84 - y0);
-          const m = (z0 + z1) / 2; pane(p, box2(z0, y0, m - 0.03, 2.72)); pane(p, box2(m + 0.03, y0, z1, 2.72));
-          if (!glow) { p.line("#c9ced1", 0.03, [[m - 0.09, 1.3], [m - 0.09, 2.1]]); p.line("#c9ced1", 0.03, [[m + 0.09, 1.3], [m + 0.09, 2.1]]); }
-        }
-      } else pane(p, [[4.3, 1.5], [5.3, 1.46], [5.2, 2.55], [4.9, 2.76], [4.3, 2.76]]);
-      if (glow) { p.disc(RED, -5.62, 1.1, 0.05, 0.2); return; }
-      const tx = kerb ? 2.0 : 1.5;
-      p.text("Trans", "#ffd51f", tx, 1.22, 0.66, { font: ITALIC, outline: "#145a2a" }); p.text("METRO BANDUNG", "#ffffff", tx - 0.03, 0.8, 0.2);
-      p.line("#0f3f94", 0.02, [[-5.6, 0.62], [5.6, 0.62]]);
-      for (const z of [-5, -2, 1, 2.2, 3.9]) p.line("rgba(10,30,70,.45)", 0.015, [[z, 0.45], [z, 1.55]]);
-      for (const z of [-4.6, -1.6, 1.2]) p.rect("rgba(8,24,60,.35)", z - 0.28, 0.66, 0.56, 0.02);
+        // The high-platform door amidships, as used at the raised shelters.
+        if (!glow) p.rect("#0e1317", -1.32, 0.86, 1.72, 1.9);
+        pane(p, box2(-1.24, 0.92, -0.5, 2.66)); pane(p, box2(-0.42, 0.92, 0.32, 2.66));
+        if (!glow) for (const z of [-0.58, -0.34]) p.line("#c9ced1", 0.03, [[z, 1.3], [z, 2.05]]);
+      } else pane(p, box2(-1.34, 1.58, 0.42, 2.62));
+      pane(p, [[3.1, 1.46], [3.95, 1.4], [3.84, 2.42], [3.55, 2.6], [3.1, 2.6]]);
+      if (glow) { p.disc(RED, -4.22, 1.1, 0.05, 0.18); return; }
+      mjtLogo(p, kerb ? 1.78 : 0.86, 1.06, 0.62, MJT.ink, kerb ? -1 : 1);
+      p.text("#KamiBertransformasi", "#ffffff", -2.75, 1.2, 0.2, { font: ITALIC, max: 2.5 }); p.text("#NaikBusKerenPisan", "#ffffff", -2.75, 2.84, 0.13, { max: 2.2 });
+      for (const z of [-3.6, -1.5, 1.9, 3.4]) p.line("rgba(20,40,70,.25)", 0.013, [[z, 0.45], [z, 1.45]]);
     },
     front(p) {
-      if (!p.glow) { p.rect("#1a74cf", -1.4, 0, 2.8, 3.4); p.poly("#1652b8", [[-1.4, 0], [1.4, 0], [1.4, 0.72], [0, 0.6], [-1.4, 0.72]]); p.poly("#0b0f12", [[-1.2, 1.28], [1.2, 1.28], [1.16, 2.95], [-1.16, 2.95]]); }
-      else p.rect("#000", -1.4, 0, 2.8, 3.4);
-      pane(p, [[-1.1, 1.4], [1.1, 1.4], [1.05, 2.62], [-1.05, 2.62]], "#2a2414");
-      p.rect("#050505", -0.85, 2.68, 1.7, 0.24); p.text("CIBIRU - CIBEUREUM", "#ff9d1f", 0, 2.8, 0.17, { max: 1.6 });
-      if (!p.glow) { p.line("#0b0f12", 0.03, [[-0.6, 1.36], [0.1, 1.75]]); p.line("#0b0f12", 0.03, [[0.3, 1.36], [0.95, 1.75]]); p.rect("#10151a", -0.62, 0.86, 1.24, 0.13); p.disc("#cfd4d7", 0, 1.1, 0.13, 0.09); p.rect("#0e1317", -0.9, 0.46, 1.8, 0.16); }
-      lamps(p, LAMP, 0.9, 0.95, 0.24, 0.13); lamps(p, AMBER, 1.1, 0.72, 0.08, 0.05); if (!p.glow) plate(p, 0.54, "D 7512 AB");
+      if (!p.glow) { p.rect(MJT.white, -1.3, 0, 2.6, 3.3); p.poly(MJT.blue, [[-1.3, 0], [1.3, 0], [1.3, 0.62], [0, 0.5], [-1.3, 0.62]]); p.poly("#0b0f12", [[-1.1, 1.3], [1.1, 1.3], [1.05, 2.88], [-1.05, 2.88]]); }
+      else p.rect("#000", -1.3, 0, 2.6, 3.3);
+      pane(p, [[-1.02, 1.4], [1.02, 1.4], [0.97, 2.52], [-0.97, 2.52]], "#2a2414");
+      p.rect("#050505", -0.82, 2.58, 1.64, 0.22); p.text("LEUWIPANJANG - DAGO", "#ff9d1f", 0, 2.69, 0.15, { max: 1.55 });
+      if (!p.glow) { p.line("#0b0f12", 0.03, [[-0.55, 1.36], [0.1, 1.72]]); p.line("#0b0f12", 0.03, [[0.28, 1.36], [0.88, 1.72]]); mjtLogo(p, -0.24, 1.1, 0.42); p.rect("#1a2026", -0.62, 0.74, 1.24, 0.16); }
+      lamps(p, LAMP, 0.84, 0.92, 0.22, 0.12); lamps(p, AMBER, 1.0, 0.7, 0.08, 0.05); if (!p.glow) plate(p, 0.52, "D 7412 AF");
     },
     back(p) {
-      if (!p.glow) { p.rect("#1b7fd2", -1.4, 0, 2.8, 3.4); p.poly("#3f9a35", [[-1.4, 0], [1.4, 0], [1.4, 0.9], [0.2, 0.55], [-1.4, 1.0]]); } else p.rect("#000", -1.4, 0, 2.8, 3.4);
-      pane(p, box2(-1, 1.95, 1, 2.75)); if (!p.glow) { p.text("Trans", "#ffd51f", 0, 1.6, 0.42, { font: ITALIC, outline: "#145a2a" }); p.text("METRO BANDUNG", "#fff", 0, 1.3, 0.14); for (let i = 0; i < 5; i++) p.rect("#123f80", -0.7, 0.75 + i * 0.08, 1.4, 0.03); plate(p, 0.55, "D 7512 AB"); }
-      for (const s of [-1, 1]) { p.rect(RED, s * 1.08 - 0.07, 1.05, 0.14, 0.4); p.rect(AMBER, s * 1.08 - 0.07, 0.88, 0.14, 0.14); }
+      if (!p.glow) { p.rect(MJT.blue, -1.3, 0, 2.6, 3.3); p.rect(MJT.navy, -1.3, 0, 2.6, 0.62); } else p.rect("#000", -1.3, 0, 2.6, 3.3);
+      pane(p, box2(-0.92, 1.85, 0.92, 2.62)); if (!p.glow) { mjtLogo(p, -0.28, 1.5, 0.48, "#ffffff"); for (let i = 0; i < 5; i++) p.rect(MJT.navy, -0.65, 0.78 + i * 0.07, 1.3, 0.03); plate(p, 0.52, "D 7412 AF"); }
+      for (const s of [-1, 1]) { p.rect(RED, s * 1.0 - 0.07, 1.0, 0.14, 0.38); p.rect(AMBER, s * 1.0 - 0.07, 0.84, 0.14, 0.13); }
     },
   };
 }
@@ -353,9 +356,9 @@ export function createFleet(mobile: boolean, patch: (m: THREE.Material) => void)
     { paint: "#111316", jacket: "#e98a1d", helmet: "#111316", trousers: "#2a2d33", box: "#e98a1d" }, { paint: "#7d1f2c", jacket: "#30506b", helmet: "#c9a227", trousers: "#20242c" },
   ];
   const fleet: Record<Kind, Template[]> = {
-    brt: [make(bus(), 150)],
+    brt: [make(bus(), 190)],
     bandros: ([["#1f86c9", "#14598c"], ["#c9252b", "#8a161c"], ["#8d6fc4", "#5f4694"], ["#e8c22e", "#b08a12"], ["#2fa79b", "#1c716a"]] as P2s).map(([a, b]) => make(bandros(a, b), 150)),
-    angkot: [angkot("#0e7a49", "#f2b21c", "#f5f5f0", "ST. HALL - DAGO"), angkot("#0e7a49", "#eceee9", "#0e7a49", "ABDUL MUIS - DAGO"), angkot("#0f6f45", "#58a9dc", "#f2c21c", "CISITU - TEGALLEGA"), angkot("#14804c", "#14804c", "#ee7b22", "KALAPA - LEDENG"), angkot("#0e7a49", "#b4d46a", "#0e7a49", "CICAHEUM - LEDENG")].map(d => make(d, 190)),
+    angkot: [angkot("#0e7a49", "#f2b21c", "#f5f5f0", "ST. HALL - DAGO"), angkot("#0e7a49", "#eceee9", "#0e7a49", "ABDUL MUIS - DAGO"), angkot("#0f6f45", "#58a9dc", "#f2c21c", "CISITU - TEGALLEGA"), angkot("#14804c", "#14804c", "#ee7b22", "KALAPA - LEDENG"), angkot("#0e7a49", "#b4d46a", "#0e7a49", "CICAHEUM - LEDENG"), angkot("#1f45c4", "#f5f7f8", "#3fae49", "FEEDER METRO JABAR TRANS")].map(d => make(d, 190)),
     mpv: PAINTS.slice(0, 6).map(c => make(carDesign(c, true), 170)), hatch: [PAINTS[4], PAINTS[0], PAINTS[6], "#e0a21a", PAINTS[3]].map(c => make(carDesign(c, false), 170)),
     truck: [make(truck("#e2a81c", "#2c6e4f"), 140), make(truck("#e9ebeb", "#2b5fa3"), 140), make(truck("#c23b2b", "#8a5a33"), 140)],
     bike: looks.map(l => ({ geometry: scooter(l), material: bikeMat })),

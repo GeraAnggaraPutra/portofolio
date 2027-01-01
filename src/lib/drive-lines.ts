@@ -46,6 +46,16 @@ export const WAYPOINT = say("Siap, urang ka ditu!", "Siap, kita ke sana!");
 export const WAYPOINT_DONE = say("Tos dugi ka tanda, A!", "Sudah sampai di tanda, Kak!");
 
 export const MISSION_TEXT: Record<string, Line> = {
+  "Jembatan Pasupati": say("Ngalangkung jembatan Pasupati", "Lewat jembatan Pasupati"),
+  "Taman Film": say("Lalajo pilem di Taman Film", "Nonton film di Taman Film"),
+  "Taman Pasopati": say("Poto di Taman Jomblo", "Foto di Taman Jomblo"),
+  "Taman Gasibu": say("Lumpat isuk di Gasibu", "Lari pagi di Gasibu"),
+  "Taman Monumen Perjuangan": say("Ningali Monumen Perjuangan", "Lihat Monumen Perjuangan"),
+  "Taman Lansia": say("Reureuh di Taman Lansia", "Istirahat di Taman Lansia"),
+  "Taman Maung Bandung": say("Poto jeung Maung Bandung", "Foto bareng patung Maung Bandung"),
+  "Tugu PERSIB": say("Hirup Persib! Ka Tugu Persib", "Hidup Persib! Ke Tugu Persib"),
+  "Hutan Kota Babakan Siliwangi": say("Néangan hawa seger di Baksil", "Cari udara segar di Babakan Siliwangi"),
+  "Taman Lalu Lintas Ade Irma Suryani": say("Nganteur budak ka Taman Lalu Lintas", "Antar anak ke Taman Lalu Lintas"),
   "Taman Tegalega": say("Ulin ka Taman Tegallega", "Main ke Taman Tegallega"),
   "Kembang Dago": say("Meser kembang di Dago", "Beli bunga di Dago"),
   "Masjid Raya Bandung": say("Solat heula di Masjid Raya", "Salat dulu di Masjid Raya"),

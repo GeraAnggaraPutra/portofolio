@@ -5,6 +5,7 @@ import { Cloud, CloudRain, Headphones, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DriveApi, DriveCrash, DriveHud, DriveInput, DriveSign, TimeKey, WeatherKey } from "@/lib/drive-engine";
 import type { Line } from "@/lib/drive-lines";
+import { loadSave, PAINTS, rankOf, RANKS, type Save } from "@/lib/drive-progress";
 
 const tracks = [
   {src:"/drive/senja.mp3",title:"Senja Bandung"},
@@ -39,6 +40,9 @@ export function DriveGame() {
   const [shot, setShot] = useState<string | null>(null);
   const snap = (side: "north" | "south") => { const url = api.current?.photo(side); if (url) { setShot(url); api.current?.setHold(true); } };
   const closeShot = () => { setShot(null); api.current?.setHold(false); };
+  const [saved, setSaved] = useState<Save | null>(null);
+  useEffect(() => setSaved(loadSave()), []);
+  const save = hud && started ? hud.save : saved;
   const [feel, setFeel] = useState(FEELS[0][0]);
   useEffect(() => { try { const v = localStorage.getItem("drive-steer"); if (v && FEELS.some(f => f[0] === v)) setFeel(v); } catch { /* storage blocked */ } }, []);
   useEffect(() => { if (ready) api.current?.setSteer(FEELS.find(f => f[0] === feel)![2]); }, [feel, ready]);
@@ -228,7 +232,9 @@ export function DriveGame() {
           <div className={`${chat && !crash ? "hidden min-[1320px]:flex" : "flex"} max-w-full items-center gap-3 rounded-2xl bg-[#0d1016]/60 px-4 py-2 backdrop-blur-md [@media(hover:none)]:mr-20 [@media(hover:none)]:max-w-[calc(100%-5rem)]`}>
             <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#ff8a2a] text-xs font-bold text-[#1a0d02]">!</span>
             <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-bold">{hud.mission.su}</p>
+              <p className="flex items-center gap-2 text-sm font-bold"><span className="truncate">{hud.mission.su}</span>
+                <span className={`shrink-0 font-[family-name:var(--font-plex-mono)] text-xs tabular-nums ${hud.left > 0 ? "text-[#ffd27a]" : "opacity-50"}`} title="Sésa waktu pikeun tilu béntang">★★★ {hud.left > 0 ? `${Math.floor(hud.left / 60)}:${String(hud.left % 60).padStart(2, "0")}` : "béak"}</span>
+                {hud.combo > 1 && <span className="shrink-0 rounded-full bg-[#ff8a2a] px-1.5 text-xs text-[#1a0d02]" title="Runtuyan tanpa nabrak">×{hud.combo}</span>}</p>
               <p className="truncate text-[0.72rem] italic opacity-70">{hud.mission.id} · {hud.distance} m{hud.waypoint ? " · tanda aktif" : ""}</p>
             </div>
           </div>
@@ -382,6 +388,7 @@ export function DriveGame() {
             </label>
 
           </div>
+          {save && <Progress save={save} places={api.current?.places ?? []} onPaint={i => { api.current?.setPaint(i); setHud(h => h && { ...h, save: { ...h.save, paint: i } }); }} />}
           <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} />
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <button onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Teraskeun</button>
@@ -409,6 +416,7 @@ export function DriveGame() {
             </div>
           ) : (
             <div className="drive-rise pointer-events-auto flex flex-col items-center">
+              {save && save.xp > 0 && <p className="text-sm font-semibold">{RANKS[rankOf(save.xp)].name} · <span className="text-[#ffb15e]">{save.points} poin</span> · {save.trips} anteuran · {save.stamps.length} cap</p>}
               <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} />
               <button onClick={start} autoFocus className="group mt-7 rounded-full bg-[#ff8a2a] px-9 py-4 text-lg font-extrabold tracking-tight text-[#1a0d02] shadow-[0_12px_50px_rgba(255,138,42,.45)] transition hover:scale-[1.03] hover:brightness-110">
                 Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
@@ -434,6 +442,27 @@ function RoadSign({ sign }: { sign: DriveSign }) {
         <p className="truncate text-lg font-extrabold tracking-tight">{sign.text}</p>
       </div>
       {sign.dist > 0 && <span className="font-[family-name:var(--font-plex-mono)] text-lg font-bold tabular-nums">{sign.dist >= 1000 ? `${(sign.dist / 1000).toFixed(1)} km` : `${sign.dist} m`}</span>}
+    </div>
+  );
+}
+
+/** Rank, paint shop and the city stamp book, shown while resting. */
+function Progress({ save, places, onPaint }: { save: Save; places: string[]; onPaint(i: number): void }) {
+  const rank = rankOf(save.xp), next = RANKS[rank + 1], done = next ? (save.xp - RANKS[rank].at) / (next.at - RANKS[rank].at) : 1;
+  return (
+    <div className="mt-5 w-[min(560px,calc(100vw-2.5rem))] rounded-2xl bg-[#0d1016]/60 p-4 text-left">
+      <div className="flex items-baseline justify-between gap-3"><b className="text-lg tracking-tight">{RANKS[rank].name}</b><span className="text-xs opacity-75">{next ? `${next.at - save.xp} deui ka ${next.name}` : "Pangkat pangluhurna"} · {save.trips} anteuran</span></div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#f5f3ee]/15"><div className="h-full bg-[#ff8a2a]" style={{ width: `${Math.min(1, done) * 100}%` }} /></div>
+      <div role="radiogroup" aria-label="Warna motor" className="mt-3 flex flex-wrap items-center gap-2 text-xs"><span className="mr-1 opacity-75">Warna motor</span>
+        {PAINTS.map(([name, hex], i) => (
+          <button key={name} role="radio" aria-checked={save.paint === i} aria-label={i > rank ? `${name}, kabuka di pangkat ${RANKS[i].name}` : name} title={i > rank ? `Kabuka di pangkat ${RANKS[i].name}` : name} disabled={i > rank} onClick={() => onPaint(i)}
+            className="grid size-9 place-items-center rounded-full border-2 border-[#f5f3ee]/25 text-[0.7rem] aria-checked:border-[#ffb15e] disabled:opacity-35" style={{ background: hex }}>{i > rank ? "🔒" : ""}</button>
+        ))}
+      </div>
+      <p className="mt-3 text-xs opacity-75">Buku cap · {save.stamps.length}/{places.length}</p>
+      <ul className="mt-1.5 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto text-[0.68rem] font-semibold">
+        {places.map(n => { const got = save.stamps.includes(n); return <li key={n} className={`rounded-full px-2 py-0.5 ${got ? "bg-[#ffb15e] text-[#1a0d02]" : "border border-[#f5f3ee]/20 opacity-55"}`}>{got ? "✓ " : ""}{n}</li>; })}
+      </ul>
     </div>
   );
 }
