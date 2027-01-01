@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { shatter, solveLimb, stepBodies } from "../src/lib/drive-physics.ts";
+import { laneOffset, shatter, solveLimb, stepBodies } from "../src/lib/drive-physics.ts";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -38,4 +38,11 @@ test("pieces fall, stay above the ground and come to rest", () => {
     assert.ok(b.velocity.length() < 0.5, `still moving at ${b.velocity.length()}`);
     assert.ok(Number.isFinite(b.position.x + b.position.y + b.position.z));
   }
+});
+
+test("lanes cover the whole carriageway and never cross into oncoming traffic", () => {
+  const offsets = (w, one) => [...new Set(Array.from({ length: 40 }, (_, i) => +laneOffset(w, one, i / 40).toFixed(3)))];
+  assert.deepEqual(offsets(13, true), [4.875, 1.625, -1.625, -4.875]); // Jl. Asia Afrika: four lanes, kerb to kerb
+  assert.ok(offsets(13, false).length === 2 && offsets(13, false).every(o => o > 1));
+  assert.deepEqual(offsets(5, false), [1.25]);
 });

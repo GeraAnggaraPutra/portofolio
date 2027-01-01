@@ -1,6 +1,4 @@
-import { voiceFiles } from "./drive-voices";
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -12,7 +10,12 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { createAudio, type DriveAudio } from "./drive-audio";
 import * as L from "./drive-lines";
-import { shatter, solveLimb, stepBodies, type Body } from "./drive-physics";
+import { blobTex, canvasTex, colored, merge, mulberry32, noiseMaps, setFogChunks, volumetricFire } from "./three-kit";
+import { laneOffset, shatter, solveLimb, stepBodies, type Body } from "./drive-physics";
+import { createAlunSign, createJpo, JPO, type JpoSide } from "./drive-landmarks";
+import { SPOKEN_CHATTER, spokenFor } from "./drive-voices";
+import { ghostGeometry, GHOSTS, type GhostKind } from "./drive-ghosts";
+import { createFleet, LENGTH, RADIUS, shell, standing, type Kind } from "./drive-vehicles";
 
 /**
  * "Ngurilingan Bandung": ride a motorbike around central Bandung.
@@ -28,7 +31,7 @@ export type DriveSign = { dir: "L" | "R" | "S" | "U"; text: string; dist: number
 export type DriveHud = {
   speed: number; street: string; points: number; clock: string;
   mission: L.Line; place: string; distance: number; sign: DriveSign | null; waypoint: boolean;
-  onFoot: boolean; canWalk: boolean; shop: boolean;
+  onFoot: boolean; canWalk: boolean; shop: boolean; photo: boolean;
   toast: L.Line; toastId: number; chat: L.Chat | null; chatId: number;
 };
 export type DriveCrash = (L.Chat & { options: L.CrashOption[] }) | null;
@@ -41,6 +44,8 @@ export type DriveApi = {
   drawMap(c: HTMLCanvasElement): void; mapClick(c: HTMLCanvasElement, px: number, py: number): void; clearWaypoint(): void;
   horn(): void; setSteer(gain: number): void;
   toggleWalk(): void; buyFlower(): void;
+  /** A framed JPEG in front of the JPO wall on that side, or null when not under the bridge. */
+  photo(side: JpoSide): string | null;
 };
 type Opts = {
   host: HTMLDivElement; minimap: HTMLCanvasElement; time: TimeKey; weather: WeatherKey;
@@ -74,9 +79,6 @@ const MISSIONS: { name: string; text: string; place: string; green?: boolean; ro
 ];
 
 // ---------- helpers ----------
-function mulberry32(a: number) {
-  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
 const rand = mulberry32(1810);
 const pick = <T,>(a: readonly T[]) => a[Math.floor(rand() * a.length)];
 const wait = () => new Promise<void>(r => setTimeout(r, 16));
@@ -84,29 +86,12 @@ const lerpAngle = (a: number, b: number, k: number) => { const d = ((((b - a + M
 const C = (h: string) => new THREE.Color(h);
 const short = (n: string) => n.replace(/^Jalan /, "Jl. ");
 
-function colored(g: THREE.BufferGeometry, c: string | THREE.Color) {
-  const col = typeof c === "string" ? new THREE.Color(c) : c;
-  const n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = col.r; a[i * 3 + 1] = col.g; a[i * 3 + 2] = col.b; }
-  g.setAttribute("color", new THREE.BufferAttribute(a, 3));
-  return g;
-}
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: string, ry = 0) =>
   colored(new THREE.BoxGeometry(w, h, d).rotateY(ry).translate(x, y, z), c);
 const rbox = (w: number, h: number, d: number, x: number, y: number, z: number, c: string, r = 0.2) =>
   colored(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - 0.01, h / 2 - 0.01, d / 2 - 0.01)).translate(x, y, z), c);
 const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, c: string, seg = 10) =>
   colored(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z), c);
-function merge(parts: THREE.BufferGeometry[]) {
-  // Keep only attributes every part has, so mixed sources (ribbons, boxes, extrusions) merge.
-  const common = Object.keys(parts[0].attributes).filter(k => parts.every(p => k in p.attributes));
-  for (const p of parts) for (const k of Object.keys(p.attributes)) if (!common.includes(k)) p.deleteAttribute(k);
-  if (parts.some(p => !p.index)) parts = parts.map(p => { if (!p.index) return p; const n = p.toNonIndexed(); p.dispose(); return n; });
-  const g = mergeGeometries(parts, false);
-  if (!g) throw new Error("merge failed");
-  parts.forEach(p => p.dispose());
-  return g;
-}
 function pointInPoly(x: number, z: number, p: XZ[]) {
   let inside = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
@@ -138,12 +123,6 @@ class Grid<T> {
 }
 
 // ---------- textures ----------
-function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat = true) {
-  const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d")!);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
 function facadeTextures() {
   const lit: [number, number][] = [];
   const map = canvasTex(256, 256, g => {
@@ -171,22 +150,30 @@ function facadeTextures() {
   });
   return { map, emissive };
 }
-/** Dutch-colonial facade: tall arched windows, pilasters and a cornice line. */
+/**
+ * Bandung art deco (Schoemaker, Aalbers): cream render, ribbon windows with rounded ends wrapped by projecting
+ * bands, fine horizontal reeding and a stepped vertical fin every bay. One tile is 16 x 14 m, four storeys.
+ */
 function heritageTextures() {
-  const draw = (g: CanvasRenderingContext2D, glow: boolean) => {
-    g.fillStyle = glow ? "#000" : "#ffffff"; g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-      const x = i * 128 + 34, y = j * 128 + 22;
+  const S = 512, draw = (g: CanvasRenderingContext2D, glow: boolean) => {
+    g.fillStyle = glow ? "#000" : "#ffffff"; g.fillRect(0, 0, S, S);
+    for (let j = 0; j < 4; j++) {
+      const y = j * 128;
       if (!glow) {
-        g.fillStyle = "#e9e1d0"; g.fillRect(i * 128 + 8, j * 128 + 4, 10, 118); // pilaster
-        g.fillStyle = "#d9cfba"; g.fillRect(i * 128 + 4, j * 128 + 112, 124, 8); // cornice
+        g.fillStyle = "#d8d0be"; for (let k = 0; k < 4; k++) g.fillRect(0, y + 100 + k * 7, S, 2); // reeding under the sill
+        g.fillStyle = "#f6f1e4"; g.fillRect(0, y + 14, S, 8); g.fillStyle = "#b7ad98"; g.fillRect(0, y + 22, S, 4); g.fillStyle = "#f6f1e4"; g.fillRect(0, y + 90, S, 7); g.fillStyle = "#b7ad98"; g.fillRect(0, y + 97, S, 3);
       }
-      g.fillStyle = glow ? ((i + j) % 2 ? "#ffd38a" : "#000") : "#3c4652";
-      g.beginPath(); g.moveTo(x, y + 80); g.lineTo(x, y + 26); g.arc(x + 30, y + 26, 30, Math.PI, 0); g.lineTo(x + 60, y + 80); g.closePath(); g.fill();
-      if (!glow) { g.fillStyle = "#e9e1d0"; g.fillRect(x + 28, y, 4, 80); g.fillRect(x, y + 44, 60, 3); g.fillStyle = "#cfc5b0"; g.fillRect(x - 6, y + 80, 72, 6); }
+      for (let i = 0; i < 2; i++) {
+        const x = i * 256 + 34, w = 196, lit = (i * 3 + j * 5) % 4 < 2;
+        g.fillStyle = glow ? (lit ? "#ffcf86" : "#000") : "#35434d"; g.beginPath(); g.roundRect(x, y + 28, w, 60, 26); g.fill();
+        if (!glow) { g.save(); g.clip(); g.fillStyle = "#5d7480"; g.beginPath(); g.moveTo(x + 30, y + 88); g.lineTo(x + 82, y + 28); g.lineTo(x + 122, y + 28); g.lineTo(x + 70, y + 88); g.fill(); g.restore(); }
+        g.fillStyle = glow ? "#000" : "#efe9da"; for (let k = 1; k < 7; k++) g.fillRect(x + k * w / 7 - 1.5, y + 28, 3, 60); g.fillRect(x, y + 46, w, 2.5);
+        if (!glow) { g.strokeStyle = "#cfc6b2"; g.lineWidth = 4; g.beginPath(); g.roundRect(x, y + 28, w, 60, 26); g.stroke(); }
+      }
     }
+    if (!glow) for (const x of [0, 256]) { g.fillStyle = "#e9e1ce"; g.fillRect(x - 13, 0, 26, S); g.fillStyle = "#c9bfa9"; for (const d of [-13, -5, 3, 11]) g.fillRect(x + d, 0, 2, S); }
   };
-  return { map: canvasTex(256, 256, g => draw(g, false)), emissive: canvasTex(256, 256, g => draw(g, true)) };
+  return { map: canvasTex(S, S, g => draw(g, false)), emissive: canvasTex(S / 2, S / 2, g => { g.scale(0.5, 0.5); draw(g, true); }) };
 }
 /** Modern block: continuous glass bands with mullions. */
 function modernTextures() {
@@ -222,94 +209,11 @@ function labelTex(text: string, bg: string, fg = "#ffffff", w = 512, h = 112) {
     g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, w / 2, h / 2 + 2, w - 36);
   }, false);
 }
-const blobTex = () => canvasTex(128, 128, g => {
-  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, "rgba(255,214,150,1)"); gr.addColorStop(0.5, "rgba(255,190,110,.35)"); gr.addColorStop(1, "rgba(255,180,100,0)");
-  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-}, false);
 
 // ---------- vehicles and people ----------
-type Kind = "hatch" | "mpv" | "angkot" | "truck" | "bike" | "brt" | "bandros";
-type Parts = { body: THREE.BufferGeometry[]; lights: THREE.BufferGeometry[]; tail: THREE.BufferGeometry[]; wheels: [number, number, number, number, number][] };
-const GLASS = "#1c2631", TRIM = "#222326", SKIN = ["#8d5b3e", "#a8714f", "#6f4630", "#c08a64"];
-const CAR_COLORS = ["#d93a2b", "#f2f2f2", "#1d1d1f", "#9aa3ad", "#2d5aa8", "#c9c3b6", "#7a1f2b", "#3f6f58", "#e7e3da", "#5b6470", "#f2f2f2", "#1d1d1f"];
-const ANGKOT = [["#2f8f5b", "#f4d03f"], ["#3b7dd8", "#f2f2f2"], ["#e8e8e8", "#2f8f5b"], ["#e67e22", "#2c3e50"], ["#8e44ad", "#f2f2f2"], ["#f1c40f", "#2f8f5b"], ["#c0392b", "#f2f2f2"]];
-const JACKETS = ["#2fa84f", "#2fa84f", "#1d1d1f", "#2c3e50", "#c0392b", "#f2f2f2", "#7f8c8d", "#e67e22", "#2fa84f"];
-const HELMETS = ["#f2f2f2", "#111111", "#c0392b", "#2d5aa8", "#2fa84f", "#f1c40f"];
+const SKIN = ["#8d5b3e", "#a8714f", "#6f4630", "#c08a64"];
 
-/** A rider sitting on a bike (local frame: bike faces +z). */
-function riderParts(jacket: string, helmet: string, y = 0.85, z = -0.15, passenger = false) {
-  const p = [
-    box(0.42, 0.6, 0.28, 0, y + 0.42, z, jacket),
-    box(0.36, 0.22, 0.5, 0, y + 0.06, z + 0.12, "#2b2f38"),
-    box(0.12, 0.42, 0.12, -0.16, y - 0.2, z + 0.32, "#2b2f38"), box(0.12, 0.42, 0.12, 0.16, y - 0.2, z + 0.32, "#2b2f38"),
-    colored(new THREE.SphereGeometry(0.2, 10, 8).translate(0, y + 0.92, z + 0.02), helmet),
-    box(0.1, 0.1, 0.5, -0.24, y + 0.5, z + 0.28, jacket), box(0.1, 0.1, 0.5, 0.24, y + 0.5, z + 0.28, jacket),
-  ];
-  if (passenger) p.push(box(0.4, 0.55, 0.26, 0, y + 0.4, z - 0.45, pick(JACKETS)), colored(new THREE.SphereGeometry(0.18, 8, 6).translate(0, y + 0.86, z - 0.45), pick(HELMETS)));
-  return p;
-}
-const bikeFrame = (color: string) => [
-  box(0.28, 0.38, 1.35, 0, 0.55, 0, color), box(0.3, 0.12, 0.62, 0, 0.82, -0.2, TRIM),
-  box(0.22, 0.5, 0.18, 0, 0.82, 0.58, color), box(0.62, 0.05, 0.05, 0, 1.08, 0.5, TRIM),
-];
-function vehicleParts(kind: Kind, color: string, accent = "#f2f2f2"): Parts {
-  const p: Parts = { body: [], lights: [], tail: [], wheels: [] };
-  const lamp = (w: number, h: number, x: number, y: number, z: number, tail = false) => (tail ? p.tail : p.lights).push(box(w, h, 0.06, x, y, z, tail ? "#ff2a2a" : "#fff4d6"));
-  if (kind === "bike") {
-    p.body.push(...bikeFrame(color), ...riderParts(pick(JACKETS), pick(HELMETS), 0.85, -0.12, rand() < 0.3));
-    lamp(0.16, 0.12, 0, 0.9, 0.68); lamp(0.14, 0.08, 0, 0.8, -0.72, true);
-    p.wheels.push([0, 0.3, 0.6, 0.3, 0.1], [0, 0.3, -0.58, 0.3, 0.1]);
-    return p;
-  }
-  if (kind === "brt" || kind === "bandros") {
-    const l = kind === "brt" ? 11.5 : 9.5, w = 2.5;
-    if (kind === "brt") {
-      p.body.push(rbox(w, 2.6, l, 0, 1.75, 0, color, 0.3), box(w + 0.02, 0.9, l - 1.4, 0, 2.25, -0.4, GLASS), box(w * 0.94, 1.3, 0.05, 0, 2.0, l / 2 + 0.01, GLASS),
-        box(w + 0.03, 0.3, l + 0.02, 0, 1.0, 0, accent), box(w * 0.7, 0.3, l * 0.6, 0, 3.2, 0, "#d9d9d9"));
-    } else {
-      // Bandros: the open-top double-decker tour bus.
-      p.body.push(rbox(w, 2.0, l, 0, 1.45, 0, color, 0.25), box(w + 0.02, 0.8, l - 1.2, 0, 1.75, -0.3, GLASS), box(w * 0.94, 1.0, 0.05, 0, 1.6, l / 2 + 0.01, GLASS),
-        box(w, 0.15, l, 0, 2.52, 0, accent), box(0.08, 0.9, l, -w / 2 + 0.04, 2.95, 0, accent), box(0.08, 0.9, l, w / 2 - 0.04, 2.95, 0, accent),
-        box(w, 0.9, 0.08, 0, 2.95, -l / 2 + 0.04, accent), box(w, 0.5, 0.08, 0, 2.75, l / 2 - 0.04, accent));
-      for (let r = 0; r < 6; r++) for (const s of [-1, 1]) {
-        const z = -l / 2 + 1.2 + r * 1.35;
-        p.body.push(box(0.9, 0.45, 0.5, s * 0.6, 2.85, z, "#7b3f2a"));
-        if (rand() < 0.75) p.body.push(box(0.4, 0.45, 0.25, s * 0.6, 3.25, z, pick(JACKETS)), colored(new THREE.SphereGeometry(0.16, 8, 6).translate(s * 0.6, 3.62, z), pick(["#1a1a1a", "#1a1a1a", "#d35400", "#2c3e50", "#ecf0f1"])));
-      }
-    }
-    for (const s of [-1, 1]) { lamp(0.4, 0.22, s * 0.85, 0.85, l / 2 + 0.02); lamp(0.3, 0.4, s * 1.0, 1.0, -l / 2 - 0.02, true); }
-    for (const s of [-1, 1]) for (const z of [l / 2 - 1.9, -l / 2 + 2.2]) p.wheels.push([s * (w / 2 - 0.1), 0.5, z, 0.5, 0.32]);
-    return p;
-  }
-  const [w, l] = { hatch: [1.72, 3.8], mpv: [1.78, 4.4], angkot: [1.62, 4.0], truck: [1.9, 5.0] }[kind];
-  if (kind === "hatch" || kind === "mpv") {
-    const bh = kind === "mpv" ? 0.74 : 0.64, cl = kind === "mpv" ? 2.9 : 2.0, ch = kind === "mpv" ? 0.74 : 0.62;
-    const cz = -0.25 + cl / 2, top = 0.3 + bh;
-    p.body.push(rbox(w, bh, l, 0, 0.3 + bh / 2, 0, color, 0.24), rbox(w * 0.88, ch, cl, 0, top + ch / 2 - 0.05, -0.25, color, 0.2),
-      box(w * 0.9, ch * 0.6, cl - 0.2, 0, top + ch * 0.45, -0.25, GLASS), box(w * 0.8, ch * 0.62, 0.05, 0, top + ch * 0.42, cz + 0.01, GLASS),
-      rbox(w * 1.03, 0.26, 0.28, 0, 0.44, l / 2 - 0.08, TRIM, 0.1), rbox(w * 1.03, 0.26, 0.28, 0, 0.44, -l / 2 + 0.08, TRIM, 0.1),
-      box(0.52, 0.13, 0.03, 0, 0.47, l / 2 + 0.07, "#101010"), box(0.52, 0.13, 0.03, 0, 0.62, -l / 2 - 0.02, "#101010"),
-      box(0.16, 0.11, 0.22, -w / 2 - 0.06, top + 0.12, cz - 0.15, color), box(0.16, 0.11, 0.22, w / 2 + 0.06, top + 0.12, cz - 0.15, color),
-      box(w * 1.01, 0.1, l * 0.62, 0, 0.36, 0, "#2a2a2a"), box(w * 0.5, 0.04, 0.6, 0, 0.3 + bh + 0.005, l / 2 - 0.55, color));
-    for (const s of [-1, 1]) { lamp(0.44, 0.14, s * 0.55, 0.3 + bh * 0.8, l / 2 + 0.01); lamp(0.38, 0.16, s * 0.6, 0.3 + bh * 0.8, -l / 2 - 0.01, true); }
-  } else if (kind === "angkot") {
-    p.body.push(rbox(w, 1.5, l, 0, 1.08, 0, color, 0.16), box(w + 0.03, 0.2, l + 0.02, 0, 0.95, 0, accent),
-      box(w + 0.02, 0.5, l - 1.3, 0, 1.48, -0.45, GLASS), box(w * 0.9, 0.55, 0.05, 0, 1.45, l / 2 + 0.01, GLASS),
-      box(w * 1.02, 0.24, 0.22, 0, 0.42, l / 2, TRIM), box(w * 0.7, 0.1, 1.4, 0, 1.88, -0.6, TRIM));
-    for (const s of [-1, 1]) { lamp(0.36, 0.2, s * 0.52, 0.78, l / 2 + 0.02); lamp(0.26, 0.3, s * 0.62, 0.9, -l / 2 - 0.01, true); }
-  } else {
-    p.body.push(box(w, 1.45, 1.7, 0, 1.12, l / 2 - 0.85, color), box(w * 0.92, 0.6, 0.05, 0, 1.45, l / 2 + 0.01, GLASS),
-      box(w + 0.08, 2.2, l - 1.9, 0, 1.6, -0.9, "#efede8"), box(w + 0.1, 0.25, l, 0, 0.5, 0, TRIM));
-    for (const s of [-1, 1]) { lamp(0.36, 0.2, s * 0.6, 0.8, l / 2 + 0.02); lamp(0.26, 0.26, s * 0.8, 0.8, -l / 2 + 0.02, true); }
-  }
-  const r = kind === "truck" ? 0.45 : 0.33;
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.wheels.push([sx * (w / 2 - 0.04), r, sz * (l / 2 - (kind === "truck" ? 1.0 : 0.75)), r, 0.24]);
-  return p;
-}
 const wheelGeo = (r: number, w: number) => colored(new THREE.CylinderGeometry(r, r, w, 14).rotateZ(Math.PI / 2), "#151515");
-const RADIUS: Record<Kind, number> = { bike: 0.7, hatch: 1.6, mpv: 1.7, angkot: 1.7, truck: 2.2, brt: 3.4, bandros: 3.0 };
-const LENGTH: Record<Kind, number> = { bike: 1.6, hatch: 3.8, mpv: 4.4, angkot: 4.0, truck: 5.0, brt: 11.5, bandros: 9.5 };
 
 // ---------- lighting presets ----------
 type Env = {
@@ -354,79 +258,7 @@ function segDist(x: number, z: number, s: Seg) {
   return { d: Math.hypot(x - px, z - pz), px, pz, t };
 }
 
-/** Volumetric-style height fog: a low mist layer, thicker near the ground and broken up by procedural noise. */
-function setFogChunks(cheap: boolean) {
-  THREE.ShaderChunk.fog_pars_vertex = "#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogWorld;\n#endif";
-  THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
-    vFogDepth = - mvPosition.z;
-    vec4 fogWp = vec4(transformed, 1.0);
-    #ifdef USE_INSTANCING
-      fogWp = instanceMatrix * fogWp;
-    #endif
-    vFogWorld = (modelMatrix * fogWp).xyz;
-  #endif`;
-  THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
-  uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorld;
-  #ifdef FOG_EXP2
-  uniform float fogDensity;
-  #else
-  uniform float fogNear; uniform float fogFar;
-  #endif
-  float fogHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float fogNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(fogHash(i), fogHash(i + vec2(1, 0)), f.x), mix(fogHash(i + vec2(0, 1)), fogHash(i + vec2(1, 1)), f.x), f.y); }
-  #endif`;
-  THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
-  #ifdef FOG_EXP2
-  float fogFactor = 1.0 - exp(- fogDensity * fogDensity * vFogDepth * vFogDepth);
-  #else
-  float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
-  #endif
-  float fogN = ${cheap ? "fogNoise(vFogWorld.xz * 0.02)" : "fogNoise(vFogWorld.xz * 0.015) * 0.6 + fogNoise(vFogWorld.xz * 0.06) * 0.4"};
-  float mist = exp(- max(vFogWorld.y, 0.0) * 0.09) * smoothstep(12.0, 110.0, vFogDepth) * (0.4 + 0.6 * fogN);
-  fogFactor = clamp(fogFactor + (1.0 - fogFactor) * mist * 0.28, 0.0, 1.0);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
-  #endif`;
-}
 
-/** Tileable fractal value noise (procedural), baked into a normal map and a roughness map. */
-function noiseMaps(size = 256, cells = 16, base = 0.85, spread = 0.25, seed = 1, bump = 6, stones = 0) {
-  const rnd = mulberry32(seed);
-  const lat = (c: number) => { const v = new Float32Array(c * c); for (let i = 0; i < v.length; i++) v[i] = rnd(); return v; };
-  const octaves = [cells, cells * 2, cells * 4, cells * 8].map(c => ({ c, v: lat(c) }));
-  const sm = (t: number) => t * t * (3 - 2 * t);
-  const h = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    let sum = 0, amp = 1, norm = 0;
-    for (const { c, v } of octaves) {
-      const fx = (x / size) * c, fy = (y / size) * c, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = sm(fx - x0), ty = sm(fy - y0);
-      const at = (i: number, j: number) => v[((j % c) * c) + (i % c)];
-      const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx, b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
-      sum += (a + (b - a) * ty) * amp; norm += amp; amp *= 0.5;
-    }
-    h[y * size + x] = sum / norm;
-    if (stones) {
-      // Running-bond paving: stones are raised, the joints between them sink.
-      const sy = (y / size) * stones, row = Math.floor(sy), sx = (x / size) * stones + (row % 2) * 0.5;
-      const ex = Math.min(sx - Math.floor(sx), 1 - (sx - Math.floor(sx))), ey = Math.min(sy - row, 1 - (sy - row));
-      h[y * size + x] = h[y * size + x] * 0.35 + Math.min(1, Math.min(ex, ey) * 9) * 0.65;
-    }
-  }
-  const make = (fill: (i: number, x: number, y: number, d: Uint8ClampedArray) => void) => canvasTex(size, size, g => {
-    const img = g.createImageData(size, size);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) fill(y * size + x, x, y, img.data);
-    g.putImageData(img, 0, 0);
-  });
-  const H = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
-  const normal = make((i, x, y, d) => {
-    const dx = (H(x + 1, y) - H(x - 1, y)) * bump, dy = (H(x, y + 1) - H(x, y - 1)) * bump, l = Math.hypot(dx, dy, 1);
-    d[i * 4] = (-dx / l * 0.5 + 0.5) * 255; d[i * 4 + 1] = (-dy / l * 0.5 + 0.5) * 255; d[i * 4 + 2] = (1 / l * 0.5 + 0.5) * 255; d[i * 4 + 3] = 255;
-  });
-  normal.colorSpace = THREE.NoColorSpace;
-  const rough = make((i, _x, _y, d) => { const r = (base + (h[i] - 0.5) * spread * 2) * 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = r; d[i * 4 + 3] = 255; });
-  rough.colorSpace = THREE.NoColorSpace;
-  return { normal, rough };
-}
 
 // Volumetric-style height fog: a low mist layer, thicker near the ground and broken up by procedural noise.
 export async function createDrive(o: Opts): Promise<DriveApi> {
@@ -602,7 +434,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const track = (o: THREE.Object3D, x: number, z: number, far: number) => farList.push({ o, x, z, far });
   const chunkKey = (x: number, z: number) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
   // Road surfaces and street dressing are queued per chunk and built lazily, nearest first.
-  type Q3 = { walk: Quads; kerb: Quads; paint: Quads };
+  type Q3 = { walk: Quads; kerb: Quads; paint: Quads; bands: Quads; guide: Quads; stop: Quads; cycle: Quads; stencil: Quads };
   const roadJobs = new Map<string, { x: number; z: number; list: ((q: Q3) => void)[] }>();
   const queue = (x: number, z: number, fn: (q: Q3) => void) => {
     const k = chunkKey(x, z); let j = roadJobs.get(k);
@@ -622,7 +454,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const TRI = [0, 1, 2, 0, 2, 3];
   class Quads {
     private chunks = new Map<string, { p: number[]; n: number[]; uv: number[] }>();
-    constructor(private mat: THREE.Material, private far: number, private uvS = 1, private cast = false) {}
+    /** With `flow`, horizontal quads are mapped along the street: u across the strip, v in metres / uvS along it. */
+    constructor(private mat: THREE.Material, private far: number, private uvS = 1, private cast = false, private flow = false) {}
     /** a,b,c,d in order around the quad; nrm is the side it should face. u0/u1 run along it for vertical faces. */
     add(a: number[], b: number[], c: number[], d: number[], nrm: number[], u0 = 0, u1 = 0, v = 0) {
       const k = chunkKey((a[0] + c[0]) / 2, (a[2] + c[2]) / 2); let ch = this.chunks.get(k); if (!ch) this.chunks.set(k, (ch = { p: [], n: [], uv: [] }));
@@ -632,7 +465,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const horiz = Math.abs(nrm[1]) > 0.5;
       for (const i of TRI) {
         const pt = q[i]; ch.p.push(pt[0], pt[1], pt[2]); ch.n.push(nrm[0], nrm[1], nrm[2]);
-        if (horiz) ch.uv.push(pt[0] / this.uvS, pt[2] / this.uvS); else ch.uv.push(us[i], v + (pt[1] > 0.06 ? 0.5 : 0));
+        if (horiz && this.flow) ch.uv.push(q[i] === b || q[i] === c ? 1 : 0, (q[i] === a || q[i] === b ? u0 : u1) / this.uvS);
+        else if (horiz) ch.uv.push(pt[0] / this.uvS, pt[2] / this.uvS); else ch.uv.push(us[i], v + (pt[1] > 0.06 ? 0.5 : 0));
       }
     }
     build() {
@@ -647,6 +481,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
   }
 
+  /** Rideable pavement beside main streets and residential roads. */
+  const onPavement = (x: number, z: number) => {
+    if (insideBuilding(x, z)) return false;
+    for (const s of segGrid.at(x, z)) { const side = BIG_ROADS.has(s.k) ? 2.6 : WALK_ROADS.has(s.k) ? 1.6 : 0; if (side && segDist(x, z, s).d <= s.w / 2 + side - 0.35) return true; }
+    return false;
+  };
   /** Flat ribbons for every segment plus round joints, as one geometry with world-space UVs. */
   function ribbons(list: Seg[], extra: number, y: number, uvScale: number) {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
@@ -972,6 +812,27 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   });
   kerbTex.magFilter = THREE.NearestFilter;
   const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTex, roughness: 0.85 });
+  // Jl. Asia Afrika's pavement: pale grey, rose and dark grey granite bands laid across the walk.
+  const bandMat = new THREE.MeshStandardMaterial({ roughness: 0.8, map: canvasTex(256, 512, g => {
+    const r = mulberry32(3); for (const [y, h, c] of [[0, 150, [206, 203, 196]], [150, 62, [186, 146, 138]], [212, 120, [214, 211, 204]], [332, 48, [104, 104, 106]], [380, 132, [200, 196, 189]]] as [number, number, number[]][]) { g.fillStyle = `rgb(${c})`; g.fillRect(0, y, 256, h); }
+    for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${r() < .5 ? "40,38,36" : "255,252,246"},${r() * .16})`; g.fillRect(r() * 256, r() * 512, 1.6, 1.6); }
+    g.fillStyle = "rgba(70,66,62,.5)"; for (let y = 0; y < 512; y += 32) g.fillRect(0, y, 256, 1.5); for (let x = 0; x < 256; x += 64) g.fillRect(x, 0, 1.5, 512);
+  }) });
+  // Tactile paving for blind pedestrians: raised bars to follow, raised dots where the pavement ends.
+  const tactile = (dots: boolean) => new THREE.MeshStandardMaterial({ roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, map: canvasTex(64, 64, g => {
+    g.fillStyle = "#e2ab18"; g.fillRect(0, 0, 64, 64); g.strokeStyle = "#a87a0c"; g.lineWidth = 2; g.strokeRect(0, 0, 64, 64);
+    if (dots) for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = "#a87a0c"; g.beginPath(); g.arc(i * 16 + 9, j * 16 + 9, 5.5, 0, 7); g.fill(); g.fillStyle = "#fcd04e"; g.beginPath(); g.arc(i * 16 + 8, j * 16 + 7.4, 4.6, 0, 7); g.fill(); }
+    else for (let i = 0; i < 4; i++) { g.fillStyle = "#a87a0c"; g.fillRect(i * 16 + 5, 3, 8, 58); g.fillStyle = "#fcd04e"; g.fillRect(i * 16 + 4, 3, 6, 57); }
+  }) });
+  const guideMat = tactile(false), stopMat = tactile(true);
+  // Cycle lanes: green on Jl. Martadinata (Riau), a painted line and stencil on the others.
+  const cycleMat = new THREE.MeshStandardMaterial({ color: "#2f8f5c", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const stencilMat = new THREE.MeshStandardMaterial({ roughness: 0.6, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, map: canvasTex(128, 360, g => {
+    g.clearRect(0, 0, 128, 360); g.translate(128, 360); g.rotate(Math.PI); g.strokeStyle = g.fillStyle = "#f3f2ec"; g.lineWidth = 7;
+    for (const x of [33, 95]) { g.beginPath(); g.arc(x, 96, 25, 0, 7); g.stroke(); } g.beginPath(); g.moveTo(33, 96); g.lineTo(52, 54); g.lineTo(86, 54); g.lineTo(95, 96); g.moveTo(52, 54); g.lineTo(64, 96); g.lineTo(86, 54); g.moveTo(64, 96); g.lineTo(33, 96); g.moveTo(44, 46); g.lineTo(60, 46); g.moveTo(80, 40); g.lineTo(95, 44); g.stroke();
+    g.font = "900 38px 'Arial Narrow', Arial, sans-serif"; g.textAlign = "center"; g.fillText("KHUSUS", 64, 190, 122); g.fillText("SEPEDA", 64, 236, 122);
+  }) });
+  const cyclePath = (n: string) => /Martadinata|Jalan Merdeka|Diponegoro|D?juanda|Asia Afrika|Otto Iskandar/i.test(n);
   const CURB = 0.14, nodeW = new Float32Array(nodes.length);
   const idAt = (x: number, z: number) => nodeIds.get(`${Math.round(x * 10)},${Math.round(z * 10)}`);
   for (const sg of segs) for (const id of [idAt(sg.ax, sg.az), idAt(sg.bx, sg.bz)]) if (id !== undefined) nodeW[id] = Math.max(nodeW[id], sg.w);
@@ -994,7 +855,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const ds = [d0]; for (let i = 1; i < P.length - 1; i++) if (Lc[i] > d0 && Lc[i] < d1) ds.push(Lc[i]); ds.push(d1);
     for (let i = 0; i < ds.length - 1; i++) {
       const [ax, az, aux, auz] = at(P, Lc, ds[i]), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1]);
-      q.add([ax - auz * o0, y, az + aux * o0], [ax - auz * o1, y, az + aux * o1], [bx - buz * o1, y, bz + bux * o1], [bx - buz * o0, y, bz + bux * o0], [0, 1, 0]);
+      q.add([ax - auz * o0, y, az + aux * o0], [ax - auz * o1, y, az + aux * o1], [bx - buz * o1, y, bz + bux * o1], [bx - buz * o0, y, bz + bux * o0], [0, 1, 0], ds[i], ds[i + 1]);
     }
   };
   for (const r of data.roads) {
@@ -1010,7 +871,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (cur.length > 1 && id !== undefined && nodes[id].deg >= 3) { runs.push(cur); cur = [pt]; }
     }
     if (cur.length > 1) runs.push(cur);
-    const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, walk = WALK_ROADS.has(r.k);
+    const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, walk = WALK_ROADS.has(r.k), bands = r.n === "Jalan Asia Afrika", cyclists = big && r.w >= 7 && cyclePath(r.n);
     for (const P of runs) queue(P[P.length >> 1][0], P[P.length >> 1][1], q => {
       const Lc = [0]; for (let i = 1; i < P.length; i++) Lc.push(Lc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
       const total = Lc[Lc.length - 1];
@@ -1050,7 +911,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
           }
         }
         for (let i=0;i<safe.length;i+=2) {
-          strip(q.walk,P,Lc,safe[i],safe[i+1],side*(hw+.18),side*(hw+sw),CURB);
+          strip(bands?q.bands:q.walk,P,Lc,safe[i],safe[i+1],side*(hw+.18),side*(hw+sw),CURB);
+          if (big) {
+            // The yellow line runs unbroken down the walk and ends in a pad of warning dots at each crossing.
+            const s0 = safe[i], s1 = safe[i+1], pad = s1 - s0 > 3 ? 0.6 : 0, first = i === 0, final = i + 2 >= safe.length;
+            strip(q.guide, P, Lc, s0 + (first ? pad : 0), s1 - (final ? pad : 0), side * (hw + 1.42), side * (hw + 1.72), CURB + 0.006);
+            if (pad) for (const d of [...(first ? [s0] : []), ...(final ? [s1 - pad] : [])]) for (let k = 0; k < 3; k++) strip(q.stop, P, Lc, d, d + pad, side * (hw + 1.12 + k * 0.3), side * (hw + 1.42 + k * 0.3), CURB + 0.007);
+          }
           const [ax, az, aux, auz] = at(P, Lc, safe[i]), [bx, bz, bux, buz] = at(P, Lc, safe[i+1]), o = side * hw, oc = side * (hw + 0.18);
           const v = big ? 0 : 0.5;
           q.kerb.add([ax - auz * o, 0.02, az + aux * o], [ax - auz * o, CURB, az + aux * o], [bx - buz * o, CURB, bz + bux * o], [bx - buz * o, 0.02, bz + bux * o], [auz * side, 0, -aux * side], safe[i] / 2, safe[i+1] / 2, v);
@@ -1059,6 +926,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       }
       const Y = 0.042;
       const twoWay = r.o === 0;
+      if (cyclists && t1 - t0 > 14) for (const side of twoWay ? [-1, 1] : [r.o > 0 ? -1 : 1]) { // kerb side of each direction
+        const inner = side * (hw - 1.75), outer = side * (hw - 0.5);
+        if (/Martadinata/.test(r.n)) strip(q.cycle, P, Lc, t0 + 5, t1 - 5, inner, outer, Y - 0.006);
+        strip(q.paint, P, Lc, t0 + 5, t1 - 5, inner - 0.06, inner + 0.06, Y);
+        // Stencils read in the direction of travel.
+        const forward = twoWay ? side < 0 : r.o > 0, l = 3.4;
+        for (let d = t0 + 9; d + l < t1 - 6; d += 46) { const a = Math.floor(d / l) * l; strip(q.stencil, P, Lc, a, a + l - 0.01, forward ? outer : inner, forward ? inner : outer, Y + 0.004); }
+      }
       const crossing = (id:number|undefined) => id !== undefined && lightNodes.has(id) && t1-t0>12;
       const start = t0 + (crossing(jA)?5:0), end = t1 - (crossing(jB)?5:0);
       if(end<=start)return;
@@ -1089,10 +964,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         for (const [k, j] of roadJobs) { const d = Math.max(Math.abs(j.x - car.x), Math.abs(j.z - car.z)); if (d < reach && d < bd) { bd = d; best = k; } }
         if (!best) return false;
         const j = roadJobs.get(best)!; roadJobs.delete(best);
-        roadCur = { list: j.list, i: 0, q: { walk: new Quads(sidewalkMat, VIEW.props, 3), kerb: new Quads(kerbMat, VIEW.props), paint: new Quads(paint, VIEW.small) } };
+        roadCur = { list: j.list, i: 0, q: { walk: new Quads(sidewalkMat, VIEW.props, 3), kerb: new Quads(kerbMat, VIEW.props), paint: new Quads(paint, VIEW.small),
+          bands: new Quads(bandMat, VIEW.props, 4.8, false, true), guide: new Quads(guideMat, VIEW.small, 0.3, false, true), stop: new Quads(stopMat, VIEW.small, 0.3, false, true), cycle: new Quads(cycleMat, VIEW.small, 6, false, true), stencil: new Quads(stencilMat, VIEW.small, 3.4, false, true) } };
       }
       while (roadCur.i < roadCur.list.length && performance.now() - t0 < ms) roadCur.list[roadCur.i++](roadCur.q);
-      if (roadCur.i >= roadCur.list.length) { roadCur.q.walk.build(); roadCur.q.kerb.build(); roadCur.q.paint.build(); roadCur = null; }
+      if (roadCur.i >= roadCur.list.length) { for (const layer of Object.values(roadCur.q)) layer.build(); roadCur = null; }
     }
     return true;
   }
@@ -1129,6 +1005,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   };
   const bldGrid = new Grid<Bld>(30), named = new Map<string, Bld>();
   const heritage = (x: number, z: number) => (z > 180 && z < 420 && x > -300 && x < 450) || (x > 20 && x < 220 && z > -320 && z < 330);
+  /** The art deco quarter: Braga, Asia Afrika, Banceuy, Naripan, Merdeka and the streets between them. */
+  const deco = (x: number, z: number) => heritage(x, z) || (x > -330 && x < 760 && z > -760 && z < 470);
   const extruded = (p: XZ[], y0: number, h: number) => {
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(p.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y0, 0);
     const uv = g.attributes.uv as THREE.BufferAttribute, nrm = g.attributes.normal as THREE.BufferAttribute;
@@ -1141,8 +1019,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   data.buildings.forEach((b, i) => {
     const bb = bounds(b.p);
     if (!inBounds(bb.x0, bb.z0, 40)) return;
-    bldGrid.add(b, bb.x0, bb.z0, bb.x1, bb.z1);
     if (b.n) named.set(b.n, b);
+    if (b.n !== "JPO Asia Afrika") bldGrid.add(b, bb.x0, bb.z0, bb.x1, bb.z1);
     if (b.n === "JPO Asia Afrika" || b.t === "bridge") return; // drawn separately
     const [cx, cz] = centroid(b.p); tileAt(cx, cz).todo.push(i);
   });
@@ -1157,6 +1035,19 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const put = (alongW: number, h: number, depth: number, s: number, y: number, out: number, c: string) =>
       tl.p.push(box(depth, h, alongW, f.mx + f.nx * out + s * Math.sin(f.ry), y, f.mz + f.nz * out + s * Math.cos(f.ry), c, f.ry));
     const FLOOR = 3.5, floors = Math.min(mobile ? 3 : 9, Math.floor((f.h - 1) / FLOOR)), style = f.her ? 3 : Math.floor(rnd() * 3), w = f.len * 0.86;
+    if (f.her && f.h < 30) {
+      // Thin concrete eyebrows over every ribbon of windows, rounded off at the ends, and a stepped fin tower
+      // with a mast where the elevation is long enough, like the Savoy Homann and De Majestic.
+      const edge = "#f3ecda", levels = Math.min(mobile ? 3 : 7, Math.floor(f.h / FLOOR));
+      for (let k = 1; k <= levels; k++) { const y = k * FLOOR - .32; if (y > f.h) break; put(w, .13, .62, 0, y, .31, edge); for (const e of [-1, 1]) tl.p.push(cyl(.31, .31, .13, f.mx + f.nx * .31 + e * w / 2 * Math.sin(f.ry), y, f.mz + f.nz * .31 + e * w / 2 * Math.cos(f.ry), edge, mobile ? 8 : 14)); if (!mobile) put(w, .05, .5, 0, y + .13, .25, "#cdbf9f"); }
+      put(w * 1.02, .5, .34, 0, f.h + .1, .17, edge); put(w * .62, .42, .3, 0, f.h + .5, .15, "#e6dcc4");
+      if (f.len > 13 && f.h > 6.5) {
+        const s = (rnd() < .5 ? -1 : 1) * w * .3, tall = f.h + 2.6 + rnd() * 1.8;
+        put(2.3, tall, .55, s, tall / 2, .27, edge); put(1.5, tall + .8, .75, s, (tall + .8) / 2, .37, "#e9dfc8"); put(.75, tall + 1.6, .95, s, (tall + 1.6) / 2, .47, edge);
+        for (const d of [-.5, 0, .5]) put(.09, tall - 3.4, .06, s + d, (tall + 3.4) / 2, .98, "#8f2f27"); put(.06, 2.6, .06, s, tall + 2.9, .45, "#50565b");
+      }
+      return;
+    }
     const bays = Math.max(1, Math.min(mobile ? 3 : 8, Math.round(w / 3.4))), bw = w / bays, trim = f.her ? "#efe6d3" : ["#cfc8ba", "#8f9499", "#e4ded0"][style], rail = rnd() < .5 ? "#2c3034" : "#7c3b2a";
     const tower = f.h > 20;
     for (let k = 1; k < floors; k++) {
@@ -1199,7 +1090,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const lm = b.n ? LANDMARK[b.n] : undefined;
     let h = lm?.h ?? (b.l > 0 ? b.l * 3.6 : a < 80 ? 3.5 + r * 3 : a < 300 ? 6 + r * 5 : a < 1500 ? 8 + r * 10 : 10 + r * 14);
     if (b.t === "roof" || b.t === "kiosk") h = 3.5;
-    const her = heritage(cx, cz);
+    const her = deco(cx, cz) && a > 45;
     const col = lm?.c ?? (her ? HERITAGE[Math.floor(r * HERITAGE.length)] : FACADE[Math.floor(r * FACADE.length)]);
     (her && h < 26 ? tl.h : h > 20 ? tl.m : tl.b).push(colored(extruded(b.p, 0, h), h > 20 && !her && !lm ? pick(["#dfe4e8", "#cfd8df", "#e8e4dc", "#c9d3dc"]) : col));
     // The civic facades use surveyed footprint edges as local axes.
@@ -1316,52 +1207,39 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     props.push(colored(new THREE.SphereGeometry(9, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).translate(cx, 17, cz), "#d8d0bd"));
   }
   const jpo = named.get("JPO Asia Afrika");
+  let bridge: { x: number; z: number; ux: number; uz: number; night(k: number): void } | null = null;
   if (jpo) {
-    // The pedestrian bridge over Jl. Asia Afrika (2015): cream art-deco stair towers, an iron deck with
-    // ornamental railings and the "JPO ASIA AFRIKA" lettering under the deck that everyone takes selfies with.
-    const bb = bounds(jpo.p), [cx, cz] = centroid(jpo.p), alongZ = bb.z1 - bb.z0 > bb.x1 - bb.x0, L = Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) + 4;
-    const at = (u: number, v: number): XZ => (alongZ ? [cx + v, cz + u] : [cx + u, cz + v]); // u along the deck, v across
-    const bx = (lu: number, h: number, lv: number, u: number, y: number, v: number, c: string) => { const [x, z] = at(u, v); props.push(alongZ ? box(lv, h, lu, x, y, z, c) : box(lu, h, lv, x, y, z, c)); };
-    bx(L, 0.7, 3.4, 0, 6.1, 0, "#2b3a33"); bx(L, 0.12, 3.0, 0, 6.5, 0, "#b9ad96");
-    for (const v of [-1.6, 1.6]) {
-      bx(L, 0.08, 0.1, 0, 7.6, v, "#c9a64a"); bx(L, 0.1, 0.1, 0, 6.6, v, "#1f2a24");
-      for (let u = -L / 2 + 0.4; u < L / 2; u += 0.45) bx(0.05, 1.0, 0.05, u, 7.1, v, "#1f2a24");
+    // Centre it on the carriageway and align it with the road, not with the rough OSM outline.
+    const [jx, jz] = centroid(jpo.p), sg = nearestSegWhere(jx, jz, s => s.n === "Jalan Asia Afrika");
+    if (sg) {
+      const c = segDist(jx, jz, sg), model = createJpo();
+      bridge = { x: c.px, z: c.pz, ux: sg.ux, uz: sg.uz, night: model.night };
+      model.group.position.set(c.px, 0, c.pz); model.group.rotation.y = Math.atan2(sg.ux, sg.uz);
+      // +x must be the Alun-alun (south) side.
+      if (Math.cos(model.group.rotation.y + Math.PI / 2) < 0) { model.group.rotation.y += Math.PI; bridge.ux *= -1; bridge.uz *= -1; }
+      scene.add(model.group); track(model.group, c.px, c.pz, 480);
     }
-    for (let u = -L / 2 + 3; u < L / 2 - 2; u += 5) for (const v of [-1.6, 1.6]) {
-      bx(0.08, 1.4, 0.08, u, 8.2, v, "#1f2a24");
-      const [x, z] = at(u, v); props.push(colored(new THREE.SphereGeometry(0.18, 10, 8).translate(x, 9.0, z), "#fff3d6"));
-    }
-    for (const e of [-1, 1]) {
-      const u = e * (L / 2);
-      bx(4.2, 10, 4.2, u, 5, 0, "#efe6d2"); bx(4.5, 0.35, 4.5, u, 10.1, 0, "#d9cdb2"); bx(3.2, 1.2, 3.2, u, 10.8, 0, "#efe6d2");
-      bx(2.2, 0.9, 2.2, u, 11.8, 0, "#e3d8bf"); bx(4.4, 0.25, 4.4, u, 3.2, 0, "#d9cdb2"); bx(4.6, 0.6, 4.6, u, 0.3, 0, "#b9ad96");
-      for (const v of [-2.12, 2.12]) for (const y of [1.6, 5, 8.2]) bx(1.1, 1.6, 0.06, u, y, v, "#3b4a55");
-    }
-    const panel = (tex: THREE.Texture, w: number, h: number, u: number, y: number, v: number, nv: number) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: C("#ffffff"), emissiveIntensity: 0.25 }));
-      const [x, z] = at(u, v); m.position.set(x, y, z); m.rotation.y = alongZ ? (nv > 0 ? Math.PI / 2 : -Math.PI / 2) : (nv > 0 ? 0 : Math.PI);
-      signMats.push(m.material); scene.add(m);
-    };
-    const jpoTex = canvasTex(2048, 200, g => {
-      g.fillStyle = "#1b2a22"; g.fillRect(0, 0, 2048, 200); g.strokeStyle = "#c9a64a"; g.lineWidth = 8; g.strokeRect(14, 14, 2020, 172);
-      g.fillStyle = "#f6dc96"; g.font = "800 128px Georgia, 'Times New Roman', serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("JPO ASIA AFRIKA", 1024, 106, 1900);
-    }, false);
-    for (const nv of [-1, 1]) panel(jpoTex, Math.min(L * 0.9, 16), 1.55, 0, 5.2, nv * 1.73, nv);
-    // The two quotes on the bridge (M.A.W. Brouwer and Pidi Baiq), shortened.
-    const quote = (a: string, who: string) => canvasTex(1024, 512, g => {
-      g.fillStyle = "#f4ecdb"; g.fillRect(0, 0, 1024, 512); g.fillStyle = "#3a2e22"; g.textAlign = "center";
-      g.font = "italic 700 70px Georgia, serif"; const words = a.split(" "); let line = "", y = 150;
-      for (const w of words) { if (g.measureText(line + w).width > 900) { g.fillText(line.trim(), 512, y); line = ""; y += 88; } line += w + " "; }
-      g.fillText(line.trim(), 512, y); g.font = "600 44px system-ui, sans-serif"; g.fillText("— " + who, 512, y + 95);
-    }, false);
-    panel(quote("Bumi Pasundan lahir ketika Tuhan sedang tersenyum", "M.A.W. Brouwer"), 3.4, 1.7, -L / 2, 6.3, -2.14, -1);
-    panel(quote("Bandung bagiku bukan cuma masalah geografis", "Pidi Baiq"), 3.4, 1.7, L / 2, 6.3, 2.14, 1);
   }
+  /** World to bridge frame: [across (+ = south), along]. */
+  const toBridge = (x: number, z: number): XZ => { const dx = x - bridge!.x, dz = z - bridge!.z; return [dx * bridge!.uz - dz * bridge!.ux, dx * bridge!.ux + dz * bridge!.uz]; };
+  const fromBridge = (u: number, v: number): XZ => [bridge!.x + u * bridge!.uz + v * bridge!.ux, bridge!.z - u * bridge!.ux + v * bridge!.uz];
+  const underBridge = (x: number, z: number, pad = 0) => { if (!bridge) return false; const [u, v] = toBridge(x, z); return Math.abs(u) < JPO.wall + JPO.tower + pad && Math.abs(v) < JPO.half + pad; };
+  const inTower = (x: number, z: number) => underBridge(x, z) && Math.abs(toBridge(x, z)[0]) > JPO.wall - 0.35;
+  // The ALUN ALUN BANDUNG letters stand along the north edge of the square, read from the road.
+  const square = data.green.find(g => g.n === "Alun-Alun Kota Bandung");
+  let sign: { x: number; z: number; ux: number; uz: number; half: number; night(k: number): void } | null = null;
+  if (square) {
+    const model = createAlunSign(), ax = -119.5, az = 313.3, bx = -178, bz = 304.6, l = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / l, uz = (bz - az) / l;
+    const x = (ax + bx) / 2, z = (az + bz) / 2, k = Math.min(1, (l + 2) / model.width);
+    model.group.position.set(x + uz * 0.2, 0, z - ux * 0.2); model.group.rotation.y = Math.atan2(-uz, ux); model.group.scale.setScalar(k);
+    scene.add(model.group); track(model.group, x, z, 420); sign = { x, z, ux, uz, half: l / 2 + 2, night: model.night };
+  }
+  const bySign = (x: number, z: number, near: number, far: number) => { if (!sign) return false; const dx = x - sign.x, dz = z - sign.z, v = dx * sign.ux + dz * sign.uz, u = -dx * sign.uz + dz * sign.ux; return Math.abs(v) < sign.half && u > -near && u < far; };
 
   // ---------- street life ----------
   o.onProgress(0.58, "Melak tatangkalan…"); await wait();
-  const insideBuilding = (x: number, z: number) => bldGrid.at(x, z).some(b => pointInPoly(x, z, b.p));
-  const freeSpot = (x: number, z: number, clear = 1) => !onRoad(x, z, -clear) && !insideBuilding(x, z) && inBounds(x, z, 40);
+  const insideBuilding = (x: number, z: number) => inTower(x, z) || bldGrid.at(x, z).some(b => pointInPoly(x, z, b.p));
+  const freeSpot = (x: number, z: number, clear = 1) => !onRoad(x, z, -clear) && !insideBuilding(x, z) && inBounds(x, z, 40) && !underBridge(x, z, 4.5) && !bySign(x, z, 4, 16);
   const along = (s: Seg, d: number, side: number, off: number): XZ => [s.ax + s.ux * d - s.uz * side * off, s.az + s.uz * d + s.ux * side * off];
   const trees: { x: number; z: number; s: number }[] = data.trees.filter(([x, z]) => freeSpot(x, z, 0.2)).map(([x, z]) => ({ x, z, s: 1 + rand() * 0.5 }));
   const isDago = (s: Seg) => /D?juanda/i.test(s.n) && BIG_ROADS.has(s.k); // OSM spells it "Jalan Ir. H. Djuanda"
@@ -1379,7 +1257,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (freeSpot(x, z, 0.2)) (heritage(x, z) || isDago(s) || isBraga(s) || /Otto Iskandar|Merdeka|Perintis Kemerdekaan|Diponegoro|Riau|Asia Afrika|Sudirman/.test(s.n) ? classic : lamps).push(place(x, 0, z, ry + (side > 0 ? Math.PI / 2 : -Math.PI / 2)));
     }
     if (s.n === "Jalan Asia Afrika") for (let d = 5; d < s.len - 3; d += 9) for (const side of [-1, 1]) {
-      const [x, z] = along(s, d, side, s.w / 2 + 1.6);
+      const [x, z] = along(s, d, side, s.w / 2 + 0.75);
       if (!freeSpot(x, z, 0.3)) continue;
       if (Math.floor(d / 9) % 2) globes.push(place(x, 0, z, 0)); else flags.push(place(x, 0, z, ry));
     }
@@ -1397,7 +1275,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const treeCap = mobile ? 900 : 4500, treeGrid = new Grid<number>(100);
   trees.forEach((t, k) => treeGrid.add(k, t.x, t.z, t.x, t.z));
   const treeRot = trees.map(() => rand() * 6), treeH = trees.map(() => 0.9 + rand() * 0.25);
-  const treeCol = trees.map(() => C(rand() < 0.06 ? "#8a6bbf" : rand() < 0.04 ? "#d8603c" : pick(["#3f6e2f", "#4a7a36", "#355f2a", "#56873d", "#2f5a28", "#5f8f44"])).multiplyScalar(0.85 + rand() * 0.3));
+  const treeCol = trees.map(() => C(rand() < 0.015 ? "#a98bd0" : rand() < 0.02 ? "#e07a4c" : pick(["#6f9a4a", "#7fa653", "#5f8c42", "#8db05c", "#588540", "#97b765"])).multiplyScalar(0.92 + rand() * 0.24));
   // Shady rain trees: tall trunk, broad layered canopy.
   const bark = new THREE.TextureLoader().load("/drive/bark.webp");
   bark.colorSpace=THREE.SRGBColorSpace;
@@ -1410,31 +1288,77 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     color:"#a08b7b", map:bark, roughness:1
   }),treeCap);
   const CANOPY = [[0, 6.2, 0, 3.4], [2.6, 5.8, 0.8, 2.6], [-2.5, 5.9, -0.6, 2.7], [0.6, 6.1, 2.6, 2.5], [-0.8, 6.0, -2.6, 2.5], [0.3, 7.6, 0.2, 2.6], [1.8, 7.0, -1.6, 2.0], [-1.6, 7.1, 1.7, 2.0]];
-  const canopy = (detail: number) => mergeGeometries(CANOPY.map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, detail).scale(1, 0.62, 1).translate(x, y, z)))!;
-  const crownMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+  const canopy = (detail: number) => mergeGeometries(CANOPY.map(([x, y, z, r]) => { const g = new THREE.IcosahedronGeometry(r, detail), uv = g.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * r * 1.5, uv.getY(i) * r * 0.8); return g.scale(1, 0.62, 1).translate(x, y, z); }))!;
+  // Leaves: a sprig texture on many small cards for the nearest trees, the same foliage as a dense tile for the rest.
+  const leafTex = (dense: boolean) => {
+    const size = mobile ? 256 : 512, t = canvasTex(size, size, g => {
+      const u = size / 256, r = mulberry32(dense ? 5 : 9);
+      if (dense) { g.fillStyle = "#4b5a40"; g.fillRect(0, 0, size, size); }
+      const leaf = (x: number, y: number, a: number, l: number, v: number) => {
+        g.save(); g.translate(x * u, y * u); g.rotate(a); g.scale(u, u);
+        g.fillStyle = `rgb(${v * 0.9},${v},${v * 0.68})`; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(l * 0.3, -l * 0.42, l, 0); g.quadraticCurveTo(l * 0.3, l * 0.42, 0, 0); g.fill();
+        g.fillStyle = `rgba(20,40,10,.2)`; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(l * 0.3, l * 0.42, l, 0); g.lineTo(0, 0); g.fill();
+        g.strokeStyle = `rgba(240,250,200,.4)`; g.lineWidth = 0.7; g.beginPath(); g.moveTo(0, 0); g.lineTo(l * 0.95, 0); g.stroke(); g.restore();
+      };
+      if (dense) for (let i = 0; i < 520; i++) for (const ox of [0]) leaf(r() * 276 - 10 + ox, r() * 276 - 10, r() * 6.28, 17 + r() * 12, 120 + (i / 520) * 125);
+      // A sprig: twigs fanning from the middle, leaves in pairs along them, thinning at the rim.
+      else for (let k = 0; k < 17; k++) {
+        const a = k / 17 * 6.28 + r() * 0.3, len = 78 + r() * 36; g.strokeStyle = "#6a5a40"; g.lineWidth = 1.8 * u; g.beginPath(); g.moveTo(128 * u, 128 * u); g.lineTo((128 + Math.cos(a) * len) * u, (128 + Math.sin(a) * len) * u); g.stroke();
+        for (let d = 10; d < len; d += 10) for (const side of [-1, 1]) leaf(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, a + side * (0.75 + r() * 0.35), 23 + r() * 9, 145 + r() * 95);
+        leaf(128 + Math.cos(a) * len * 0.92, 128 + Math.sin(a) * len * 0.92, a, 24, 235);
+      }
+    }, dense);
+    return t;
+  };
+  const crownMat = new THREE.MeshStandardMaterial({ map: leafTex(true), roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ map: leafTex(false), alphaTest: 0.36, side: THREE.DoubleSide, vertexColors: true, roughness: 0.82 });
   patchLight(crownMat, SSS);
   const canopyLight=crownMat.onBeforeCompile;
   const wind={value:0};
   const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  crownMat.onBeforeCompile=(shader, renderer)=>{
-    canopyLight.call(crownMat,shader,renderer);
-    shader.uniforms.uBreeze=wind;
-    shader.vertexShader="uniform float uBreeze;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
-      #include <begin_vertex>
-      float phase=instanceMatrix[3].x*.22+instanceMatrix[3].z*.19;
-      transformed.x+=.032*max(position.y-3.,0.)*sin(uBreeze+phase+position.z*.42);
-      transformed.y+=.065*sin(phase+position.x*2.+uBreeze*1.6);
-    `);
+  const breezy=(m:THREE.MeshStandardMaterial,cards:boolean)=>{
+    m.customProgramCacheKey=()=>"canopy"+cards;
+    m.onBeforeCompile=(shader, renderer)=>{
+      canopyLight.call(crownMat,shader,renderer);
+      shader.uniforms.uBreeze=wind;
+      shader.vertexShader="uniform float uBreeze;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+        #include <begin_vertex>
+        float phase=instanceMatrix[3].x*.22+instanceMatrix[3].z*.19;
+        transformed.x+=.032*max(position.y-3.,0.)*sin(uBreeze+phase+position.z*.42);
+        transformed.y+=.065*sin(phase+position.x*2.+uBreeze*1.6);
+        ${cards?"transformed+=.035*sin(uBreeze*3.1+position.zxy*3.+phase);":""}
+      `);
+      // Cards are lit by the crown's rounded normal on both faces, so they read as one mass of leaves.
+      if(cards)shader.fragmentShader=shader.fragmentShader.replace("#include <normal_fragment_maps>","normal = normalize(vNormal);");
+    };
+  };
+  breezy(crownMat,false); breezy(leafMat,true);
+  /** Foliage cards scattered over every branch mass, shaded darker underneath and inside. */
+  const foliage=(per:number,size:number)=>{
+    const r=mulberry32(77), parts:THREE.BufferGeometry[]=[], n=new THREE.Vector3(), c=new THREE.Vector3(), turn=new THREE.Quaternion(), face=new THREE.Vector3(0,0,1);
+    for(const [x,y,z,rad] of CANOPY) for(let i=0;i<per;i++){
+      const v=1-2*(i+.5)/per, a=i*2.39996+x, h=Math.sqrt(1-v*v); n.set(Math.cos(a)*h,v,Math.sin(a)*h);
+      if(n.y<-.72)continue;
+      const reach=rad*(.74+r()*.24); c.set(x+n.x*reach,y+n.y*reach*.62,z+n.z*reach);
+      const s=size*(.8+r()*.5), g=new THREE.PlaneGeometry(s,s).rotateZ(r()*6.28);
+      turn.setFromUnitVectors(face,n.clone().add(new THREE.Vector3(r()-.5,r()-.2,r()-.5)).normalize());
+      g.applyQuaternion(turn).translate(c.x,c.y,c.z);
+      const nor=g.attributes.normal as THREE.BufferAttribute, shade=.5+.5*THREE.MathUtils.smoothstep(c.y,4.6,8.2)+r()*.14, col=new Float32Array(12).fill(shade);
+      const out=new THREE.Vector3(c.x*.5+n.x,c.y-5.2+n.y,c.z*.5+n.z).normalize(); for(let k=0;k<4;k++)nor.setXYZ(k,out.x,out.y,out.z);
+      g.setAttribute("color",new THREE.BufferAttribute(col,3)); parts.push(g);
+    }
+    const g=mergeGeometries(parts)!; parts.forEach(p=>p.dispose()); return g;
   };
   const crown = new THREE.InstancedMesh(canopy(0), crownMat, treeCap);
-  // LOD: on desktop the ~260 nearest trees get the rounder canopy; the rest stay low-poly.
-  const NEAR_CAP = mobile ? 52 : 260, crownNear = new THREE.InstancedMesh(canopy(1), crownMat, Math.max(1, NEAR_CAP));
+  // LOD: the nearest trees are real leaves over a smaller dark core; the rest are solid foliage.
+  const NEAR_CAP = mobile ? 34 : 230, NEAR = mobile ? 42 : 85, crownNear = new THREE.InstancedMesh(foliage(mobile ? 17 : 34, mobile ? 2.3 : 1.85), leafMat, NEAR_CAP);
+  const core = new THREE.InstancedMesh(canopy(0).scale(0.8, 0.84, 0.8).translate(0, 1.05, 0), crownMat, NEAR_CAP); core.count = 0; const coreCol = new THREE.Color();
   crownNear.count = 0;
   const treeM: (THREE.Matrix4 | undefined)[] = [];
   const treeMat = (k: number) => (treeM[k] ??= place(trees[k].x, 0, trees[k].z, treeRot[k], trees[k].s, trees[k].s * treeH[k], trees[k].s));
   let treeAt = { x: Infinity, z: Infinity };
   const refreshTrees = () => {
-    if (Math.abs(treeAt.x - car.x) < 35 && Math.abs(treeAt.z - car.z) < 35) return;
+    if (Math.abs(treeAt.x - car.x) < 12 && Math.abs(treeAt.z - car.z) < 12) return;
     treeAt = { x: car.x, z: car.z };
     let n = 0, nn = 0;
     for (let ring = 0; ring <= 5 && n < treeCap; ring++) for (let i = -ring; i <= ring && n < treeCap; i++) for (let j = -ring; j <= ring && n < treeCap; j++) {
@@ -1443,19 +1367,20 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         if (n >= treeCap) break;
         const t = trees[k], mm = treeMat(k);
         trunk.setMatrixAt(n, mm);
-        if (nn < NEAR_CAP && Math.abs(t.x - car.x) < 70 && Math.abs(t.z - car.z) < 70) { crownNear.setMatrixAt(nn, mm); crownNear.setColorAt(nn, treeCol[k]); nn++; }
+        if (nn < NEAR_CAP && Math.abs(t.x - car.x) < NEAR && Math.abs(t.z - car.z) < NEAR) { crownNear.setMatrixAt(nn, mm); crownNear.setColorAt(nn, treeCol[k]); core.setMatrixAt(nn, mm); core.setColorAt(nn, coreCol.copy(treeCol[k]).multiplyScalar(0.45)); nn++; }
         else { crown.setMatrixAt(n - nn, mm); crown.setColorAt(n - nn, treeCol[k]); }
         n++;
       }
     }
-    trunk.count = n; crown.count = n - nn; crownNear.count = nn;
+    trunk.count = n; crown.count = n - nn; crownNear.count = core.count = nn;
+    core.instanceMatrix.needsUpdate = true; if (core.instanceColor) core.instanceColor.needsUpdate = true; core.computeBoundingSphere();
     crownNear.instanceMatrix.needsUpdate = true; if (crownNear.instanceColor) crownNear.instanceColor.needsUpdate = true; crownNear.computeBoundingSphere();
     trunk.instanceMatrix.needsUpdate = crown.instanceMatrix.needsUpdate = true;
     if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
     trunk.computeBoundingSphere(); crown.computeBoundingSphere();
   };
   trunk.castShadow = crown.castShadow = crownNear.castShadow = true; crown.receiveShadow = crownNear.receiveShadow = true;
-  scene.add(trunk, crown, crownNear);
+  scene.add(trunk, crown, crownNear, core);
   trunk.frustumCulled = crown.frustumCulled = false;
 
   const poleMat = new THREE.MeshStandardMaterial({ color: "#2d2f33", roughness: 0.6, metalness: 0.4 });
@@ -1487,7 +1412,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   inst(merge([-0.7, 0.7].map(x => colored(new THREE.SphereGeometry(0.22, 12, 10).translate(x, 4.05, 0), "#fff3d6")).concat(colored(new THREE.SphereGeometry(0.2, 12, 10).translate(0, 5.1, 0), "#fff3d6"))), globeMat, classic);
   inst(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2).translate(0, 0.07, 0), poolMat, classic);
   // Jl. Asia Afrika: the stone globes and flags of the Asian-African Conference nations.
-  inst(merge([cyl(0.5, 0.6, 0.8, 0, 0.4, 0, "#8f8a84", 10), colored(new THREE.SphereGeometry(0.7, 16, 12).translate(0, 1.5, 0), "#b9b2a6")]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), globes, true);
+  // The granite balls along the kerb, each engraved with a country of the 1955 conference.
+  const NATIONS = ["INDONESIA", "INDIA", "MESIR", "BURMA", "PAKISTAN", "SRI LANKA", "JEPANG", "GHANA"].slice(0, mobile ? 4 : 8);
+  const granite = (name: string) => canvasTex(512, 256, g => { const r = mulberry32(name.length * 7); g.fillStyle = "#a3a19c"; g.fillRect(0, 0, 512, 256); for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${r() < .55 ? "35,35,37" : "240,238,232"},${r() * .5})`; g.fillRect(r() * 512, r() * 256, 1.8, 1.8); } g.fillStyle = "#e9a51c"; g.font = "800 34px Arial, sans-serif"; g.textAlign = "center"; for (const x of [128, 384]) g.fillText(name, x, 140, 190); }, false);
+  NATIONS.forEach((name, k) => inst(new THREE.SphereGeometry(0.44, 20, 14).translate(0, 0.44 + CURB, 0), new THREE.MeshStandardMaterial({ map: granite(name), roughness: 0.5 }), globes.filter((_, i) => i % NATIONS.length === k), true));
   inst(new THREE.CylinderGeometry(0.04, 0.05, 7, 6).translate(0, 3.5, 0), poleMat, flags);
   const flagMesh = inst(new THREE.PlaneGeometry(1.4, 0.9).translate(0.72, 6.4, 0), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), flags);
   const FLAG_C = ["#e74c3c", "#2ecc71", "#f1c40f", "#3498db", "#ffffff", "#c0392b", "#16a085", "#e67e22"];
@@ -1772,7 +1700,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   // ---------- people ----------
   o.onProgress(0.72, "Ngumpulkeun jalma-jalma…"); await wait();
-  type Ped = { s: Seg; d: number; side: number; sp: number; idle: boolean; x: number; z: number };
+  type Ped = { s: Seg; d: number; side: number; sp: number; idle: boolean; x: number; z: number; ox: number; oz: number; fall: number };
   const peds: Ped[] = [];
   const walkSegs = segs.filter(s => (BIG_ROADS.has(s.k) || s.k === "pedestrian" || isBraga(s)) && s.len > 6);
   const busy = (s: Seg) => s.n === "Jalan Asia Afrika" || isBraga(s) || s.n === "Jalan Dalem Kaum" || s.n === "Jalan Otto Iskandardinata";
@@ -1781,52 +1709,43 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const walkSet = new Set(walkSegs);
   for (let k = 0; k < pedCount * 3 && peds.length < pedCount; k++) {
     const s = (rand() < 0.5 ? pick(weighted) : segNear(40, 300, 0, 260, x => walkSet.has(x))) ?? pick(weighted), d = rand() * s.len, side = rand() < 0.5 ? -1 : 1, [x, z] = along(s, d, side, s.w / 2 + 1.6);
-    if (!insideBuilding(x, z)) peds.push({ s, d, side, sp: (rand() < 0.5 ? -1 : 1) * (0.9 + rand() * 0.6), idle: rand() < 0.2, x, z });
+    if (!insideBuilding(x, z)) peds.push({ s, d, side, sp: (rand() < 0.5 ? -1 : 1) * (0.9 + rand() * 0.6), idle: rand() < 0.2, x, z, ox: 0, oz: 0, fall: 0 });
   }
   const alun = data.green.find(g => g.n.startsWith("Alun-Alun"));
   if (alun) {
     const bb = bounds(alun.p);
     for (let k = 0; k < (mobile ? 110 : 340); k++) {
       const x = bb.x0 + rand() * (bb.x1 - bb.x0), z = bb.z0 + rand() * (bb.z1 - bb.z0);
-      if (pointInPoly(x, z, alun.p)) peds.push({ s: walkSegs[0], d: 0, side: 0, sp: 0, idle: true, x, z });
+      if (pointInPoly(x, z, alun.p)) peds.push({ s: walkSegs[0], d: 0, side: 0, sp: 0, idle: true, x, z, ox: 0, oz: 0, fall: 0 });
     }
   }
   // Ghost cosplayers who pose for photos with tourists along Jl. Asia Afrika.
-  type Ghost = { x: number; z: number; kind: "pocong" | "kunti"; ph: number; ry: number };
+  type Ghost = { x: number; z: number; kind: GhostKind; ph: number; ry: number; mesh?: THREE.Mesh; near: number };
   const ghosts: Ghost[] = [];
   const aaSegs = segs.filter(s => s.n === "Jalan Asia Afrika" && s.len > 8);
-  const [jx, jz] = jpo ? centroid(jpo.p) : [0, 0];
+  const [jx, jz] = bridge ? [bridge.x, bridge.z] : [0, 0];
   const jpoSegs = [...aaSegs].sort((a, b) => segDist(jx, jz, a).d - segDist(jx, jz, b).d).slice(0, 3);
-  for (let k = 0; k < 80 && ghosts.length < 12 && aaSegs.length; k++) {
-    const s = pick(k < 40 && jpo ? jpoSegs : aaSegs), side = rand() < 0.5 ? -1 : 1, d = rand() * s.len, [x, z] = along(s, d, side, s.w / 2 + 2.2);
-    if (!freeSpot(x, z, 0.3)) continue;
-    ghosts.push({ x, z, kind: rand() < 0.55 ? "pocong" : "kunti", ph: rand() * 6, ry: Math.atan2(s.uz * side, -s.ux * side) });
-    for (let t = 0; t < 3; t++) peds.push({ s, d, side, sp: 0, idle: true, x: x + (rand() - 0.5) * 2.5, z: z + (rand() - 0.5) * 2.5 });
+  for (let k = 0; k < 80 && ghosts.length < (mobile ? 12 : 22) && aaSegs.length; k++) {
+    const s = pick(k < 40 && jpo ? jpoSegs : aaSegs), side = rand() < 0.5 ? -1 : 1, d = rand() * s.len, [x, z] = along(s, d, side, s.w / 2 + 2.05);
+    if (insideBuilding(x, z) || ghosts.some(g => Math.hypot(g.x - x, g.z - z) < 2.4)) continue;
+    ghosts.push({ x, z, kind: GHOSTS[ghosts.length % GHOSTS.length], ph: rand() * 6, near: 0, ry: Math.atan2(s.uz * side, -s.ux * side) });
+    for (let t = 0; t < 3; t++) peds.push({ s, d, side, sp: 0, idle: true, x: x + (rand() - 0.5) * 2.5, z: z + (rand() - 0.5) * 2.5, ox: 0, oz: 0, fall: 0 });
   }
   const P = peds.length;
-  const pedLegs = new THREE.InstancedMesh(merge([box(0.13, 0.8, 0.14, -0.1, 0.4, 0, "#2b2f38"), box(0.13, 0.8, 0.14, 0.1, 0.4, 0, "#2b2f38")]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), P);
-  const pedBody = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.62, 0.26).translate(0, 1.12, 0), new THREE.MeshStandardMaterial({ roughness: 0.8 }), P);
+  const pedLegs = new THREE.InstancedMesh(merge([-1, 1].flatMap(s => [colored(new THREE.CylinderGeometry(0.082, 0.058, 0.86, 6).translate(s * 0.085, 0.47, 0), "#2b2f38"), box(0.09, 0.06, 0.22, s * 0.085, 0.03, 0.04, "#17181b")])), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), P);
+  const pedBody = new THREE.InstancedMesh(merge([new THREE.CapsuleGeometry(0.17, 0.3, 2, mobile ? 6 : 9).scale(1.12, 1, 0.74).translate(0, 1.14, 0), ...[-1, 1].map(s => new THREE.CylinderGeometry(0.05, 0.038, 0.58, 5).rotateZ(s * 0.13).translate(s * 0.235, 1.1, 0.01))]), new THREE.MeshStandardMaterial({ roughness: 0.8 }), P);
   const pedHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.15, 10, 8).translate(0, 1.6, 0), new THREE.MeshStandardMaterial({ roughness: 0.8 }), P);
   const pedHair = new THREE.InstancedMesh(new THREE.SphereGeometry(0.175, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62).translate(0, 1.62, -0.01), new THREE.MeshStandardMaterial({ roughness: 0.9 }), P);
   const SHIRT = ["#e74c3c", "#2c3e50", "#ecf0f1", "#16a085", "#f39c12", "#8e44ad", "#34495e", "#c0392b", "#2980b9", "#f5f5f5", "#1d1d1f", "#d35400", "#27ae60"];
   const HIJAB = ["#c0392b", "#2c3e50", "#ecf0f1", "#8e44ad", "#d6a2ad", "#16a085", "#e0c9a6", "#34495e"];
   peds.forEach((_, k) => { pedBody.setColorAt(k, C(pick(SHIRT))); pedHead.setColorAt(k, C(pick(SKIN))); pedHair.setColorAt(k, C(rand() < 0.35 ? pick(HIJAB) : "#1a1512")); });
-  for (const m of [pedLegs, pedBody, pedHead, pedHair]) { m.castShadow = true; scene.add(m); }
+  for (const m of [pedLegs, pedBody, pedHead, pedHair]) { m.castShadow = m === pedBody; scene.add(m); } // one shadow caster per person is enough
   const ghostMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  const pocongGeo = merge([
-    colored(new THREE.CapsuleGeometry(0.32, 1.3, 6, 12).translate(0, 0.98, 0), "#f4f1ea"),
-    colored(new THREE.ConeGeometry(0.12, 0.3, 8).translate(0, 2.0, 0), "#f4f1ea"),
-    colored(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 12).rotateX(Math.PI / 2).translate(0, 1.55, 0.31), "#4a3a30"),
-    colored(new THREE.TorusGeometry(0.3, 0.03, 6, 16).rotateX(Math.PI / 2).translate(0, 1.85, 0), "#d8d2c4"),
-  ]);
-  const kuntiGeo = merge([
-    colored(new THREE.ConeGeometry(0.55, 1.6, 14).translate(0, 0.8, 0), "#f4f1ea"),
-    colored(new THREE.SphereGeometry(0.17, 10, 8).translate(0, 1.72, 0), "#e8dcd0"),
-    box(0.4, 1.1, 0.12, 0, 1.25, -0.14, "#0d0b0a"), box(0.38, 0.5, 0.1, 0, 1.62, 0.13, "#0d0b0a"),
-  ]);
-  const pocongs = ghosts.filter(g => g.kind === "pocong"), kuntis = ghosts.filter(g => g.kind === "kunti");
-  const pocongMesh = inst(pocongGeo, ghostMat, pocongs.map(g => place(g.x, 0, g.z, g.ry)), true);
-  inst(kuntiGeo, ghostMat, kuntis.map(g => place(g.x, 0, g.z, g.ry)), true);
+  const costumes = new Map<GhostKind, THREE.BufferGeometry>();
+  for (const g of ghosts) {
+    let geo = costumes.get(g.kind); if (!geo) costumes.set(g.kind, (geo = ghostGeometry(g.kind)));
+    const m = new THREE.Mesh(geo, ghostMat); m.position.set(g.x, CURB, g.z); m.rotation.y = g.ry; m.castShadow = m.receiveShadow = true; scene.add(m); track(m, g.x, g.z, 95); g.mesh = m;
+  }
 
   // Flood spots when it rains: the Cibaduyut underpass beneath the toll road, and Kopo Citarip.
   type Flood = { x: number; z: number; ux: number; uz: number; len: number; w: number; line: L.Line; mesh: THREE.Group; plain: THREE.Mesh; refl: Reflector | null };
@@ -1865,6 +1784,17 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     mesh.rotation.y = Math.atan2(sg.ux, sg.uz); mesh.position.set(px, 0.4, pz); scene.add(mesh);
     floods.push({ x: px, z: pz, ux: sg.ux, uz: sg.uz, len, w, line, mesh, plain, refl: null });
   };
+  /** While rendering a mirror image, skip trees and pedestrians: they cost most and barely show in murky water. */
+  function lightMirror(r: Reflector) {
+    const draw = r.onBeforeRender;
+    r.onBeforeRender = (...a: Parameters<typeof draw>) => {
+      const hide = [crown, crownNear, core, trunk, pedLegs, pedBody, pedHead, pedHair];
+      for (const m of hide) m.visible = false;
+      draw.apply(r, a);
+      for (const m of hide) m.visible = true;
+    };
+  }
+  if (puddleMirror) lightMirror(puddleMirror);
   /** Planar reflections exist only on tiers that ask for them; resizing rebuilds the render targets. */
   function setReflections(size: number) {
     for (const f of floods) {
@@ -1873,14 +1803,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         const r = new Reflector(new THREE.PlaneGeometry(f.w, f.len), { textureWidth: size, textureHeight: size, clipBias: 0.003,
           shader: { name: "FloodWater", uniforms: waterU(), vertexShader: WATER_V, fragmentShader: "#define USE_REFL\n" + WATER_F } });
         r.rotation.x = -Math.PI / 2;
-        // While rendering its mirror image, skip trees and pedestrians: they cost most and barely show in murky water.
-        const draw = r.onBeforeRender;
-        r.onBeforeRender = (...a: Parameters<typeof draw>) => {
-          const hide = [crown, crownNear, trunk, pedLegs, pedBody, pedHead, pedHair];
-          for (const m of hide) m.visible = false;
-          draw.apply(r, a);
-          for (const m of hide) m.visible = true;
-        };
+        lightMirror(r);
         f.mesh.add(r); f.refl = r; reflectors.push(r); waterMats.push(r.material as THREE.ShaderMaterial);
       }
       f.plain.visible = !f.refl;
@@ -1917,15 +1840,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   // ---------- traffic ----------
   o.onProgress(0.84, "Ngaramekeun jalan…"); await wait();
-  const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }); patchLight(carMat, RIM);
-  const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  type Ai = { g: THREE.Group; kind: Kind; pos: THREE.Vector3; h: number; speed: number; edge: number; wps: THREE.Vector3[]; r: number; id: number; lane: number; stuck: number;
+  type Ai = { g: THREE.Group; kind: Kind; pos: THREE.Vector3; h: number; speed: number; edge: number; wps: THREE.Vector3[]; r: number; id: number; lane: number; drift: number; stuck: number;
     base: THREE.Vector3; off: number; braking: boolean; mood: number; wait: number; yieldT: number; alarm: number };
   const ais: Ai[] = [];
   const allowed = (k: Kind, e: Edge) => k === "bike" ? e.seg.k !== "pedestrian" : k === "brt" || k === "bandros" || k === "truck" ? BIG_ROADS.has(e.seg.k) : CAR_ROADS.has(e.seg.k);
   const laneOf = (a: Ai, e: Edge) => {
-    const w = e.seg.w, base = roadOneway(e.seg) ? (w > 8 ? w * 0.18 : 0) : w / 4;
-    return base + a.lane * Math.min(w * 0.15, 1.4);
+    // `lane` is this driver's habit (0 = kerb side); buses and angkot keep to the kerb, bikes wander in theirs.
+    return laneOffset(e.seg.w, roadOneway(e.seg), a.lane) + a.drift;
   };
   function pushEdge(a: Ai, ei: number) {
     const e = edges[ei], A = nodes[e.a], B = nodes[e.b], off = laneOf(a, e), lx = e.dz * off, lz = -e.dx * off;
@@ -1946,15 +1867,28 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   function spawn(a: Ai, far: boolean) {
     // Keep the traffic concentrated around the rider so the streets always feel busy.
-    for (let tries = 0; tries < 30; tries++) {
+    // Of several candidate streets, take the emptiest one and its emptier direction, so cars spread over the
+    // whole neighbourhood instead of queueing on one road.
+    let choice: { sg: Seg; ei: number; t: number } | null = null, least = Infinity;
+    for (let tries = 0, found = 0; tries < 30 && found < 6; tries++) {
       const sg = segNear(car.x, car.z, far ? (floodAt(car.x, car.z, 250) ? 30 : 110) : 14, ACTIVE, x => x.len > 6 && (segEdges.get(x) ?? []).some(i => allowed(a.kind, edges[i])));
       if (!sg) continue;
       // Keep newly spawned vehicles outside the railway clearance envelope.
       if (segDist(crossing.x,crossing.z,sg).d < 17) continue;
       const opts = (segEdges.get(sg) ?? []).filter(i => allowed(a.kind, edges[i]));
-      // Half the time on a two-way street, pick the direction coming towards the rider.
-      const mx = (sg.ax + sg.bx) / 2 - car.x, mz = (sg.az + sg.bz) / 2 - car.z;
-      const ei = opts.length > 1 && rand() < 0.5 ? opts.reduce((b, i) => (edges[i].dx * mx + edges[i].dz * mz < edges[b].dx * mx + edges[b].dz * mz ? i : b)) : pick(opts), e = edges[ei], t = rand();
+      if (!opts.length) continue;
+      found++;
+      const t = rand();
+      for (const ei of opts) {
+        const e = edges[ei], x = nodes[e.a].x + e.dx * sg.len * t, z = nodes[e.a].z + e.dz * sg.len * t;
+        let crowd = rand() * 0.9;
+        for (const b of ais) if (b !== a && Math.abs(b.pos.x - x) < 55 && Math.abs(b.pos.z - z) < 55) { const same = Math.sin(b.h) * e.dx + Math.cos(b.h) * e.dz > 0.5; crowd += same ? 1 : 0.35; if (Math.hypot(b.pos.x - x, b.pos.z - z) < 9) crowd += 6; }
+        crowd /= 0.6 + Math.min(sg.w, 14) / 10; // wide roads may carry more
+        if (crowd < least) { least = crowd; choice = { sg, ei, t }; }
+      }
+    }
+    if (choice) {
+      const { ei, t } = choice, e = edges[ei];
       a.wps = []; pushEdge(a, ei);
       a.pos.lerpVectors(a.wps[0], a.wps[1], t); a.wps.shift();
       a.h = Math.atan2(e.dx, e.dz); a.speed = 0; a.stuck = 0;
@@ -1963,55 +1897,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       return;
     }
   }
-  // Kenney Car Kit 3.1 (CC0). Flatten wheels and body into one shared mesh per model.
-  const loader = new GLTFLoader();
-  const fleet = new Map<Kind, THREE.Mesh>();
-  async function loadModel(kind: Kind, file: string) {
-    const {scene: model} = await loader.loadAsync("/drive/cars/"+file+".glb");
-    model.updateMatrixWorld(true);
-    const parts: THREE.BufferGeometry[] = [];
-    let material: THREE.Material | undefined;
-    for(const node of model.children.flatMap(child=>[child,...child.children])){
-      if(!(node instanceof THREE.Mesh))continue;
-      parts.push(node.geometry.applyMatrix4(node.matrixWorld));
-      material=node.material;
-    }
-    if(!material || !parts.length)return;
-    const geometry=merge(parts);
-    geometry.computeBoundingBox();
-    const bounds=geometry.boundingBox!;
-    const center=bounds.getCenter(new THREE.Vector3());
-    const size=bounds.getSize(new THREE.Vector3());
-    geometry.translate(-center.x,-bounds.min.y,-center.z);
-    const scale=LENGTH[kind]/size.z;
-    geometry.scale(Math.min(scale,(kind==="truck"?2.3:1.85)/size.x),scale,scale);
-    const mesh=new THREE.Mesh(geometry,material);
-    mesh.castShadow=mesh.receiveShadow=true;
-    fleet.set(kind,mesh);
-  }
-  // The existing procedural vehicles remain available on a failed asset request.
-  await Promise.allSettled([loadModel("hatch","hatchback-sports"),loadModel("mpv","suv"),loadModel("truck","truck")]);
-  const TRAFFIC = mobile ? 48 : 280, ACTIVE = mobile ? 160 : 260;
+  // Vehicles drawn from photographs of Bandung's own traffic; see drive-vehicles.ts.
+  const fleet = createFleet(mobile, m => patchLight(m, RIM));
+  const TRAFFIC = mobile ? 60 : 280, ACTIVE = mobile ? 160 : 260;
   for (let id = 0; id < TRAFFIC; id++) {
     const r = rand();
     const kind: Kind = id < 4 ? "bandros" : id < 10 ? "brt" : r < 0.46 ? "bike" : r < 0.62 ? "hatch" : r < 0.76 ? "mpv" : r < 0.92 ? "angkot" : "truck";
-    const [c1, c2] = kind === "angkot" ? pick(ANGKOT) : kind === "brt" ? ["#f2f2f2", "#1f5fae"] : kind === "bandros" ? pick([["#c0392b", "#f1c40f"], ["#1f5fae", "#f2f2f2"], ["#7d3c98", "#f1c40f"], ["#16a085", "#f2f2f2"]]) : [pick(CAR_COLORS), "#f2f2f2"];
-    const g = new THREE.Group();
-    const template=fleet.get(kind);
-    if(template) {
-      g.add(template.clone());
-    } else {
-    const p = vehicleParts(kind, c1, c2);
-    const body = new THREE.Mesh(merge([...p.body, ...p.wheels.map(([x, y, z, rr, w]) => wheelGeo(rr, w).translate(x, y, z))]), carMat);
-    body.castShadow = !mobile || kind !== "bike";
-    g.add(body, new THREE.Mesh(merge([...p.lights, ...p.tail]), lightMat));
-    }
-    if (kind === "bandros" || kind === "brt") {
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(kind === "brt" ? 5 : 4.2, 0.6), new THREE.MeshBasicMaterial({ map: labelTex(kind === "brt" ? "METRO JABAR TRANS" : "BANDROS", kind === "brt" ? "#1f5fae" : c2, kind === "brt" ? "#ffffff" : c1, 512, 72), toneMapped: false }));
-      for (const s of [-1, 1]) { const l = label.clone(); l.position.set(s * 1.27, kind === "brt" ? 1.25 : 1.05, 0); l.rotation.y = s * Math.PI / 2; g.add(l); }
-    }
+    const g = new THREE.Group(); g.add(fleet.pick(kind, rand()));
     scene.add(g);
-    const a: Ai = { g, kind, pos: new THREE.Vector3(), h: 0, speed: 0, edge: 0, wps: [], r: RADIUS[kind], id, lane: kind === "bike" ? (rand() - 0.3) * 2 : 0, stuck: 0,
+    const a: Ai = { g, kind, pos: new THREE.Vector3(), h: 0, speed: 0, edge: 0, wps: [], r: RADIUS[kind], id, lane: kind === "brt" || kind === "bandros" || kind === "angkot" ? rand() * 0.45 : rand(), drift: kind === "bike" ? (rand() - 0.5) * 1.5 : (rand() - 0.5) * 0.3, stuck: 0,
       base: new THREE.Vector3(), off: 0, braking: false, mood: rand(), wait: 0, yieldT: 0, alarm: 0 };
     spawn(a, false);
     ais.push(a);
@@ -2023,25 +1917,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // Compact matte-black step-through. Each station defines the width and height
   // of a continuous fairing section along the wheelbase.
   const black="#24272b", graphite="#383c41", rubber="#111317";
-  const pp = vehicleParts("bike",black);
-  const shell=(stations:number[][],paint:string)=>{
-    const points:number[]=[];
-    const indices:number[]=[];
-    for(const [z,w,bottom,top] of stations){
-      const base=points.length/3;
-      for(const [u,v] of [[-.68,0],[-1,.49],[-.94,.82],[-.65,1],[.65,1],[.94,.82],[1,.49],[.68,0]])
-        points.push(w*u,bottom+(top-bottom)*v,z);
-      if(base) for(let i=0;i<8;i++){
-        const a=base+i,b=base+(i+1)%8;
-        indices.push(a-8,a,b,b,b-8,a-8);
-      }
-    }
-    const last=points.length/3-8;
-    for(let i=1;i<7;i++)indices.push(0,i,i+1,last,last+i+1,last+i);
-    const geo=new THREE.BufferGeometry();
-    geo.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
-    geo.setIndex(indices);geo.computeVertexNormals();
-    return colored(geo,paint);
+  const pp = {
+    lights: [box(.16,.12,.06,0,.9,.68,"#fff4d6")], tail: [box(.14,.08,.06,0,.8,-.72,"#ff2a2a")],
+    wheels: [[0,.3,.6,.3,.1],[0,.3,-.58,.3,.1]] as [number,number,number,number,number][],
   };
   const scooter=[
     shell([[-.92,.11,.77,.83],[-.78,.22,.68,.87],[-.51,.255,.58,.86],[-.1,.23,.34,.78],[.11,.18,.27,.61]],black),
@@ -2188,7 +2066,6 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     ...[[0, 0], [0.12, 0.06], [-0.12, 0.05], [0.05, -0.12], [-0.06, 0.13], [0.1, -0.08]].map(([x, z], k) => colored(new THREE.IcosahedronGeometry(0.06, 0).translate(0.12 + x * 0.5, 1.58, -0.95 + z * 0.5), ["#e63946", "#ff8fab", "#ffd166", "#ffffff", "#c77dff", "#f72585"][k]))]), pBody.material);
   bouquet.position.set(0,-.42,.22);
   bouquet.visible = false;
-  pp.body.forEach(g => g.dispose());
   pBody.castShadow = true;
   for(const side of [-1,1]){
     pp.tail.push(colored(new THREE.BoxGeometry(.172,.046,.037).rotateZ(side*.26).translate(side*.076,.79,-.918),"#ed241c"));
@@ -2199,8 +2076,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   leanPivot.add(pBody, fairing, riderMesh, bouquet, headLight, new THREE.Mesh(merge(pp.tail), tailMat));
   // On foot: the rider steps off and walks (handy when the street floods).
   const walker = new THREE.Group(); walker.visible = false; scene.add(walker);
-  walker.add(new THREE.Mesh(merge([box(0.44, 0.62, 0.28, 0, 1.12, 0, "#1d1f24"), box(0.1, 0.55, 0.12, -0.28, 1.12, 0, "#1d1f24"), box(0.1, 0.55, 0.12, 0.28, 1.12, 0, "#1d1f24"),
-    colored(new THREE.SphereGeometry(0.21, 12, 10).translate(0, 1.64, 0), black), box(0.3, 0.1, 0.05, 0, 1.62, 0.2, "#111318")]), pBody.material));
+  const idle = new THREE.Mesh(standing("#30364a", false), pBody.material), posing = new THREE.Mesh(standing("#30364a", true), pBody.material); posing.visible = false; walker.add(idle, posing);
   const legs = [-0.1, 0.1].map(x => { const pv = new THREE.Group(); pv.position.set(x, 0.82, 0); pv.add(new THREE.Mesh(box(0.14, 0.82, 0.15, 0, -0.41, 0, "#2b2f38"), pBody.material)); walker.add(pv); return pv; });
   walker.traverse(m => (m.castShadow = true));
   const wheels = pp.wheels.map(([x, y, z, r, w]) => {
@@ -2279,6 +2155,32 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   let waypoint: { x: number; z: number } | null = null, route: XZ[] = [], routeTimer = 0;
   let onFoot = false, walkPh = 0, lookYaw = 0, lookPitch = 0, lookIdle = 0, drag: { x: number; y: number } | null = null;
   const bike = { x: 0, z: 0, h: 0 };
+  /** Within reach of the JPO's two quote walls. */
+  const atJpo = () => { if (!bridge) return false; const [u, v] = toBridge(car.x, car.z); return Math.abs(u) < JPO.wall && Math.abs(v) < JPO.half + 9; };
+  /** Take a framed photo in front of one of the walls; the ride carries on exactly where it was. */
+  function photo(side: JpoSide): string | null {
+    if (!started || crash || !atJpo()) return null;
+    const s = side === "south" ? 1 : -1, W = 1200, H = 800;
+    const was = { cam: camera.position.clone(), rot: camera.quaternion.clone(), aspect: camera.aspect, fov: camera.fov, px: player.position.clone(), pr: player.rotation.y, wx: walker.position.clone(), wr: walker.rotation.y, wv: walker.visible, rider: riderMesh.visible, marker: marker.visible, far: farList.map(f => f.o.visible) };
+    const limbsShown = (v: boolean) => { riderMesh.visible = v; for (const a of arms) a.upper.visible = a.lower.visible = v; for (const l of limbs) l.thigh.visible = l.shin.visible = l.boot.visible = v; };
+    const facing = (u: number, v: number, tu: number, tv: number) => { const [ax, az] = fromBridge(u, v), [bx, bz] = fromBridge(tu, tv); return Math.atan2(bx - ax, bz - az); };
+    const [x, z] = fromBridge(s * 6.2, s * 0.9), [mx, mz] = fromBridge(s * 6.9, s * 3.2), [cx, cz] = fromBridge(-s * 5.4, 0), [tx, tz] = fromBridge(s * JPO.wall, 0);
+    walker.position.set(x, 0, z); walker.rotation.y = facing(s * 6.2, s * 0.9, -s * 5.4, 0); walker.visible = true; idle.visible = false; posing.visible = true; legs.forEach(l => (l.rotation.x = 0));
+    player.position.set(mx, CURB, mz); player.rotation.y = facing(0, 0, -s * 0.45, -s); limbsShown(false); leanPivot.rotation.set(0, 0, 0);
+    const hidden = ais.filter(a => { const [u, v] = toBridge(a.pos.x, a.pos.z); return Math.abs(u) < 11 && Math.abs(v) < 17; }); hidden.forEach(a => (a.g.visible = false)); marker.visible = false; glow.visible = contact.visible = false;
+    camera.position.set(cx, 1.75, cz); camera.lookAt(tx, 2.45, tz); camera.fov = 35; camera.aspect = W / H; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.render(scene, camera);
+    const card = document.createElement("canvas"); card.width = W + 80; card.height = H + 190; const g = card.getContext("2d")!;
+    g.fillStyle = "#fbfaf6"; g.fillRect(0, 0, card.width, card.height); g.drawImage(renderer.domElement, 40, 40, W, H);
+    g.fillStyle = "#1b1d22"; g.font = "700 46px Georgia, serif"; g.textAlign = "left"; g.fillText("JPO Asia Afrika, Bandung", 44, H + 112); g.font = "500 26px system-ui, sans-serif"; g.fillStyle = "#6b6f76"; g.fillText("Ngurilingan Bandung · peta © OpenStreetMap contributors", 44, H + 154);
+    const url = card.toDataURL("image/jpeg", 0.92);
+    // Put everything back.
+    camera.position.copy(was.cam); camera.quaternion.copy(was.rot); camera.fov = was.fov; camera.aspect = was.aspect; camera.updateProjectionMatrix();
+    player.position.copy(was.px); player.rotation.y = was.pr; walker.position.copy(was.wx); walker.rotation.y = was.wr; walker.visible = was.wv; idle.visible = true; posing.visible = false; limbsShown(was.rider);
+    hidden.forEach(a => (a.g.visible = true)); marker.visible = was.marker; glow.visible = contact.visible = true; resize(); settle = Math.max(settle, 1); last = performance.now();
+    audio?.click(); setToast(L.PHOTO);
+    return url;
+  }
   const nearStall = () => stalls.some(([x, z]) => Math.abs(x - car.x) < 6 && Math.abs(z - car.z) < 6);
   function setFoot(f: boolean) { onFoot = f; for(const arm of arms) arm.upper.visible = arm.lower.visible = !f; for(const l of limbs) l.thigh.visible = l.shin.visible = l.boot.visible = !f; riderMesh.visible = !f; walker.visible = f; }
   function toggleWalk() {
@@ -2321,42 +2223,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const CRUMBS=mobile?24:48, crumbs=new THREE.InstancedMesh(new THREE.TetrahedronGeometry(.045),new THREE.MeshStandardMaterial({roughness:.15,metalness:.1}),CRUMBS);
   crumbs.visible=crumbs.frustumCulled=false; scene.add(crumbs);
   const crumbP=Array.from({length:CRUMBS},(_,i)=>{crumbs.setColorAt(i,C(["#d8eef2","#bfe3ea","#ff8a1c","#e8322a","#d9d9d9"][i%5]));return {p:new THREE.Vector3(),v:new THREE.Vector3(),r:i};});
-  // Volumetric fire: march the box from entry to exit through rising turbulent noise. Temperature sets the
-  // colour (white-hot core, orange, red tips), density both emits and absorbs, and cool gas turns to smoke.
-  const fireMaterial = new THREE.ShaderMaterial({
-    transparent:true, depthWrite:false, side:THREE.BackSide,
-    blending:THREE.CustomBlending, blendSrc:THREE.OneFactor, blendDst:THREE.OneMinusSrcAlphaFactor,
-    uniforms:{uT:{value:0},uLife:{value:1}},
-    vertexShader:`varying vec3 local; varying vec3 eye;
-      void main(){local=position;eye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec3 local; varying vec3 eye; uniform float uT; uniform float uLife;
-      float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-      float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
-        return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
-                   mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
-      void main(){
-        vec3 rd=normalize(local-eye), inv=1./rd, a=(-.5-eye)*inv, b=(.5-eye)*inv, lo=min(a,b), hi=max(a,b);
-        float t0=max(max(lo.x,lo.y),max(lo.z,0.)), t1=min(hi.x,min(hi.y,hi.z));
-        if(t1<=t0) discard;
-        float st=(t1-t0)/${mobile ? "9." : "22."}, t=t0+st*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
-        vec3 glow=vec3(0.); float seen=1.;
-        for(int i=0;i<${mobile ? 9 : 22};i++){
-          vec3 p=eye+rd*t; float y=p.y+.5;
-          vec3 f=vec3(p.x*4.2,y*3.1-uT*2.6,p.z*4.2);
-          float n=n3(f)${mobile ? "" : "*.65+n3(f*2.3+vec3(0.,-uT*1.7,4.))*.35"};
-          p.xz+=(n-.5)*y*.42;
-          float body=1.-length(p.xz)/mix(.46,.13,y), d=clamp(body*1.35+(n-.62)*2.2-y*.6,0.,1.)*smoothstep(0.,.07,y)*uLife;
-          float heat=clamp(d*1.35-y*.3,0.,1.);
-          vec3 c=mix(vec3(.55,.035,.004),vec3(1.,.3,.03),smoothstep(.06,.42,heat)); c=mix(c,vec3(1.,.83,.42),smoothstep(.42,.95,heat));
-          float smoke=clamp(body*.5+n-.72,0.,1.)*smoothstep(.45,.95,y)*(1.-smoothstep(.93,1.,y))*.5*uLife;
-          glow+=seen*(c*d*(.25+heat)*6.5+vec3(.05)*smoke)*st; seen*=exp(-(d*5.+smoke*6.)*st);
-          t+=st; if(seen<.03)break;
-        }
-        gl_FragColor=vec4(glow,1.-seen);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
+  const fireMaterial = volumetricFire(mobile);
   const flame=new THREE.Mesh(new THREE.BoxGeometry(),fireMaterial);
   flame.visible=false;
   const flash=new THREE.PointLight(0xff7826,0,5);
@@ -2470,7 +2337,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   function openCrash(kind: Kind, speed:number) {
     if(speed>7)fracture(speed);
-    const line = pick(L.CRASH_LINES[kind] ?? L.CRASH_LINES.hatch);
+    const scripted = pick(L.CRASH_LINES[kind] ?? L.CRASH_LINES.hatch), line = rand() < 0.65 ? { who: scripted.who, ...pick(spokenFor("crash")) } : scripted;
     crash = { ...line, options: L.CRASH_OPTIONS };
     car.v = 0; audio?.crash(); audio?.horn(1);
     setTimeout(() => { if (crash) audio?.speak(line.su); }, 450);
@@ -2602,7 +2469,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   };
   const ro = new ResizeObserver(resize); ro.observe(o.host); resize();
 
-  const sc3 = new THREE.Vector3(), gaze = new THREE.Vector3();
+  const tilt = new THREE.Matrix4(), sc3 = new THREE.Vector3(), gaze = new THREE.Vector3();
   const LAMP_C = C("#ffb36b"), warmLamp = new THREE.Color();
   const lr = new THREE.Vector3(), lu = new THREE.Vector3(), upY = new THREE.Vector3(0, 1, 0);
   const sunDir = new THREE.Vector3(), tmp = new THREE.Vector3(), camPos = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -2666,7 +2533,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     lightTraffic();
     spot.intensity = Math.min(env.lamps, 1.5) * 19;
     (headLight.material as THREE.MeshBasicMaterial).color.setScalar(.82 + Math.min(1, env.lamps) * .2);
-    lightMat.color.setScalar(.76 + Math.min(1, env.lamps) * .22);
+    const dusk = Math.min(1, env.lamps / 2); fleet.night(dusk * 0.95); bridge?.night(dusk); sign?.night(dusk);
     cloudMat.color.copy(env.horizon).lerp(C("#ffffff"), 0.55);
     mountainMat.color.copy(env.fog).lerp(C("#ffffff"), 0.55);
   }
@@ -2725,9 +2592,10 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
     const nx = car.x + Math.sin(car.h) * car.v * dt, nz = car.z + Math.cos(car.h) * car.v * dt;
     const wheelClearance = 1.4 + .28; // discard the road query margin, then allow for the scooter width
-    if (onRoad(nx, nz, wheelClearance)) { car.x = nx; car.z = nz; }
-    else if (onRoad(nx, car.z, wheelClearance)) { car.x = nx; car.v *= 1 - 3 * dt; }
-    else if (onRoad(car.x, nz, wheelClearance)) { car.z = nz; car.v *= 1 - 3 * dt; }
+    const ok = (x: number, z: number) => onRoad(x, z, wheelClearance) || onPavement(x, z);
+    if (ok(nx, nz)) { car.x = nx; car.z = nz; }
+    else if (ok(nx, car.z)) { car.x = nx; car.v *= 1 - 3 * dt; }
+    else if (ok(car.x, nz)) { car.z = nz; car.v *= 1 - 3 * dt; }
     else { car.v *= -0.2; blocked += dt * 4; if (sp > 5 && bump <= 0) { const wall=pick(L.WALL); setToast(wall); audio?.speak(wall.su); audio?.crash(); bump = 1.5; } }
     blocked = Math.max(0, blocked - dt);
     stall = throttle > 0 && crossingLimit(car.x,car.z,car.h,.8)===Infinity && sp < 0.8 ? stall + dt : 0;
@@ -2748,7 +2616,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       }
     }
     car.lean += (-car.steer * Math.min(sp / 14, 1) * 0.45 - car.lean) * (1 - Math.exp(-dt * 8));
-    player.position.set(car.x, 0, car.z); player.rotation.y = car.h; leanPivot.rotation.z = car.lean;
+    // Up on the kerb: a bump, a slower pace, and pedestrians who do not take it quietly.
+    const up2 = !onRoad(car.x, car.z, 1.4 + 0.05);
+    if (up2 && !kerbUp) { bumpY = 0.1; setToast(L.WALK_RIDE); audio?.thud(); }
+    kerbUp = up2; if (up2) { car.v = Math.min(car.v, 7.5); brushPeople(dt); }
+    lift += ((up2 ? CURB : 0) - lift) * (1 - Math.exp(-dt * 16)); bumpY *= Math.exp(-dt * 9);
+    player.position.set(car.x, lift + bumpY * Math.abs(Math.sin(elapsed * 30)), car.z); player.rotation.y = car.h; leanPivot.rotation.z = car.lean;
     leanPivot.rotation.x = THREE.MathUtils.lerp(leanPivot.rotation.x, brake && car.v > 1 ? 0.04 : -throttle * 0.02, 0.12);
     poseRider(dt);
     wheels.forEach(w => (w.wm.rotation.x += (car.v * dt) / w.r));
@@ -2761,6 +2634,23 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
   }
 
+  let kerbUp = false, lift = 0, bumpY = 0, protest = 0;
+  /** People on the pavement jump out of the way of the bike, and complain when it touches them. */
+  function brushPeople(dt: number) {
+    protest -= dt;
+    for (const p of peds) {
+      const px = p.x + p.ox, pz = p.z + p.oz, dx = px - car.x, dz = pz - car.z;
+      if (Math.abs(dx) > 2.4 || Math.abs(dz) > 2.4) continue;
+      const d = Math.hypot(dx, dz) || 0.01, ahead = (dx * Math.sin(car.h) + dz * Math.cos(car.h)) * Math.sign(car.v || 1);
+      if (d < 2.2 && ahead > -0.3 && Math.abs(car.v) > 1) { p.ox += dx / d * dt * 2.2; p.oz += dz / d * dt * 2.2; }
+      if (d > 0.72 || Math.abs(car.v) < 0.6) continue;
+      const push = 0.5 + Math.abs(car.v) * 0.12; p.ox += dx / d * push; p.oz += dz / d * push; p.fall = 1; car.v *= 0.35;
+      if (protest > 0) continue;
+      protest = 2.6; points = Math.max(0, points - 15); audio?.thud();
+      const text = pick(L.PROTEST), voiced = rand() < 0.5 ? pick(spokenFor("ped")) : null;
+      chat = voiced ? { who: text.who, ...voiced } : text; chatId++; chatTimer = 7; setToast({ su: "Nabrak nu leumpang! −15", id: "Menabrak pejalan kaki! −15" }); if (voiced) audio?.speak(voiced.su);
+    }
+  }
   const aiCells = new Map<number, Ai[]>();
   const aiKey = (x: number, z: number) => (Math.floor(x / 24) + 2000) * 4096 + Math.floor(z / 24) + 2000;
   const driverHorn = (a: Ai, v: number) => audio?.horn(v * Math.max(0, 1 - Math.hypot(a.pos.x - car.x, a.pos.z - car.z) / 45));
@@ -2876,12 +2766,25 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         ry = Math.atan2(p.s.ux * Math.sign(p.sp), p.s.uz * Math.sign(p.sp));
         bob = Math.abs(Math.sin(t * 9 + k)) * 0.05;
       } else ry = Math.sin(t * 0.3 + k) * 1.5 + k;
-      m4.compose(v3.set(x, bob + CURB, z), q.setFromAxisAngle(up, ry), one);
+      if (p.ox || p.oz || p.fall) { // stepping aside, or stumbling after a knock; they walk it off
+        const k = Math.exp(-dt * 0.55); p.ox *= k; p.oz *= k; p.fall = Math.max(0, p.fall - dt * 0.7); if (Math.abs(p.ox) + Math.abs(p.oz) < 0.02) p.ox = p.oz = 0;
+        ry = p.fall ? Math.atan2(car.x - x - p.ox, car.z - z - p.oz) : ry;
+      }
+      m4.compose(v3.set(x + p.ox, bob + CURB, z + p.oz), q.setFromAxisAngle(up, ry), one);
+      if (p.fall) m4.multiply(tilt.makeRotationX(-Math.sin(p.fall * Math.PI) * 0.75));
       pedLegs.setMatrixAt(k, m4); pedBody.setMatrixAt(k, m4); pedHead.setMatrixAt(k, m4); pedHair.setMatrixAt(k, m4);
     });
     for (const m of [pedLegs, pedBody, pedHead, pedHair]) m.instanceMatrix.needsUpdate = true;
-    pocongs.forEach((g, k) => { m4.compose(v3.set(g.x, Math.abs(Math.sin(t * 3 + g.ph)) * 0.3, g.z), q.setFromAxisAngle(up, g.ry), one); pocongMesh.setMatrixAt(k, m4); });
-    pocongMesh.commit();
+    for (const g of ghosts) {
+      const m = g.mesh!; if (!m.visible) continue;
+      const dx = car.x - g.x, dz = car.z - g.z, d = Math.hypot(dx, dz), turn = d < 14 ? Math.atan2(dx, dz) : g.ry;
+      g.near += ((d < 5 ? 1 : 0) - g.near) * (1 - Math.exp(-dt * 7));
+      m.rotation.y = lerpAngle(m.rotation.y, turn, 1 - Math.exp(-dt * 3));
+      // Pocong hop, kuntilanak float, everyone else sways; all of them lunge when you come close.
+      const wrapped = g.kind === "pocong" || g.kind === "pocongHitam", floats = g.kind === "kuntilanak" || g.kind === "kuntiMerah";
+      m.position.y = CURB + (wrapped ? Math.abs(Math.sin(t * 3 + g.ph)) * 0.16 : floats ? 0.1 + Math.sin(t * 1.4 + g.ph) * 0.07 : 0);
+      m.rotation.z = Math.sin(t * 1.3 + g.ph) * 0.05; m.rotation.x = g.near * 0.28 + Math.sin(t * 0.9 + g.ph) * 0.02;
+    }
     clouds.forEach((c, k) => { c.position.x += dt * (1.5 + (k % 3)); if (c.position.x > 900) c.position.x = -900; });
     if (rain.visible) {
       for (let k = 0; k < DROPS; k++) { const i = k * 6; let y = rainPos[i + 1] - dt * 32; if (y < 0) y += 40; rainPos[i + 1] = y; rainPos[i + 4] = y - 1; }
@@ -2968,7 +2871,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       clock = (clock + dt) % 1440;
       const m = missions[mission];
       if (Math.hypot(car.x - m.pos.x, car.z - m.pos.z) < 6) {
-        const gain = 100 + Math.max(0, Math.round((90 - (elapsed - missionStart)) * 2)), ln = pick(L.ARRIVE);
+        const gain = 100 + Math.max(0, Math.round((90 - (elapsed - missionStart)) * 2)), ln = pick(rand() < 0.6 ? spokenFor("arrive") : L.ARRIVE);
         points += gain; audio?.speak(ln.su); setToast({ su: `${ln.su} +${gain}`, id: `${ln.id} +${gain}` }); audio?.chime(); nextMission();
       }
       if (waypoint && Math.hypot(car.x - waypoint.x, car.z - waypoint.z) < 7) { waypoint = null; routeTimer = 0; setToast(L.WAYPOINT_DONE); audio?.chime(); }
@@ -2978,10 +2881,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       chatTimer -= dt;
       if (chatTimer <= 0) {
         chatTimer = 9 + rand() * 9;
-        const pool = env.rain > 0.5 ? L.CHATTER : L.CHATTER.filter(c => c.who !== "Teteh");
-        // Alternate voiced encounters and the wider ambient dialogue library.
-        const candidates = pool.filter(line => line !== chat && (chatId%2 || voiceFiles.has(line.su)));
-        chat = pick(candidates.length ? candidates : pool);
+        const haunted = ghosts.some(g => Math.hypot(g.x - car.x, g.z - car.z) < 32);
+        // Three in four remarks are real recorded voices; the rest are written lines, shown as text only.
+        const spoken = SPOKEN_CHATTER.filter(c => c !== chat && (c.where === "hujan" ? env.rain > 0.4 : c.where === "hantu" ? haunted : !haunted || rand() < 0.35));
+        const written = L.CHATTER.filter(c => c !== chat && (env.rain > 0.5 || c.who !== "Teteh"));
+        chat = pick(rand() < 0.75 && spoken.length ? spoken : written);
         chatId++;
         audio?.speak(chat.su);
       }
@@ -3001,7 +2905,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const hh = Math.floor(clock / 60), mm = Math.floor(clock % 60);
       o.onHud({ speed: Math.round(Math.abs(car.v) * 3.6), street: streetName(), points, clock: `${String(hh).padStart(2, "0")}.${String(mm).padStart(2, "0")}`,
         mission: missionLine(), place: m.place, distance: Math.round(Math.hypot(car.x - m.pos.x, car.z - m.pos.z)), sign: started ? computeSign() : null,
-        waypoint: !!waypoint, toast, toastId, chat, chatId, onFoot, canWalk: onFoot || !!floodAt(car.x, car.z, 30), shop: nearStall() });
+        waypoint: !!waypoint, toast, toastId, chat, chatId, onFoot, canWalk: onFoot || !!floodAt(car.x, car.z, 30), shop: nearStall(), photo: atJpo() });
     }
   }
 
@@ -3090,7 +2994,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     resolveCrash(i) {
       if (!crash) return;
       const op = L.CRASH_OPTIONS[i] ?? L.CRASH_OPTIONS[2];
-      audio?.speak(op.reply.su);
+      audio?.speak(i === 1 ? spokenFor("reply")[0].su : op.reply.su);
       if (op.gamble) { if (rand() < 0.5) setToast(L.ESCAPED); else { points = Math.max(0, points - 80); setToast(L.CAUGHT); } }
       else { points = Math.max(0, points - op.cost); setToast({ su: `${op.reply.su} −${op.cost}`, id: `${op.reply.id} −${op.cost}` }); }
       crash = null; o.onCrash(null); last = performance.now(); keys.clear(); bump = 2.5;
@@ -3150,7 +3054,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     setWeather(w) { weather = w; target = targetEnv(time, weather); },
     setWide(w) { wide = w; },
     setPaused(p) { if (p) { input.steer = input.brake = input.throttle = 0; input.handbrake = false; } paused = p; last = performance.now(); keys.clear(); audio?.setOn(soundOn && !p); o.onPause(p); },
-    toggleWalk, buyFlower,
+    toggleWalk, buyFlower, photo,
     reset() { routeTimer = 0; setFoot(false); Object.assign(car, { x: START.x, z: START.z, h: START.h, v: 0, steer: 0, camH: START.h, lean: 0 }); },
     dispose() {
       if (disposed) return; disposed = true; audio?.dispose();

@@ -59,7 +59,8 @@ export function createAudio() {
     }
     speaking = ctx.createBufferSource();
     speaking.buffer = buffer;
-    speaking.connect(master);
+    // A touch of street: slightly off-centre, so nobody sounds like an announcer.
+    const pan = ctx.createStereoPanner(); pan.pan.value = (Math.random() - 0.5) * 0.7; speaking.connect(pan).connect(master);
     speaking.start();
   }
   return {
@@ -81,6 +82,8 @@ export function createAudio() {
       rain.gain.setTargetAtTime(k * s.rain * 0.25, t, 0.5);
     },
     horn(vol: number) { if (on) { blip(415, 0.35, vol * 0.12); blip(520, 0.35, vol * 0.1); } },
+    /** Tyres over a kerb, or a shoulder against a fairing. */
+    thud() { if (on) { blip(95, 0.16, 0.35, "sine"); blip(62, 0.22, 0.3, "sine", 0.05); } },
     crash() {
       if (!on) return;
       const t = ctx.currentTime, src = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter();

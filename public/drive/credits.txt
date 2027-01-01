@@ -1,3 +1,3 @@
 Tree bark: Bark Blue Gum, Poly Haven, CC0. https://polyhaven.com/a/bark_bluegum
 Music: Senja Bandung, Peuting di Braga, Isuk di Dago — original instrumentals generated with Sound for this game.
-Sundanese dialogue: generated with Sound using a fictional voice for this game.
+Sundanese dialogue: native speakers from "High quality TTS data for Sundanese" (OpenSLR SLR44), copyright 2016-2018 Google LLC, recorded with Universitas Pendidikan Indonesia, CC BY-SA 4.0. https://www.openslr.org/44/ Clips were trimmed, levelled and converted to MP3; the adapted clips are shared under the same licence.

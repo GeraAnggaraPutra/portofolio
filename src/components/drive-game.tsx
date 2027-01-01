@@ -36,6 +36,9 @@ export function DriveGame() {
   const [sound, setSound] = useState(true);
   const [mapOpen, setMapOpen] = useState(false);
   const [marked, setMarked] = useState(false);
+  const [shot, setShot] = useState<string | null>(null);
+  const snap = (side: "north" | "south") => { const url = api.current?.photo(side); if (url) { setShot(url); api.current?.setHold(true); } };
+  const closeShot = () => { setShot(null); api.current?.setHold(false); };
   const [feel, setFeel] = useState(FEELS[0][0]);
   useEffect(() => { try { const v = localStorage.getItem("drive-steer"); if (v && FEELS.some(f => f[0] === v)) setFeel(v); } catch { /* storage blocked */ } }, []);
   useEffect(() => { if (ready) api.current?.setSteer(FEELS.find(f => f[0] === feel)![2]); }, [feel, ready]);
@@ -264,13 +267,18 @@ export function DriveGame() {
       )}
 
       {/* Walk / buy flowers */}
-      {started && hud && !crash && !mapOpen && (hud.canWalk || hud.shop) && (
-        <div className="absolute bottom-24 left-1/2 flex -translate-x-1/2 gap-2 [@media(hover:none)]:bottom-48">
+      {started && hud && !crash && !mapOpen && !shot && (hud.canWalk || hud.shop || hud.photo) && (
+        <div className="absolute bottom-24 left-1/2 flex -translate-x-1/2 gap-2 whitespace-nowrap [@media(hover:none)]:bottom-36 [@media(hover:none)]:left-auto [@media(hover:none)]:right-3 [@media(hover:none)]:translate-x-0 [@media(hover:none)]:flex-col [@media(hover:none)]:items-end">
           {hud.canWalk && (
             <button onClick={() => api.current?.toggleWalk()} className="drive-rise rounded-full bg-[#1e7bff] px-5 py-2.5 text-sm font-extrabold text-white shadow-[0_10px_30px_rgba(30,123,255,.45)] transition hover:brightness-110">
               {hud.onFoot ? "Naék motor (F)" : "Turun, leumpang (F)"}
             </button>
           )}
+          {hud.photo && ([["north", "Dinding Pidi Baiq", "kalér"], ["south", "Dinding Brouwer", "kidul"]] as const).map(([side, name, dir]) => (
+            <button key={side} onClick={() => snap(side)} className="drive-rise rounded-2xl bg-[#f5f3ee] px-4 py-2 text-left text-sm font-extrabold leading-tight text-[#14161b] shadow-[0_10px_30px_rgba(0,0,0,.4)] transition hover:brightness-95">
+              📸 {name}<span className="block text-[0.65rem] font-semibold opacity-60">Poto di sisi {dir}</span>
+            </button>
+          ))}
           {hud.shop && (
             <button onClick={() => api.current?.buyFlower()} className="drive-rise rounded-full bg-[#f72585] px-5 py-2.5 text-sm font-extrabold text-white shadow-[0_10px_30px_rgba(247,37,133,.45)] transition hover:brightness-110">
               💐 Meser kembang (E) · 10 poin
@@ -279,8 +287,22 @@ export function DriveGame() {
         </div>
       )}
 
+      {/* Photo from under the JPO */}
+      {shot && (
+        <div role="dialog" aria-modal="true" aria-label="Poto JPO Asia Afrika" className="absolute inset-0 z-30 grid place-items-center overflow-y-auto bg-[#0a0c12]/80 p-4 backdrop-blur-sm">
+          <div className="drive-rise flex w-[min(860px,100%)] flex-col items-center gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a data URL made on the spot */}
+            <img src={shot} alt="Poto anjeun di handapeun JPO Asia Afrika" className="max-h-[72dvh] w-auto max-w-full -rotate-1 rounded-sm shadow-[0_30px_80px_rgba(0,0,0,.6)]" />
+            <div className="flex flex-wrap justify-center gap-3">
+              <a href={shot} download="jpo-asia-afrika.jpg" className="rounded-full bg-[#ff8a2a] px-6 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Simpen poto</a>
+              <button autoFocus onClick={closeShot} className="rounded-full border border-[#f5f3ee]/40 px-6 py-3 font-semibold text-[#f5f3ee] transition hover:bg-[#f5f3ee]/10">Teraskeun</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Touch controls */}
-      {started && !paused && !crash && !mapOpen && <TouchControls input={api.current?.input} horn={() => api.current?.horn()} />}
+      {started && !paused && !crash && !mapOpen && !shot && <TouchControls input={api.current?.input} horn={() => api.current?.horn()} />}
 
       {/* Crash: pick how to handle it */}
       {crash && showChoices && (

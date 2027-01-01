@@ -138,3 +138,13 @@ export function stepBodies(bodies: Body[], dt: number, ground = 0.03) {
     }
   }
 }
+
+/**
+ * Sideways offset (metres, + = left of travel) of a driver on a street `width` wide. One-way streets use the
+ * full width, two-way streets the left half; `slot` in [0, 1) picks the lane, counted from the kerb.
+ */
+export function laneOffset(width: number, oneway: boolean, slot: number) {
+  const usable = oneway ? width : width / 2, lanes = Math.max(1, Math.floor(usable / (oneway ? 3 : 2.9)));
+  const index = Math.min(lanes - 1, Math.floor(slot * lanes)), lane = usable / lanes;
+  return width / 2 - lane * (index + 0.5);
+}

@@ -31,6 +31,17 @@ export const WALK_ON = say("Hayu naék deui, A!", "Ayo naik lagi, Kak!");
 export const WALK_FAR = say("Motorna di ditu, A. Deukeutan heula.", "Motornya di sana, Kak. Dekati dulu.");
 export const FLOWER_BUY = say("Kembangna geulis pisan, kanggo saha yeuh? −10", "Bunganya cantik banget, buat siapa nih? −10");
 export const FLOWER_FREE = say("Kanggo Aa mah gratis wé, kanggo kabogoh nya!", "Buat Kakak gratis deh, buat pacar ya!");
+export const WALK_RIDE = say("Ieu trotoar, A! Lalaunan.", "Ini trotoar, Kak! Pelan-pelan.");
+/** Pedestrians hit or brushed on the pavement. */
+export const PROTEST: Chat[] = [
+  { who: "Nu Leumpang", ...say("Héy! Trotoar mah keur leumpang, lain keur motor!", "Hei! Trotoar buat jalan kaki, bukan buat motor!") },
+  { who: "Ibu-ibu", ...say("Astagfirullah! Suku abdi kageléng, A!", "Astagfirullah! Kaki saya kelindas, Kak!") },
+  { who: "Mahasiswi", ...say("Ih, kumaha sih! Ieu jalur disabilitas!", "Ih, gimana sih! Ini jalur disabilitas!") },
+  { who: "Aki-aki", ...say("Budak ngora jaman ayeuna, teu boga aturan!", "Anak muda zaman sekarang, nggak tahu aturan!") },
+  { who: "Kang Satpam", ...say("Turun, A! Motor dilarang naék trotoar!", "Turun, Kak! Motor dilarang naik trotoar!") },
+  { who: "Wisatawan", ...say("Aduh, hapé abdi murag gara-gara Aa!", "Aduh, HP saya jatuh gara-gara Kakak!") },
+];
+export const PHOTO = say("Cekrék! Kasép pisan, A.", "Cekrek! Keren banget, Kak.");
 export const WAYPOINT = say("Siap, urang ka ditu!", "Siap, kita ke sana!");
 export const WAYPOINT_DONE = say("Tos dugi ka tanda, A!", "Sudah sampai di tanda, Kak!");
 
