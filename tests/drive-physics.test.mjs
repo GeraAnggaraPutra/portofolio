@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { laneOffset, shatter, solveLimb, stepBodies } from "../src/lib/drive-physics.ts";
+import { closing, HARD_HIT, laneOffset, shatter, solveLimb, stepBodies } from "../src/lib/drive-physics.ts";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -45,4 +45,13 @@ test("lanes cover the whole carriageway and never cross into oncoming traffic", 
   assert.deepEqual(offsets(13, true), [4.875, 1.625, -1.625, -4.875]); // Jl. Asia Afrika: four lanes, kerb to kerb
   assert.ok(offsets(13, false).length === 2 && offsets(13, false).every(o => o > 1));
   assert.deepEqual(offsets(5, false), [1.25]);
+});
+
+test("only a hard meeting opens the crash dialog; grazes and nudges do not", () => {
+  const ahead = [0, 1], beside = [1, 0]; // heading 0 points along +z
+  assert.ok(closing(0, 16, 0, 0, ...ahead) > HARD_HIT, "running into a parked car");
+  assert.ok(closing(0, 8, Math.PI, 8, ...ahead) > HARD_HIT, "head-on");
+  assert.ok(closing(0, 14, 0, 8, ...ahead) < HARD_HIT, "bumping moving traffic from behind");
+  assert.ok(closing(0.06, 16, 0, 12, ...beside) < 1.5, "scraping along a car's side");
+  assert.equal(closing(0, 5, 0, 12, ...ahead), 0, "drawing apart");
 });

@@ -10,8 +10,10 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { createAudio, type DriveAudio } from "./drive-audio";
 import * as L from "./drive-lines";
+import { createSkyReflection, isLite, lightCone, setGradeChunk, SHAFTS, tierRange, tiersFor, type GfxKey } from "./drive-gfx";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { blobTex, canvasTex, colored, merge, mulberry32, noiseMaps, setFogChunks, volumetricFire } from "./three-kit";
-import { laneOffset, shatter, solveLimb, stepBodies, type Body } from "./drive-physics";
+import { closing, HARD_HIT, laneOffset, shatter, solveLimb, stepBodies, type Body } from "./drive-physics";
 import { createAlunSign, createJpo, JPO, type JpoSide } from "./drive-landmarks";
 import { SPOKEN_CHATTER, spokenFor } from "./drive-voices";
 import { ghostGeometry, GHOSTS, type GhostKind } from "./drive-ghosts";
@@ -58,6 +60,8 @@ export type DriveApi = {
   drawMap(c: HTMLCanvasElement): void; mapClick(c: HTMLCanvasElement, px: number, py: number): void; clearWaypoint(): void;
   horn(): void; setSteer(gain: number): void;
   toggleWalk(): void; buyFlower(): void;
+  /** Live graphics change; a different city density needs a new engine, see isLite. */
+  setGfx(k: GfxKey): void; where(): { x: number; y: number; z: number; h: number };
   /** Everything that can be stamped in the city book. */
   places: string[]; setPaint(i: number): void;
   /** A framed JPEG in front of the JPO wall on that side, or null when not under the bridge. */
@@ -65,6 +69,7 @@ export type DriveApi = {
 };
 type Opts = {
   host: HTMLDivElement; minimap: HTMLCanvasElement; time: TimeKey; weather: WeatherKey;
+  gfx: GfxKey; /** Carry on from here instead of the start line. */ at?: { x: number; y: number; z: number; h: number };
   onHud(h: DriveHud): void; onProgress(p: number, label: string): void; onPause(p: boolean): void; onCrash(c: DriveCrash): void;
 };
 type XZ = [number, number];
@@ -290,8 +295,12 @@ function segDist(x: number, z: number, s: Seg) {
 
 // Volumetric-style height fog: a low mist layer, thicker near the ground and broken up by procedural noise.
 export async function createDrive(o: Opts): Promise<DriveApi> {
-  const mobile = matchMedia("(hover: none), (max-width: 760px)").matches;
-  setFogChunks(mobile);
+  // `touch` is the device; `mobile` is how much city to build for it.
+  const touch = matchMedia("(hover: none), (max-width: 760px)").matches, mobile = isLite(o.gfx, touch), TIERS = tiersFor(touch);
+  const rangeFor = (k: GfxKey) => tierRange(k, touch, (navigator as { deviceMemory?: number }).deviceMemory, navigator.hardwareConcurrency || 8);
+  let range = rangeFor(o.gfx);
+  const crisp = !mobile || range.start > 0; // sign and vehicle paint resolution
+  setFogChunks(mobile); setGradeChunk();
   o.onProgress(0.04, "Ngundeur peta Bandung…");
   const res = await fetch("/drive/bandung.json");
   if (!res.ok) throw new Error("map");
@@ -301,19 +310,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const inBounds = (x: number, z: number, pad = 0) => x > BX0 - pad && x < BX1 + pad && z > BZ0 - pad && z < BZ1 + pad;
 
   o.onProgress(0.12, "Nyiapkeun mesin grafis…"); await wait();
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
-  // Quality tiers. Phones start at 0 and desktops at 2; the frame-time governor moves between them.
-  // 0: phone-lite  1: phone  2: desktop-lite (post: bloom)  3: desktop-full (post: bloom + GTAO, sharper reflections)
-  const TIERS = [
-    { dpr: 1, shadow: 512, box: 26, post: false, ao: false, refl: 0, cast: false },
-    { dpr: 1.25, shadow: 1024, box: 40, post: false, ao: false, refl: 0, cast: true },
-    { dpr: 1.5, shadow: 2048, box: 60, post: true, ao: false, refl: 256, cast: true },
-    { dpr: 2, shadow: 2048, box: 60, post: true, ao: true, refl: 512, cast: true },
-  ];
-  let tier = mobile ? 0 : 2, resScale = 1, dpr = 1;
+  const renderer = new THREE.WebGLRenderer({ antialias: touch || mobile, powerPreference: "high-performance" });
+  // Quality tiers live in drive-gfx.ts; on "auto" the frame-time governor moves between them.
+  let tier = range.start, resScale = 1, dpr = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // soft edges come from shadow.radius below
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.CustomToneMapping; // ACES plus the colour grade in drive-gfx.ts
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
   o.host.appendChild(renderer.domElement);
@@ -325,10 +327,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const room = new RoomEnvironment();
   const environmentTarget = pmrem.fromScene(room, 0.04);
   scene.environment = environmentTarget.texture;
+  const skyMirror = createSkyReflection(pmrem);
   room.dispose();
 
   // Post-processing is built only when a tier needs it, so phones never allocate its targets or shaders.
-  let composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null, gtao: GTAOPass | null = null;
+  let composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null, shafts: ShaderPass | null = null, gtao: GTAOPass | null = null;
   function ensurePost() {
     if (composer) return;
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 0 });
@@ -336,6 +339,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.4, 0.85);
     composer.addPass(bloom);
+    shafts = new ShaderPass(SHAFTS); composer.addPass(shafts);
     composer.addPass(new OutputPass());
   }
 
@@ -577,9 +581,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // Procedural surface detail (seeded, generated once): fine-grain asphalt, concrete slabs, Braga's paving.
   for (const [m, cells, base, spread, seed, bump, stones, ns] of [[asphaltMat, 48, 0.9, 0.18, 11, 3, 0, 0.1], [sidewalkMat, 16, 0.92, 0.2, 23, 5, 8, 0.7], [cobbleMat, 16, 0.8, 0.3, 37, 7, 16, 0.9], [gangMat, 16, 0.9, 0.2, 41, 5, 16, 0.5]] as const) {
     const nm = noiseMaps(mobile ? 128 : 256, cells, base, spread, seed, bump, stones);
-    for (const t of [nm.normal, nm.rough]) { t.repeat.copy(m.map!.repeat); t.anisotropy = mobile ? 2 : 8; }
+    for (const t of [nm.normal, nm.rough]) { t.repeat.copy(m.map!.repeat); t.anisotropy = mobile ? 4 : 8; }
     m.normalMap = nm.normal; m.normalScale.set(ns, ns); m.roughnessMap = nm.rough; m.roughness = 1;
-    m.map!.anisotropy = mobile ? 2 : 8;
+    m.map!.anisotropy = mobile ? 4 : 8;
   }
   // Asphalt: large-scale world-space noise for patched repairs, worn wheel paths and, when wet, puddles
   // that turn glossy in hollows while the rest stays matt — so reflections break up the way real roads do.
@@ -639,7 +643,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     };
   };
   wetSurface(asphaltMat, true); wetSurface(cobbleMat, false); wetSurface(gangMat, false); if (!mobile) wetSurface(sidewalkMat, false);
-  const puddleMirror = mobile ? null : new Reflector(new THREE.PlaneGeometry(1,1), {
+  const puddleMirror = new Reflector(new THREE.PlaneGeometry(1,1), {
     textureWidth:256, textureHeight:256, multisample:0, clipBias:.003
   });
   if(puddleMirror){
@@ -1460,6 +1464,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const poolMat = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   inst(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2).translate(0, 0.07, 2.4), poolMat, lamps);
   inst(new THREE.PlaneGeometry(7, 12).rotateX(-Math.PI / 2).translate(0, -0.82, 3.8), poolMat, deckLamps);
+  const cone = lightCone(3, 6.1); // lit air under every street lamp at night
+  inst(cone.geometry.translate(0, 6.2, 1.7), cone.material, poles, false, VIEW.small);
   // Bandung's heritage lamp posts: dark green iron, twin lanterns and a crown lamp.
   const IRON = "#173b33";
   const trim = "#bf9851";
@@ -1749,7 +1755,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   function finishTile(t: Tile, ms: number, t0: number) {
     if (t.names.length) {
       // One texture per tile holds the boards of all its named buildings.
-      const names = t.names.splice(0), W = mobile ? 256 : 512, H = W * 0.1875, rows = Math.ceil(names.length / 2);
+      const names = t.names.splice(0), W = crisp ? 512 : 256, H = W * 0.1875, rows = Math.ceil(names.length / 2);
       const map = canvasTex(W * 2, H * rows, g => names.forEach((n, k) => {
         const x = k % 2 * W, y = Math.floor(k / 2) * H; g.fillStyle = ["#1f3a5f", "#7b2d26", "#1e5631", "#2c2c2c", "#6b4f1d", "#f3efe4"][n.text.length % 6]; g.fillRect(x, y, W, H);
         g.fillStyle = n.text.length % 6 === 5 ? "#20242a" : "#ffffff"; g.font = `800 ${H * 0.5}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(n.text, x + W / 2, y + H * 0.53, W * 0.92);
@@ -1978,7 +1984,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const START_SEG = nearestSegWhere(40, 300, s => s.n === "Jalan Asia Afrika") ?? segs[0];
   const sp0 = segDist(40, 300, START_SEG);
   const START = { x: sp0.px - START_SEG.uz * (START_SEG.w * 0.28), z: sp0.pz + START_SEG.ux * (START_SEG.w * 0.28), h: Math.atan2(START_SEG.ux, START_SEG.uz) };
-  const car = { x: START.x, y: 0, z: START.z, h: START.h, v: 0, steer: 0, camH: START.h, lean: 0, brake: 0 };
+  const begin = o.at ?? { ...START, y: 0 };
+  const car = { x: begin.x, y: begin.y, z: begin.z, h: begin.h, v: 0, steer: 0, camH: begin.h, lean: 0, brake: 0 };
 
   // ---------- traffic ----------
   o.onProgress(0.84, "Ngaramekeun jalan…"); await wait();
@@ -2040,7 +2047,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
   }
   // Vehicles drawn from photographs of Bandung's own traffic; see drive-vehicles.ts.
-  const fleet = createFleet(mobile, m => patchLight(m, RIM));
+  const fleet = createFleet(mobile, crisp ? (mobile ? 0.8 : 1) : 0.62, m => patchLight(m, RIM));
+  fleet.materials.forEach(m => skyMirror.use(m, 1.1));
   const TRAFFIC = mobile ? 60 : 280, ACTIVE = mobile ? 160 : 260;
   for (let id = 0; id < TRAFFIC; id++) {
     const r = rand();
@@ -2101,6 +2109,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   scooter.push(rbox(.2,.012,.1,0,1.207,.47,"#101317",.005), box(.14,.004,.06,0,1.215,.468,"#3f8fa8"), rbox(.13,.05,.44,0,.6,.6,graphite,.02),
     box(.1,.006,.1,0,.965,-.35,gapC), rbox(.2,.14,.2,-.02,.33,-.3,"#43464b",.03));
   for(let i=0;i<5;i++) scooter.push(box(.2,.01,.19,-.02,.285+i*.022,-.3,"#2e3034")); // crankcase fins
+  // Sport kit: red calipers and springs seats, gold fork legs, a smoked fly screen and side winglets.
+  for(const side of [-1,1]) scooter.push(
+    box(.05,.1,.07,side*.1,.39,.53,"#d8281f"), colored(new THREE.CylinderGeometry(.027,.03,.3,10).rotateX(.15).translate(side*.087,.46,.632),"#c79a3a"),
+    colored(new THREE.BoxGeometry(.1,.012,.16).rotateZ(side*.35).rotateX(-.12).translate(side*.27,.66,.6),"#15171a"), box(.008,.02,.62,side*.246,.52,-.28,"#d8281f"));
+  scooter.push(colored(new THREE.CylinderGeometry(.3,.27,.3,14,1,true,-.62,1.24).scale(.8,1,.5).rotateX(-.42).translate(0,1.25,.5),"#1b2730"));
   // The outer fairing is its own mesh: it is the part that shatters, and the pieces are cut from it.
   const fairing=new THREE.Mesh(merge(scooter.splice(0,2)),undefined as unknown as THREE.Material);
   const pBody=new THREE.Mesh(merge(scooter),new THREE.MeshStandardMaterial({
@@ -2215,6 +2228,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   for(const side of [-1,1]){
     pp.tail.push(colored(new THREE.BoxGeometry(.172,.046,.037).rotateZ(side*.26).translate(side*.076,.79,-.918),"#ed241c"));
     pp.lights.push(colored(new THREE.BoxGeometry(.17,.076,.061).rotateZ(side*.28).translate(side*.082,.875,.803),"#fff0d2"));
+    // Thin LED signatures: a running light down each side of the nose, and a bar across the tail.
+    pp.lights.push(colored(new THREE.BoxGeometry(.012,.2,.012).rotateZ(side*-.5).rotateX(-.35).translate(side*.19,.9,.735),"#e9f4ff"));
+    pp.tail.push(colored(new THREE.BoxGeometry(.012,.012,.2).translate(side*.2,.84,-.8),"#ff3b2a"));
   }
   const headLight = new THREE.Mesh(merge(pp.lights), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
   const tailMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
@@ -2224,17 +2240,20 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const idle = new THREE.Mesh(standing("#30364a", false), pBody.material), posing = new THREE.Mesh(standing("#30364a", true), pBody.material); posing.visible = false; walker.add(idle, posing);
   const legs = [-0.1, 0.1].map(x => { const pv = new THREE.Group(); pv.position.set(x, 0.82, 0); pv.add(new THREE.Mesh(box(0.14, 0.82, 0.15, 0, -0.41, 0, "#2b2f38"), pBody.material)); walker.add(pv); return pv; });
   walker.traverse(m => (m.castShadow = true));
+  const rimMat = new THREE.MeshStandardMaterial({ color: "#c2953c", metalness: .85, roughness: .28 }); skyMirror.use(rimMat, 1.1);
   const wheels = pp.wheels.map(([x, y, z, r, w]) => {
     const wm = new THREE.Mesh(wheelGeo(r, w), new THREE.MeshStandardMaterial({ color: "#151515", roughness: 0.8 }));
     const spokes: THREE.BufferGeometry[] = [new THREE.TorusGeometry(r*.69,.014,6,24).rotateY(Math.PI/2),
       new THREE.CylinderGeometry(.047,.047,w+.025,12).rotateZ(Math.PI/2)];
     for(let i=0;i<5;i++)spokes.push(new THREE.BoxGeometry(w+.009,.027,r*1.27).rotateX(i*Math.PI/5));
-    wm.add(new THREE.Mesh(merge(spokes),metal));
+    wm.add(new THREE.Mesh(merge(spokes),rimMat));
     wm.position.set(x, y, z); wm.castShadow = true; leanPivot.add(wm);
     return { wm, r };
   });
   const spot = new THREE.SpotLight(0xfff1d6, 0, 60, 0.5, 0.6, 1.2);
   spot.position.set(0, 1, 0.8); spot.target.position.set(0, 0, 12); leanPivot.add(spot, spot.target);
+  const beam = lightCone(2.1, 11), beamMesh = new THREE.Mesh(beam.geometry.rotateX(-Math.PI / 2 + 0.07).translate(0, 0.88, 0.84), beam.material); leanPivot.add(beamMesh);
+  for (const [m, k] of [[pBody.material, 0.7], [fairMat, 1.1], [metal, 1.2]] as const) skyMirror.use(m, k);
   const shadowBlob = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex(), color: 0x000000, transparent: true, opacity: 0.7, depthWrite: false }));
   shadowBlob.position.y = 0.06; player.add(shadowBlob);
 
@@ -2670,7 +2689,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const w = o.host.clientWidth || 1, h = o.host.clientHeight || 1;
     // 3D canvas resolution is independent from the DOM HUD; desktop keeps at least ~560 px of height so markings stay readable.
     const want = Math.min(devicePixelRatio, TIERS[tier].dpr) * resScale;
-    dpr = mobile ? want : Math.max(want, Math.min(devicePixelRatio, 560 / h));
+    dpr = touch ? want : Math.max(want, Math.min(devicePixelRatio, 560 / h));
     renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
     glowMat.uniforms.uPx.value = h * dpr;
     if (composer) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom!.resolution.set(w / 2, h / 2); }
@@ -2705,6 +2724,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     scene.environmentIntensity = 0.08 + 0.32 * Math.min(env.sunI / 2.3, 1);
     headMat.emissiveIntensity = env.lamps * 1.4;
     poolMat.opacity = Math.min(env.lamps / 2, 1) * 0.85;
+    const haze = Math.min(env.lamps / 3, 1) * (1 + env.rain * 0.8);
+    cone.material.uniforms.uAmt.value = haze * 0.55; beam.material.uniforms.uAmt.value = haze * haze * 0.22; cone.material.visible = haze > 0.3; beamMesh.visible = haze > 0.15 && !onFoot;
+    if (frame % 45 === 0) skyMirror.update(env, sunDir);
+    if (shafts) {
+      gaze.copy(camera.position).addScaledVector(sunDir, 500).project(camera);
+      const ahead = sunDir.dot(camera.getWorldDirection(tmp)), amt = Math.max(0, Math.min(1, (ahead - 0.15) * 2)) * Math.min(env.sunI / 2, 1) * (1 - env.rain * 0.85);
+      shafts.enabled = TIERS[tier].shafts && amt > 0.01;
+      const u = shafts.uniforms; u.uSun.value.set(gaze.x * 0.5 + 0.5, gaze.y * 0.5 + 0.5); u.uAmt.value = amt * 0.9; u.uTint.value.copy(env.sun); u.uAspect.value = camera.aspect;
+    }
     bldMat.emissiveIntensity = herMat.emissiveIntensity = modMat.emissiveIntensity = env.windows;
     shopMat.emissiveIntensity = 0.03 + env.windows * 0.62; stopArt.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
     globeMat.emissiveIntensity = 0.25 + env.lamps * 1.6;
@@ -2724,7 +2752,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     FX.uRim.value.copy(env.horizon).lerp(env.sun, 0.3).multiplyScalar(0.18 + env.lamps * 0.05);
     for (const f of floods) { if (f.refl) f.refl.visible = Math.abs(f.x - car.x) < 160 && Math.abs(f.z - car.z) < 160; f.mesh.visible = env.rain > 0.3; f.mesh.position.y = 0.05 + env.rain * 0.45; }
     if(puddleMirror){
-      puddleMirror.visible=tier>=2 && env.wet>.45 && car.y<.5 && !floodAt(car.x,car.z,35);
+      puddleMirror.visible=tier>=(touch?3:2) && env.wet>.45 && car.y<.5 && !floodAt(car.x,car.z,35);
       if(puddleMirror.visible){
         const road=nearestSeg(car.x+Math.sin(car.h)*6,car.z+Math.cos(car.h)*6);
         if(road && road.len>5) {
@@ -2740,7 +2768,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
     roadU.uWet.value = env.wet; roadU.uRain.value = env.rain; roadU.uTime.value = calm ? 0 : elapsed; roadU.uHor.value.copy(env.horizon); roadU.uTop.value.copy(env.top); cobbleMat.roughness = 1 - env.wet * 0.45; sidewalkMat.roughness = 1 - env.wet * 0.3;
     lightTraffic();
-    spot.intensity = Math.min(env.lamps, 1.5) * 19;
+    spot.intensity = Math.min(env.lamps, 1.5) * 70;
     (headLight.material as THREE.MeshBasicMaterial).color.setScalar(.82 + Math.min(1, env.lamps) * .2);
     const dusk = Math.min(1, env.lamps / 2); fleet.night(dusk * 0.95); bridge?.night(dusk); sign?.night(dusk);
     if (frame % 2 === 0) flyovers.light(dusk, env.sunI / 2.3, calm ? 0 : elapsed);
@@ -2825,9 +2853,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const t = Math.max(-half, Math.min(half, dx * fx + dz * fz)), px = a.pos.x + fx * t, pz = a.pos.z + fz * t;
       const ex = car.x - px, ez = car.z - pz, d = Math.hypot(ex, ez), min = (a.kind === "bike" ? 0.6 : a.kind === "brt" || a.kind === "bandros" || a.kind === "persib" ? 1.3 : 0.95) + 0.5;
       if (d < min && d > 0.001) {
-        const px2 = car.x + (ex / d) * (min - d), pz2 = car.z + (ez / d) * (min - d); car.v *= -0.3;
+        const px2 = car.x + (ex / d) * (min - d), pz2 = car.z + (ez / d) * (min - d);
+        // How hard the two really meet: closing speed along the line between them. A graze only scrubs a little speed.
+        const hit = closing(car.h, car.v, a.h, a.speed, -ex / d, -ez / d);
+        if (hit > 1.5) car.v *= hit > 4 ? -0.3 : 0.55; else car.v *= 1 - Math.min(1, 1.5 * dt);
         if (ok(px2, pz2)) { car.x = px2; car.z = pz2; }
-        if (bump <= 0 && sp > 9) { openCrash(a.kind,sp); bump = 3; return; }
+        if (bump <= 0 && hit > HARD_HIT) { openCrash(a.kind,hit); bump = 3; return; }
         if (bump <= 0 && sp > 0.8) { // a nudge: no questions asked, just an angry driver
           bump = 2.6; audio?.thud(); audio?.horn(0.8); const line = pick(spokenFor("crash")), who = pick(L.CRASH_LINES[a.kind] ?? L.CRASH_LINES.hatch).who;
           chat = { who, ...line }; chatId++; chatTimer = 6; audio?.speak(line.su);
@@ -3143,9 +3174,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   /** Apply a quality tier: resolution cap, shadow map, post chain, reflections, shadow casters. */
   function setTier(t: number) {
-    tier = Math.max(0, Math.min(mobile ? 1 : TIERS.length - 1, t));
+    tier = Math.max(range.min, Math.min(range.max, t));
     const T = TIERS[tier];
-    renderer.shadowMap.enabled = T.cast;
+    renderer.shadowMap.enabled = sun.castShadow = T.cast; // the light flag is what makes three rebuild shaders with or without shadows
     if (T.post) ensurePost();
     if (T.ao && composer && !gtao) {
       gtao = new GTAOPass(scene, camera, 512, 512);
@@ -3153,6 +3184,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       composer.insertPass(gtao, 1);
     }
     if (gtao) gtao.enabled = T.ao;
+    if (composer) for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== T.samples) { rt.samples = T.samples; rt.dispose(); }
     if (sun.shadow.mapSize.x !== T.shadow) { sun.shadow.mapSize.set(T.shadow, T.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     Object.assign(sun.shadow.camera, { left: -T.box, right: T.box, top: T.box, bottom: -T.box }); sun.shadow.camera.updateProjectionMatrix();
     for (const tl of tiles.values()) for (const m of tl.meshes) m.castShadow = T.cast && m.material !== shopMat;
@@ -3163,23 +3195,23 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // Frame-time governor: windows of ~1 s, a cooldown between corrections, and no sampling right after
   // loading, resuming, teleporting or a tier change (shader compiles land there).
   const win: number[] = [];
-  let settle = 2, cool = 0, upStreak = 0, upBlockedUntil = 0;
+  let settle = 2, cool = 0, upStreak = 0, upBlockedUntil = 0, upWait = 15;
   function adapt(dt: number) {
     if (settle > 0) { settle -= dt; win.length = 0; return; }
     win.push(dt * 1000);
     if (win.length < 50) return;
     const sorted = [...win].sort((a, b) => a - b), med = sorted[25], p90 = sorted[45]; win.length = 0;
     if (cool > 0) { cool -= 1; return; }
-    const slowMed = mobile ? 36 : 21, fastMed = mobile ? 34 : 17.6, fastP90 = mobile ? 35 : 21;
+    const slowMed = touch ? 38 : 21, fastMed = touch ? 35 : 17.6, fastP90 = touch ? 42 : 21, floor = touch ? 0.8 : 0.75;
     if (med > slowMed) {
       upStreak = 0; cool = 2;
-      if (resScale > 0.75) { resScale = Math.round((resScale - 0.1) * 100) / 100; resize(); settle = 0.5; }
-      else if (tier > 0) { upBlockedUntil = elapsed + 25; resScale = 0.9; setTier(tier - 1); }
+      if (resScale > floor) { resScale = Math.max(floor, Math.round((resScale - 0.1) * 100) / 100); resize(); settle = 0.5; }
+      else if (tier > range.min) { upBlockedUntil = elapsed + (upWait *= 2); resScale = 0.9; setTier(tier - 1); }
     } else if (med < fastMed && p90 < fastP90 && elapsed > upBlockedUntil) {
       if (++upStreak < 3) return;
       upStreak = 0; cool = 3;
       if (resScale < 1) { resScale = Math.min(1, resScale + 0.1); resize(); settle = 0.5; }
-      else if (tier < (mobile ? 1 : TIERS.length - 1)) setTier(tier + 1);
+      else if (tier < range.max) setTier(tier + 1);
     } else upStreak = 0;
   }
 
@@ -3198,7 +3230,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     raf = requestAnimationFrame(loop);
     if (document.hidden || paused) { last = now; return; }
     const frameSeconds = (now - last) / 1000;
-    if (mobile && frameSeconds < .031) return;
+    if (touch && frameSeconds < .031) return;
     last = now;
     const dt = Math.min(frameSeconds, .12);
     step(dt, now / 1000); render();
@@ -3218,6 +3250,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       } catch { audio = null; }
     },
     horn() { honk(); },
+    setGfx(k) { range = rangeFor(k); resScale = 1; upBlockedUntil = 0; upWait = 15; setTier(range.start); },
+    where: () => ({ x: car.x, y: car.y, z: car.z, h: car.h }),
     setSteer(g) { steerGain = THREE.MathUtils.clamp(g, 0.35, 1); },
     setSound(on) { soundOn = on; audio?.setOn(on && !paused); },
     setHold(h) { mapHold = h; if (h) recentre = true; last = performance.now(); keys.clear(); },
@@ -3238,7 +3272,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     drawMap(c) {
       const g = c.getContext("2d")!, { sc, ox, oy } = fitMap(c), d = c.width / (c.clientWidth || c.width), key = [c.width, c.height, sc, ox, oy].map(Math.round).join() + sc.toFixed(4);
       // While the view is moving on a phone, stretch the last sheet; redraw it sharp as soon as it rests.
-      if (key === sheetKey) sheetIdle = 0; else if (!mobile || !sheetKey || ++sheetIdle > 4) { drawSheet(c.width, c.height, sc, ox, oy, d); sheetKey = key; sheetIdle = 0; sheetAt = { sc, ox, oy }; }
+      if (key === sheetKey) sheetIdle = 0; else if (!touch || !sheetKey || ++sheetIdle > 4) { drawSheet(c.width, c.height, sc, ox, oy, d); sheetKey = key; sheetIdle = 0; sheetAt = { sc, ox, oy }; }
       const f = sc / sheetAt.sc; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#eef0ea"; g.fillRect(0, 0, c.width, c.height); g.drawImage(sheet, ox - sheetAt.ox * f, oy - sheetAt.oy * f, sheet.width * f, sheet.height * f);
       g.setTransform(sc, 0, 0, sc, ox, oy); strokeRoute(g, 5 * d / sc); g.setTransform(1, 0, 0, 1, 0, 0);
       const S = (x: number, z: number): XZ => [ox + (x + MX) * MAPK * sc, oy + (z + MZ) * MAPK * sc], pulse = (performance.now() / 900) % 1, goal = missions[mission];
@@ -3286,7 +3320,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
         mats.forEach(mt => { Object.values(mt).forEach(v => { if (v instanceof THREE.Texture) v.dispose(); }); mt.dispose(); });
       });
-      puddleMirror?.dispose(); environmentTarget.dispose(); pmrem.dispose(); composer?.passes.forEach(pass => pass.dispose()); composer?.dispose(); reflectors.forEach(r => r.dispose()); sun.shadow.map?.dispose(); renderer.dispose();
+      puddleMirror?.dispose(); environmentTarget.dispose(); skyMirror.dispose(); pmrem.dispose(); composer?.passes.forEach(pass => pass.dispose()); composer?.dispose(); reflectors.forEach(r => r.dispose()); sun.shadow.map?.dispose(); renderer.dispose(); renderer.forceContextLoss(); // phones allow few live contexts
       removeEventListener("visibilitychange", vis);
       renderer.domElement.remove();
     },

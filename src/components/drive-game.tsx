@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Cloud, CloudRain, Headphones, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DriveApi, DriveCrash, DriveHud, DriveInput, DriveSign, TimeKey, WeatherKey } from "@/lib/drive-engine";
+import { GFX_KEYS, isLite, type GfxKey } from "@/lib/drive-gfx";
 import type { Line } from "@/lib/drive-lines";
 import { loadSave, PAINTS, rankOf, RANKS, type Save } from "@/lib/drive-progress";
 
@@ -16,6 +17,15 @@ const tracks = [
 const TIMES: [TimeKey, string][] = [["pagi", "Isuk"], ["siang", "Beurang"], ["sore", "Sore"], ["malam", "Peuting"]];
 const WEATHERS: [WeatherKey, string][] = [["cerah", "Caang"], ["berawan", "Mendung"], ["hujan", "Hujan"]];
 
+const GFX: [GfxKey, string, string][] = [
+  ["auto", "Otomatis", "Nyaluyukeun sorangan kana HP. Menyesuaikan sendiri dengan HP-mu."],
+  ["hemat", "Hémat", "Paling énténg, kanggo HP kentang. Tanpa bayangan."],
+  ["sedang", "Sedeng", "Gambar seukeut jeung bayangan. Pas untuk kebanyakan HP."],
+  ["tinggi", "Luhur", "Tambah cahaya ngempur, sinar panonpoé, pantulan. Untuk HP kencang."],
+  ["ultra", "Ultra", "Kota lengkep jeung sadaya éfék. Berat, untuk HP flagship atau laptop."],
+];
+const isTouch = () => matchMedia("(hover: none), (max-width: 760px)").matches;
+
 /** Full-screen HUD and controls around the procedural driving engine. Colours are literal hex
  *  values on purpose: the site theme inverts Tailwind's white/black tokens. */
 export function DriveGame() {
@@ -26,6 +36,7 @@ export function DriveGame() {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [started, setStarted] = useState(false);
+  const startedRef = useRef(false);
   const [paused, setPaused] = useState(false);
   const [hud, setHud] = useState<DriveHud | null>(null);
   const [time, setTime] = useState<TimeKey>("sore");
@@ -49,18 +60,39 @@ export function DriveGame() {
   const pickFeel = (v: string) => { setFeel(v); try { localStorage.setItem("drive-steer", v); } catch { /* storage blocked */ } };
   const bigMap = useRef<HTMLCanvasElement>(null);
 
+  // Graphics preset: most of it switches live, but a lighter or fuller city has to be built again, in place.
+  const [gfx, setGfx] = useState<GfxKey | null>(null);
+  const wanted = useRef<GfxKey | null>(null); // the latest pick, which may land while a city is still being built
+  const [lite, setLite] = useState<boolean | null>(null);
+  const resume = useRef<{ at: ReturnType<DriveApi["where"]>; time: TimeKey; weather: WeatherKey; sound: boolean } | null>(null);
   useEffect(() => {
+    let k: GfxKey = "auto"; try { const v = localStorage.getItem("drive-gfx") as GfxKey; if (GFX_KEYS.includes(v)) k = v; } catch { /* storage blocked */ }
+    setGfx(k); setLite(isLite(k, isTouch()));
+  }, []);
+  const pickGfx = (k: GfxKey) => {
+    setGfx(k); wanted.current = k; try { localStorage.setItem("drive-gfx", k); } catch { /* storage blocked */ }
+    const next = isLite(k, isTouch());
+    if (next === lite) { api.current?.setGfx(k); return; }
+    if (api.current) resume.current = { at: api.current.where(), time, weather, sound };
+    setReady(false); setLoad({ p: 0, label: "Ngawangun deui dayeuh…" }); setLite(next);
+  };
+
+  useEffect(() => {
+    if (lite === null || !gfx) return;
     let dead = false;
     let made: DriveApi | null = null;
+    const back = resume.current;
     import("@/lib/drive-engine")
       .then(m => m.createDrive({
-        host: host.current!, minimap: map.current!, time: "sore", weather: "cerah",
+        host: host.current!, minimap: map.current!, time: back?.time ?? "sore", weather: back?.weather ?? "cerah", gfx, at: back?.at,
         onHud: h => { if (!dead) setHud(h); }, onProgress: (p, label) => { if (!dead) setLoad({ p, label }); }, onPause: p => { if (!dead) setPaused(p); }, onCrash: c => { if (!dead) setCrash(c); },
       }))
-      .then(a => { made = a; if (dead) { a.dispose(); return; } api.current = a; setReady(true); })
+      .then(a => { made = a; if (dead) { a.dispose(); return; } api.current = a; if (wanted.current && wanted.current !== gfx) a.setGfx(wanted.current); if (back && startedRef.current) { a.setSound(back.sound); a.start(); a.setPaused(true); } setReady(true); })
       .catch(err => { console.error(err); if (!dead) setFailed(true); });
     return () => { dead = true; made?.dispose(); api.current = null; };
-  }, []);
+    // `gfx` is read once here: later changes go through setGfx, or through `lite` when the city itself differs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lite]);
 
   useEffect(() => {
     if (!hud?.toastId) return;
@@ -149,7 +181,7 @@ export function DriveGame() {
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [started, paused, crash]);
-  const start = () => { api.current?.start(); setStarted(true); };
+  const start = () => { api.current?.start(); startedRef.current = true; setStarted(true); };
   const pickTime = (t: TimeKey) => { setTime(t); api.current?.setTime(t); };
   const WeatherIcon = weather === "cerah" ? Sun : weather === "hujan" ? CloudRain : Cloud;
   const pickWeather = (w: WeatherKey) => { setWeather(w); api.current?.setWeather(w); };
@@ -391,10 +423,11 @@ export function DriveGame() {
 
           </div>
           {save && <Progress save={save} places={api.current?.places ?? []} onPaint={i => { api.current?.setPaint(i); setHud(h => h && { ...h, save: { ...h.save, paint: i } }); }} />}
-          <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} />
+          <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} gfx={gfx ?? "auto"} onGfx={pickGfx} />
+          {!ready && <p role="status" className="mt-6 text-sm font-semibold text-[#ffb15e]">{load.label} {Math.round(load.p * 100)}%</p>}
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <button onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110">Teraskeun</button>
-            <button onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Mimitian deui</button>
+            <button disabled={!ready} onClick={() => api.current?.setPaused(false)} className="rounded-full bg-[#ff8a2a] px-7 py-3 font-bold text-[#1a0d02] transition hover:brightness-110 disabled:opacity-40">Teraskeun</button>
+            <button disabled={!ready} onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10 disabled:opacity-40">Mimitian deui</button>
             <Link href="/games" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Kaluar · Galéri kaulinan</Link>
           </div>
           <p className="mt-6 text-[0.65rem] opacity-50">Kredit data jalan: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">OpenStreetMap</a> (ODbL)</p>
@@ -420,7 +453,7 @@ export function DriveGame() {
           ) : (
             <div className="drive-rise pointer-events-auto flex flex-col items-center">
               {save && save.xp > 0 && <p className="text-sm font-semibold">{RANKS[rankOf(save.xp)].name} · <span className="text-[#ffb15e]">{save.points} poin</span> · {save.trips} anteuran · {save.stamps.length} cap</p>}
-              <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} />
+              <Settings time={time} weather={weather} onTime={pickTime} onWeather={pickWeather} feel={feel} onFeel={pickFeel} gfx={gfx ?? "auto"} onGfx={pickGfx} />
               <button onClick={start} autoFocus className="group mt-7 rounded-full bg-[#ff8a2a] px-9 py-4 text-lg font-extrabold tracking-tight text-[#1a0d02] shadow-[0_12px_50px_rgba(255,138,42,.45)] transition hover:scale-[1.03] hover:brightness-110">
                 Hayu, mangkat! <span className="inline-block transition group-hover:translate-x-1">→</span>
               </button>
@@ -484,18 +517,21 @@ function Segmented<T extends string>({ label, value, items, onPick }: { label: s
     <div role="radiogroup" aria-label={label} className="flex rounded-full bg-[#0d1016]/55 p-1 backdrop-blur-md">
       {items.map(([k, text]) => (
         <button key={k} role="radio" aria-checked={value === k} onClick={() => onPick(k)}
-          className={`rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${value === k ? "bg-[#f5f3ee] text-[#111]" : "opacity-80 hover:opacity-100"}`}>{text}</button>
+          className={`rounded-full px-2.5 py-1.5 text-[0.8rem] sm:px-3.5 sm:text-sm font-semibold transition ${value === k ? "bg-[#f5f3ee] text-[#111]" : "opacity-80 hover:opacity-100"}`}>{text}</button>
       ))}
     </div>
   );
 }
-function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): void; onWeather(w: WeatherKey): void; feel: string; onFeel(v: string): void }) {
+function Settings(p: { time: TimeKey; weather: WeatherKey; onTime(t: TimeKey): void; onWeather(w: WeatherKey): void; feel: string; onFeel(v: string): void; gfx: GfxKey; onGfx(k: GfxKey): void }) {
   return (
     <div className="mt-6 flex flex-wrap justify-center gap-2">
       <Segmented label="Waktu" value={p.time} items={TIMES} onPick={p.onTime} />
       <Segmented label="Cuaca" value={p.weather} items={WEATHERS} onPick={p.onWeather} />
       <div className="hidden w-full items-center justify-center gap-2 text-xs font-semibold [@media(hover:none)]:flex"><span className="opacity-75">Kemudi</span>
         <Segmented label="Sensitivitas kemudi" value={p.feel} items={FEELS.map(([k, t]) => [k, t] as [string, string])} onPick={p.onFeel} /></div>
+      <div className="flex w-full flex-col items-center gap-1.5 text-xs font-semibold"><span className="opacity-75">Grafis</span>
+        <Segmented label="Grafis" value={p.gfx} items={GFX.map(([k, t]) => [k, t] as [GfxKey, string])} onPick={p.onGfx} />
+        <span className="max-w-xs text-balance font-normal opacity-75">{GFX.find(g => g[0] === p.gfx)![2]}</span></div>
     </div>
   );
 }

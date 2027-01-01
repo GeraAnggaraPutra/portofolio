@@ -148,3 +148,9 @@ export function laneOffset(width: number, oneway: boolean, slot: number) {
   const index = Math.min(lanes - 1, Math.floor(slot * lanes)), lane = usable / lanes;
   return width / 2 - lane * (index + 0.5);
 }
+
+/** Closing speed (m/s) between the rider and a vehicle along the unit line (nx, nz) pointing from rider to vehicle. */
+export const closing = (h: number, v: number, otherH: number, otherV: number, nx: number, nz: number) =>
+  Math.max(0, (Math.sin(h) * v - Math.sin(otherH) * otherV) * nx + (Math.cos(h) * v - Math.cos(otherH) * otherV) * nz);
+/** Only a crash harder than this (about 32 km/h) stops the ride and opens the dialog. */
+export const HARD_HIT = 9;
