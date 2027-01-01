@@ -48,6 +48,8 @@ export const WAYPOINT_DONE = say("Tos dugi ka tanda, A!", "Sudah sampai di tanda
 
 export const MISSION_TEXT: Record<string, Line> = {
   "Jembatan Pasupati": say("Ngalangkung jembatan Pasupati", "Lewat jembatan Pasupati"),
+  "Bandung Indah Plaza": say("Jalan-jalan ka BIP", "Jalan-jalan ke BIP"),
+  "Istana BEC": say("Meser hapé di BEC", "Beli HP di BEC"),
   "Taman Film": say("Lalajo pilem di Taman Film", "Nonton film di Taman Film"),
   "Taman Pasopati": say("Poto di Taman Jomblo", "Foto di Taman Jomblo"),
   "Taman Gasibu": say("Lumpat isuk di Gasibu", "Lari pagi di Gasibu"),

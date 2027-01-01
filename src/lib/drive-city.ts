@@ -12,6 +12,11 @@ const key = (p: XZ) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
 /** Jl. Ir. H. Djuanda: two lanes each way plus the cycle lane, and the brick median between them. */
 export const DAGO = { lane: 8.6, median: 2.4 };
 export const DECK = 10;
+/** Pasupati's main decks: two lanes and a shoulder each way, with room for a parapet on both sides of the gap. */
+export const PASUPATI = { lane: 8.8, median: 1.2 };
+/** Jl. Merdeka between Riau and Aceh: two one-way carriageways with a fenced hedge between them. */
+export const MERDEKA = { lane: 8, median: 2.8 };
+export const isPasupati = (r: Way) => /Mochtar/.test(r.n) && !r.p.every(p => p[0] > -480 && p[0] < -260);
 
 type Leg = { ax: number; az: number; bx: number; bz: number; ux: number; uz: number; len: number; road: Way };
 const project = (x: number, z: number, s: Leg) => {
@@ -19,6 +24,10 @@ const project = (x: number, z: number, s: Leg) => {
   return { d: Math.hypot(x - px, z - pz), px, pz };
 };
 
+/** Both carriageways of Jl. Merdeka run south, so "the other side" there is simply the parallel one. */
+const TWIN = "Jalan Merdeka";
+/** Which side of a divided one-way street, looking along a to b, has the median: +1 right, -1 left. */
+export const medianSide = (r: Way, x: number) => (r.n === TWIN && r.w === MERDEKA.lane && x < 235 ? -1 : 1) * Math.sign(r.o);
 /** Finds the carriageway running the other way on the same divided road. */
 export function oppositeFinder(roads: Way[]) {
   const cells = new Map<string, Leg[]>(), C = 40;
@@ -36,8 +45,9 @@ export function oppositeFinder(roads: Way[]) {
   return (x: number, z: number, ux: number, uz: number, name: string) => {
     let best: { d: number; px: number; pz: number } | null = null;
     for (const s of cells.get(`${Math.floor(x / C)},${Math.floor(z / C)}`) ?? []) {
-      if (s.road.n !== name || s.ux * ux + s.uz * uz > -0.7) continue;
+      const dot = s.ux * ux + s.uz * uz; if (s.road.n !== name || (name === TWIN ? Math.abs(dot) < 0.7 : dot > -0.7)) continue;
       const q = project(x, z, s);
+      if (name === TWIN) { if (q.d < 24 && q.d > 3 && Math.abs((q.px - x) * -uz + (q.pz - z) * ux) > q.d * 0.8 && (!best || q.d < best.d)) best = q; continue; }
       if (q.d < 24 && q.d > 1 && (q.px - x) * -uz + (q.pz - z) * ux > q.d * 0.6 && (!best || q.d < best.d)) best = q;
     }
     return best;
@@ -57,13 +67,19 @@ export function tidyDividedRoads(roads: Way[]) {
       const a = r.p[Math.max(0, i - 1)], b = r.p[Math.min(r.p.length - 1, i + 1)], l = (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1) * Math.sign(r.o), ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
       const q = opposite(p[0], p[1], ux, uz, r.n); if (!q) return;
       gaps.push(q.d);
-      const need = (DAGO.lane + DAGO.median - q.d) / 2;
-      if (isDago(r) && need > 0) moved.set(key(p), [p[0] - (q.px - p[0]) / q.d * need, p[1] - (q.pz - p[1]) / q.d * need]);
+      const plan = isDago(r) ? DAGO : isPasupati(r) ? PASUPATI : null, need = plan ? (plan.lane + plan.median - q.d) / 2 : 0;
+      if (need > 0) moved.set(key(p), [p[0] - (q.px - p[0]) / q.d * need, p[1] - (q.pz - p[1]) / q.d * need]);
     });
     if (isDago(r)) r.w = DAGO.lane;
+    else if (isPasupati(r)) r.w = PASUPATI.lane;
     else if (gaps.length) { gaps.sort((m, n) => m - n); r.w = Math.max(6, Math.min(r.w, gaps[gaps.length >> 1] - (isFlyover(r) ? 0.4 : 1.4))); }
     // The Cihampelas slip roads beside Pasupati's main decks carry a single lane.
     if (/Mochtar/.test(r.n) && r.p.every(p => p[0] > -480 && p[0] < -260)) r.w = 5.6;
+  }
+  // Both halves of Jl. Merdeka run south, so they have no "opposite" side: open the gap between them directly.
+  for (const r of roads) if (r.n === "Jalan Merdeka" && r.p.every(p => p[1] < -935)) {
+    r.w = MERDEKA.lane;
+    for (const p of r.p) if (p[1] > -1270 && p[1] < -966) moved.set(key(p), [p[0] + (p[0] < 235 ? -1 : 1) * (MERDEKA.lane + MERDEKA.median - 8) / 2, p[1]]);
   }
   if (moved.size) for (const r of roads) r.p = r.p.map(p => moved.get(key(p)) ?? p);
 }
@@ -84,6 +100,29 @@ function nameRamps(roads: Way[]) {
   }
 }
 
+/** Round off the corners surveyors left in the flyovers; points shared with ordinary streets stay where they are. */
+function smoothFlyovers(fly: Way[], ground: Set<string>, rounds: number, still: (k: string) => boolean = () => false) {
+  const at = new Map<string, XZ>(), next = new Map<string, Set<string>>(), ids = fly.map(r => r.p.map(key));
+  fly.forEach((r, n) => r.p.forEach((p, i) => {
+    const k = ids[n][i]; at.set(k, p); if (!next.has(k)) next.set(k, new Set());
+    for (const q of [ids[n][i - 1], ids[n][i + 1]]) if (q !== undefined && q !== k) next.get(k)!.add(q);
+  }));
+  // At a fork the two arms that run straightest through it are the road; the ramp just follows.
+  const pairs: [string, string, string][] = [];
+  for (const [k, set] of next) {
+    if (ground.has(k) || still(k) || set.size < 2) continue;
+    const [x, z] = at.get(k)!, arms = [...set].map(q => { const p = at.get(q)!, l = Math.hypot(p[0] - x, p[1] - z) || 1; return { q, x: (p[0] - x) / l, z: (p[1] - z) / l }; });
+    let best: [string, string, string] | null = null, flat = -0.5;
+    for (let i = 0; i < arms.length; i++) for (let j = 0; j < i; j++) { const c = arms[i].x * arms[j].x + arms[i].z * arms[j].z; if (c < flat) { flat = c; best = [k, arms[i].q, arms[j].q]; } }
+    if (best) pairs.push(best);
+  }
+  for (let n = 0; n < rounds; n++) {
+    const moved = pairs.map(([k, a, b]): [string, XZ] => { const p = at.get(k)!, u = at.get(a)!, v = at.get(b)!; return [k, [p[0] / 2 + (u[0] + v[0]) / 4, p[1] / 2 + (u[1] + v[1]) / 4]]; });
+    for (const [k, p] of moved) at.set(k, p);
+  }
+  fly.forEach((r, n) => { r.p = ids[n].map(k => at.get(k)!); });
+}
+
 /** Give every flyover point a height: ramps climb smoothly from wherever the deck meets an ordinary street. */
 export function raiseFlyovers(roads: Way[]) {
   nameRamps(roads);
@@ -92,10 +131,11 @@ export function raiseFlyovers(roads: Way[]) {
   const link = (a: string, b: string, l: number) => { const m = next.get(a); if (m) m.push([b, l]); else next.set(a, [[b, l]]); };
   for (const r of fly) {
     const fine: XZ[] = [r.p[0]];
-    for (let i = 1; i < r.p.length; i++) { const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 14); for (let j = 1; j <= n; j++) fine.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]); }
+    for (let i = 1; i < r.p.length; i++) { const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 8); for (let j = 1; j <= n; j++) fine.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]); }
     r.p = fine;
-    for (let i = 1; i < fine.length; i++) { const a = key(fine[i - 1]), b = key(fine[i]), l = Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1]); link(a, b, l); link(b, a, l); }
   }
+  smoothFlyovers(fly, ground, 24);
+  for (const r of fly) for (let i = 1; i < r.p.length; i++) { const a = key(r.p[i - 1]), b = key(r.p[i]), l = Math.hypot(r.p[i][0] - r.p[i - 1][0], r.p[i][1] - r.p[i - 1][1]); link(a, b, l); link(b, a, l); }
   /** Metres along the flyovers from the nearest of these points. */
   const reach = (from: string[]) => {
     const dist = new Map(from.map(k => [k, 0]));
@@ -108,6 +148,11 @@ export function raiseFlyovers(roads: Way[]) {
   };
   const isRamp = (r: Way) => /Mochtar/.test(r.n) && r.w < 7, decks = fly.filter(r => !isRamp(r)), onDeck = new Set(decks.flatMap(r => r.p.map(key)));
   const low = reach([...next.keys()].filter(k => ground.has(k))), high = reach([...onDeck]), climb = DECK / 0.055, HOLD = 20;
+  // Twin decks land a few metres apart on the map; keep them level with each other all the way down.
+  const twins = decks.filter(r => /Mochtar/.test(r.n)).flatMap(r => r.p.map(p => ({ p, r, k: key(p) }))), own = new Map(low);
+  for (const t of twins) for (const o of twins) if (o.r !== t.r && Math.hypot(o.p[0] - t.p[0], o.p[1] - t.p[1]) < 15) low.set(t.k, Math.min(low.get(t.k) ?? Infinity, own.get(o.k) ?? Infinity));
+  // Where only one of the pair has landed the height would jump: spread that landing back up the slope.
+  for (let moved = true; moved;) { moved = false; for (const [k, links] of next) for (const [n, l] of links) if (low.get(k)! > low.get(n)! + l + 1e-6) { low.set(k, low.get(n)! + l); moved = true; } }
   for (const r of fly) {
     const ramp = isRamp(r);
     // A ramp stays level with the deck until it has swung clear of it, then comes down alongside.
@@ -117,12 +162,13 @@ export function raiseFlyovers(roads: Way[]) {
       let bd = Infinity, off = 0, ox = 0, oz = 0;
       for (const m of decks) for (let i = 1; i < m.p.length; i++) {
         const [ax, az] = m.p[i - 1], dx = m.p[i][0] - ax, dz = m.p[i][1] - az, t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (dx * dx + dz * dz || 1)));
-        const x = p[0] - ax - dx * t, z = p[1] - az - dz * t, d = Math.hypot(x, z); if (d < bd) { bd = d; ox = x; oz = z; off = (m.w + r.w) / 2 + 0.5; }
+        const x = p[0] - ax - dx * t, z = p[1] - az - dz * t, d = Math.hypot(x, z); if (d < bd) { bd = d; ox = x; oz = z; off = (m.w + r.w) / 2 + 0.7; }
       }
       const push = Math.min(off, high.get(k)! * 0.27) - bd;
       return push > 0 && bd > 0.01 ? [p[0] + ox / bd * push, p[1] + oz / bd * push] as XZ : p;
     });
   }
+  smoothFlyovers(fly.filter(isRamp), ground, 5, k => onDeck.has(k));
 }
 
 export type Lot = { p: XZ[]; /** Storeys. */ l: number; /** Distance from the plot line to the façade. */ yard: number };

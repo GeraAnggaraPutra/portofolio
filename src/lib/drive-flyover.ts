@@ -31,37 +31,62 @@ class Skin {
   }
 }
 
+/** What lies next to a deck edge: clear distance to the neighbouring deck, whether that deck covers this edge, and whether it runs the other way. */
+type Side = { gap: number; covered: boolean; opposed: boolean };
+const OPEN: Side = { gap: Infinity, covered: false, opposed: false };
+
 export function createFlyovers(roads: Way[], ctx: Ctx) {
-  const ways = roads.filter(r => isFlyover(r) && r.y), points: Point[][] = ways.map(r => r.p.map((p, i) => {
-    const a = r.p[Math.max(0, i - 1)], b = r.p[Math.min(r.p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return { x: p[0], y: r.y![i], z: p[1], ux: (b[0] - a[0]) / l, uz: (b[1] - a[1]) / l, w: r.w, road: r };
-  }));
-  const all = points.flat(), concrete = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
-  const grey = new THREE.Color(CONCRETE), pale = new THREE.Color(PALE), steel = new THREE.Color(STEEL), dark = new THREE.Color("#8f8b82");
-  /** Clear distance from the edge of this deck to the next deck on that side, or Infinity. */
-  const beside = (p: Point, side: number) => {
-    let best = Infinity;
-    for (const q of all) {
-      if (q.road === p.road || Math.abs(q.y - p.y) > 1.3) continue;
-      const dx = q.x - p.x, dz = q.z - p.z, along = dx * p.ux + dz * p.uz, across = (-dx * p.uz + dz * p.ux) * side;
-      if (Math.abs(along) < 9 && across > 0.6 && across < 24) best = Math.min(best, across - (p.w + q.w) / 2);
+  const ways = roads.filter(r => isFlyover(r) && r.y), k4 = (p: number[]) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
+  // Where one way carries on as another, both use the same heading, so their edges meet.
+  const ends = new Map<string, { r: Way; ux: number; uz: number }[]>();
+  for (const r of ways) for (const [i, j] of [[0, 1], [r.p.length - 1, r.p.length - 2]]) {
+    const l = Math.hypot(r.p[j][0] - r.p[i][0], r.p[j][1] - r.p[i][1]) || 1, e = { r, ux: (r.p[j][0] - r.p[i][0]) / l, uz: (r.p[j][1] - r.p[i][1]) / l }, k = k4(r.p[i]), list = ends.get(k); if (list) list.push(e); else ends.set(k, [e]);
+  }
+  /** The line of each way, resampled every ~4 m so that edges open and close where they really do. */
+  const points: Point[][] = ways.map(r => {
+    const raw = r.p.map((p, i): Point => {
+      const a = r.p[Math.max(0, i - 1)], b = r.p[Math.min(r.p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+      if (i === 0 || i === r.p.length - 1) {
+        const s = i ? 1 : -1, on = (ends.get(k4(p)) ?? []).filter(e => e.r !== r).map(e => ({ x: e.ux * s, z: e.uz * s })).sort((m, n) => n.x * ux + n.z * uz - m.x * ux - m.z * uz)[0];
+        if (on && on.x * ux + on.z * uz > 0.9) { const m = Math.hypot(ux + on.x, uz + on.z); ux = (ux + on.x) / m; uz = (uz + on.z) / m; }
+      }
+      return { x: p[0], y: r.y![i], z: p[1], ux, uz, w: r.w, road: r };
+    });
+    return raw.flatMap((a, i) => { const b = raw[i + 1]; return b ? [a, { ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, ux: (a.ux + b.ux) / 2, uz: (a.uz + b.uz) / 2 }] : [a]; });
+  });
+  const concrete = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
+  const grey = new THREE.Color(CONCRETE), pale = new THREE.Color(PALE), steel = new THREE.Color(STEEL), dark = new THREE.Color("#8f8b82"), joint = new THREE.Color("#2b2d30"), amber = new THREE.Color("#f0b21c"), ink = new THREE.Color("#1d1f22");
+  /** Every deck crossed by the perpendicular through p, as [offset to the left(-) or right(+), road]. */
+  const cells = new Map<string, [Point, Point][]>(), C = 30;
+  for (const l of points) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], k = `${Math.floor((a.x + b.x) / 2 / C)},${Math.floor((a.z + b.z) / 2 / C)}`, c = cells.get(k); if (c) c.push([a, b]); else cells.set(k, [[a, b]]); }
+  const beside = (p: Point): [Side, Side] => {
+    const out: [Side, Side] = [OPEN, OPEN], i = Math.floor(p.x / C), j = Math.floor(p.z / C);
+    for (let m = -1; m <= 1; m++) for (let n = -1; n <= 1; n++) for (const [a, b] of cells.get(`${i + m},${j + n}`) ?? []) {
+      if (a.road === p.road || Math.abs((a.y + b.y) / 2 - p.y) > 1.3) continue;
+      const da = (a.x - p.x) * p.ux + (a.z - p.z) * p.uz, db = (b.x - p.x) * p.ux + (b.z - p.z) * p.uz; if (da * db > 0 || da === db) continue;
+      const t = da / (da - db), o = -(a.x + (b.x - a.x) * t - p.x) * p.uz + (a.z + (b.z - a.z) * t - p.z) * p.ux, cos = a.ux * p.ux + a.uz * p.uz, half = a.w / 2 / Math.max(0.5, Math.abs(cos));
+      for (const s of [-1, 1]) {
+        const covered = o * s - half < p.w / 2 + 0.3 && o * s + half > p.w / 2 + 0.05, gap = o * s - half - p.w / 2, k = s > 0 ? 1 : 0;
+        if (covered || (o * s > 0 && gap > 0 && gap < out[k].gap)) out[k] = { gap: covered ? 0 : gap, covered: covered || out[k].covered, opposed: cos < 0 };
+      }
     }
-    return best;
+    return out;
   };
   const lamps: { x: number; y: number; z: number; ry: number }[] = [];
   const at = (p: Point, o: number, y: number): V3 => [p.x - p.uz * o, p.y + y, p.z + p.ux * o];
+  const SPAN = 32, SPLIT = 1.6;
 
   for (const line of points) {
-    const gaps = line.map(p => [beside(p, -1), beside(p, 1)]);
+    const sides = line.map(beside);
     let run = 0;
-    for (let from = 0; from < line.length - 1; from += 15) {
-      const road = new Skin(), body = new Skin(), marks = new Skin(), solid: THREE.BufferGeometry[] = [], to = Math.min(line.length - 1, from + 15);
+    for (let from = 0; from < line.length - 1; from += 44) {
+      const road = new Skin(), body = new Skin(), marks = new Skin(), solid: THREE.BufferGeometry[] = [], to = Math.min(line.length - 1, from + 44);
       for (let i = from; i < to; i++) {
-        const a = line[i], b = line[i + 1], len = Math.hypot(b.x - a.x, b.z - a.z), hw = a.w / 2, y0 = a.y, y1 = b.y;
+        const a = line[i], b = line[i + 1], len = Math.hypot(b.x - a.x, b.z - a.z), hw = a.w / 2, y0 = a.y, y1 = b.y, mix = (t: number): Point => ({ ...a, x: a.x + (b.x - a.x) * t, y: y0 + (y1 - y0) * t, z: a.z + (b.z - a.z) * t });
         road.quad(at(a, -hw, 0.045), at(a, hw, 0.045), at(b, hw, 0.045), at(b, -hw, 0.045));
-        for (const o of [-hw + 0.25, hw - 0.4]) if (Math.min(gaps[i][o > 0 ? 1 : 0], gaps[i + 1][o > 0 ? 1 : 0]) > -0.9) marks.quad(at(a, o, 0.065), at(a, o + 0.14, 0.065), at(b, o + 0.14, 0.065), at(b, o, 0.065));
-        if (a.w > 6.5) for (let d = Math.ceil(run / 8) * 8 - run; d < len - 1; d += 8) {
-          const k = d / len, e = Math.min(1, (d + 3) / len), mix = (t: number): Point => ({ ...a, x: a.x + (b.x - a.x) * t, y: y0 + (y1 - y0) * t, z: a.z + (b.z - a.z) * t });
+        for (const s of [-1, 1]) if (!sides[i][s > 0 ? 1 : 0].covered && !sides[i + 1][s > 0 ? 1 : 0].covered) { const o = s * (hw - 0.42); marks.quad(at(a, o - 0.07, 0.065), at(a, o + 0.07, 0.065), at(b, o + 0.07, 0.065), at(b, o - 0.07, 0.065)); }
+        if (a.w > 6.5) for (let d = Math.ceil(run / 8) * 8 - 8 - run; d < len; d += 8) {
+          const k = Math.max(0, d / len), e = Math.min(1, (d + 3) / len); if (e - k < 0.02) continue;
           marks.quad(at(mix(k), -0.07, 0.065), at(mix(k), 0.07, 0.065), at(mix(e), 0.07, 0.065), at(mix(e), -0.07, 0.065));
         }
         // Box girder; near the ground it turns into a retaining wall.
@@ -75,18 +100,26 @@ export function createFlyovers(roads: Way[], ctx: Ctx) {
           if (!low) body.quad(at(a, -hw * 0.5, -1.75), at(a, hw * 0.5, -1.75), at(b, hw * 0.5, -1.75), at(b, -hw * 0.5, -1.75), dark);
         }
         for (const s of [-1, 1]) {
-          const gap = Math.min(gaps[i][s > 0 ? 1 : 0], gaps[i + 1][s > 0 ? 1 : 0]);
-          if (gap < -0.9 || Math.max(y0, y1) < 0.3) continue; // merging decks share their asphalt
-          const inner = s * hw, outer = s * (hw + 0.3), h = gap < 9 ? 0.75 : 0.95;
-          body.quad(at(a, inner, 0), at(b, inner, 0), at(b, inner + s * 0.06, h), at(a, inner + s * 0.06, h), pale);
-          body.quad(at(a, inner + s * 0.06, h), at(b, inner + s * 0.06, h), at(b, outer, h), at(a, outer, h), pale);
+          const k = s > 0 ? 1 : 0, A = sides[i][k], B = sides[i + 1][k], wall = (n: number) => n >= 0 && n < line.length - 1 && !sides[n][k].covered && !sides[n + 1][k].covered && Math.max(line[n].y, line[n + 1].y) >= 0.3;
+          if (!wall(i)) continue; // decks that merge share their asphalt
+          const inner = s * hw, outer = s * (hw + 0.3), gap = Math.min(A.gap, B.gap), twin = gap < 9 && (A.opposed || B.opposed), h = gap < 9 ? 0.78 : 0.95;
+          body.quad(at(a, inner, 0), at(b, inner, 0), at(b, inner + s * 0.08, h), at(a, inner + s * 0.08, h), pale);
+          body.quad(at(a, inner + s * 0.08, h), at(b, inner + s * 0.08, h), at(b, outer, h), at(a, outer, h), pale);
           body.quad(at(a, outer, h), at(b, outer, h), at(b, outer, 0), at(a, outer, 0), pale);
+          // Square ends; the nose between a ramp and its deck carries a hazard board.
+          for (const [n, p, dir] of [[i - 1, a, -1], [i + 1, b, 1]] as const) if (!wall(n)) {
+            body.quad(at(p, inner, 0), at(p, outer, 0), at(p, outer, h), at(p, inner + s * 0.08, h), pale);
+            const S = sides[dir < 0 ? i : i + 1][k], near = sides[Math.max(0, Math.min(line.length - 1, (dir < 0 ? i : i + 1) + dir))][k];
+            if ((near.covered || S.covered) && !S.opposed && a.w < 7) for (let q = 0; q < 4; q++) { const n2 = { ...p, x: p.x + p.ux * dir * 0.06, z: p.z + p.uz * dir * 0.06 }; body.quad(at(n2, outer - s * 0.75, 0.5 + q * 0.24), at(n2, outer + s * 0.05, 0.5 + q * 0.24), at(n2, outer + s * 0.05, 0.74 + q * 0.24), at(n2, outer - s * 0.75, 0.74 + q * 0.24), q % 2 ? ink : amber); }
+          }
           if (gap >= 9) for (const r of [1.18, 1.4]) body.quad(at(a, outer - s * 0.1, r), at(b, outer - s * 0.1, r), at(b, outer - s * 0.1, r + 0.06), at(a, outer - s * 0.1, r + 0.06), steel);
-          // Where the decks part around the pylon the median between them is a slab; each side carries half.
-          if (gap > 0.3 && gap < 9) { const m = (g: number) => s * (hw + Math.min(g, 9) / 2 + 0.05), ga = gaps[i][s > 0 ? 1 : 0], gb = gaps[i + 1][s > 0 ? 1 : 0]; body.quad(at(a, outer, 0.16), at(a, m(ga), 0.16), at(b, m(gb), 0.16), at(b, outer, 0.16), pale); body.quad(at(a, outer, -0.9), at(a, m(ga), -0.9), at(b, m(gb), -0.9), at(b, outer, -0.9), dark); }
+          // The strip between twin decks is a slab; each side carries half. A ramp keeps its slab only until it has really split off.
+          const reach = twin ? 9 : SPLIT, ga = Math.min(A.gap, reach), gb = Math.min(B.gap, reach);
+          if (Math.max(A.gap, B.gap) < (twin ? 9 : SPLIT + 0.4)) { const m = (g: number) => s * (hw + g / 2 + 0.05), t = twin ? 0.3 : -0.01; body.quad(at(a, outer, t), at(a, m(ga), t), at(b, m(gb), t), at(b, outer, t), grey); body.quad(at(a, outer, -0.9), at(a, m(ga), -0.9), at(b, m(gb), -0.9), at(b, outer, -0.9), dark); }
         }
-        if (Math.floor(run / 32) !== Math.floor((run + len) / 32)) {
-          const side = gaps[i][0] >= 9 ? -1 : gaps[i][1] >= 9 ? 1 : 0;
+        if (Math.floor(run / SPAN) !== Math.floor((run + len) / SPAN)) {
+          if (y0 > 1) for (const e of [0, 0.34]) { const p = { ...a, x: a.x + a.ux * e, z: a.z + a.uz * e }, q = { ...a, x: a.x + a.ux * (e + 0.1), z: a.z + a.uz * (e + 0.1) }; body.quad(at(p, -hw, 0.06), at(p, hw, 0.06), at(q, hw, 0.06), at(q, -hw, 0.06), joint); } // expansion joint
+          const side = sides[i][0].gap >= 9 && !sides[i][0].covered ? -1 : sides[i][1].gap >= 9 && !sides[i][1].covered ? 1 : 0;
           if (side && y0 > 0.6) { const [x, y, z] = at(a, side * (hw + 0.2), 0.9); lamps.push({ x, y, z, ry: Math.atan2(a.ux, a.uz) + side * Math.PI / 2 }); }
           const [sx, sz] = [a.x, a.z], span = /Mochtar/.test(a.road.n) && sx > -262 && sx < -106;
           if (y0 > 4.4 && !span && ![[0, 0], [1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4]].some(([m, n]) => ctx.street(sx + m, sz + n))) {
@@ -97,8 +130,8 @@ export function createFlyovers(roads: Way[], ctx: Ctx) {
         }
         run += len;
       }
-      const mid = line[Math.min(line.length - 1, from + 7)], put = (g: THREE.BufferGeometry, m: THREE.Material, far: number, cast = false) => { const mesh = new THREE.Mesh(g, m); mesh.castShadow = cast; mesh.receiveShadow = true; ctx.add(mesh, mid.x, mid.z, far); };
-      put(road.geometry(), ctx.asphalt, 1100); put(marks.geometry(), ctx.paint, 420);
+      const mid = line[Math.min(line.length - 1, from + 22)], put = (g: THREE.BufferGeometry, m: THREE.Material, far: number, cast = false) => { const mesh = new THREE.Mesh(g, m); mesh.castShadow = cast; mesh.receiveShadow = true; ctx.add(mesh, mid.x, mid.z, far); };
+      put(road.geometry(), ctx.asphalt, 1100); if (marks.p.length) put(marks.geometry(), ctx.paint, 420);
       if (body.p.length) put(body.geometry(), concrete, 1100, true);
       if (solid.length) put(merge(solid), concrete, 1100, true);
     }

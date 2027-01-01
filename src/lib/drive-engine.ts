@@ -17,11 +17,12 @@ import { closing, HARD_HIT, laneOffset, shatter, solveLimb, stepBodies, type Bod
 import { createAlunSign, createJpo, JPO, type JpoSide } from "./drive-landmarks";
 import { SPOKEN_CHATTER, spokenFor } from "./drive-voices";
 import { ghostGeometry, GHOSTS, type GhostKind } from "./drive-ghosts";
-import { isFlyover, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, signalArms, STOP, streetRuns, tidyDividedRoads, type Arm, type Run } from "./drive-city";
+import { isFlyover, medianSide, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, signalArms, STOP, streetRuns, tidyDividedRoads, type Arm, type Run } from "./drive-city";
 import { createFlyovers } from "./drive-flyover";
 import survey from "./drive-points.json";
 import { createRailway } from "./drive-rail";
 import { createStation } from "./drive-station";
+import { FORECOURTS, landmarkBuilding, TENANTS } from "./drive-malls";
 import { monumentMesh, MONUMENTS } from "./drive-statues";
 import { busStop } from "./drive-stops";
 import { createVendors, VENDOR_SPOTS } from "./drive-vendors";
@@ -106,6 +107,8 @@ const MISSIONS: { name: string; text: string; place: string; green?: boolean; ro
   { name: "Tugu PERSIB", text: "Hirup Persib! Ka Tugu Persib", place: "Tugu Persib", green: true },
   { name: "Hutan Kota Babakan Siliwangi", text: "Néangan hawa seger di Baksil", place: "Babakan Siliwangi", green: true },
   { name: "Taman Lalu Lintas Ade Irma Suryani", text: "Nganteur budak ka Taman Lalu Lintas", place: "Taman Lalu Lintas", green: true },
+  { name: "Bandung Indah Plaza", text: "Jalan-jalan ka BIP", place: "BIP", road: "Jalan Merdeka", near: [240, -1100] },
+  { name: "Istana BEC", text: "Meser hapé di BEC", place: "BEC", road: "Jalan Purnawarman", near: [97, -1120] },
   { name: "Simpang Dago", text: "Ngopi romantis di Dago", place: "Simpang Dago", road: "uanda", near: ll(-6.8855, 107.6134) },
 ];
 
@@ -425,7 +428,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (r.k.startsWith("motorway")) { tollSegs.push(s); continue; }
       if (r.y) { s.ya = r.y[i]; s.yb = r.y[i + 1]; }
       else if (r.o && BIG_ROADS.has(r.k)) {
-        const dir = Math.sign(r.o), q = opposite((ax + bx) / 2, (az + bz) / 2, s.ux * dir, s.uz * dir, r.n), gap = q ? q.d - r.w : 0;
+        const dir = medianSide(r, ax), q = opposite((ax + bx) / 2, (az + bz) / 2, s.ux * dir, s.uz * dir, r.n), gap = q ? q.d - r.w : 0;
         if (gap > 0.5 && gap <= 4.5) { s.mid = dir; s.gap = gap; }
       }
       (r.y ? flySegs : segs).push(s);
@@ -817,11 +820,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     for (let i = 0; i < n; i++) bar(0.7, 3.7, o0 + i * 1.05, o0 + i * 1.05 + 0.5);
     if (a.in) bar(STOP, STOP + 0.35, a.out ? 0.1 : -hw + 0.3, hw - 0.3);
   });
+  /** Where a flyover comes down onto a street, the deck's own paint and edges win. */
+  const lowDeck = (x: number, z: number, pad: number) => flyGrid.at(x, z).some(f => { const q = segDist(x, z, f); return q.d < f.w / 2 + pad && heightOn(f, q.t) < 3; });
   const dressed = (r: Road) => !r.k.startsWith("motorway") && !isFlyover(r) && (CAR_ROADS.has(r.k) || r.k === "living_street");
   const STEP = mobile ? 1.5 : 1;
   for (const { p: P, from, ids, way: r } of streetRuns(data.roads, dressed) as Run[]) {
     const mid = P[P.length >> 1]; if (!P.some(inMap)) continue;
-    const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, bands = r.n === "Jalan Asia Afrika", cyclists = big && r.w >= 7 && cyclePath(r.n), first = Math.min(...ids), inner = Math.sign(r.o), twoWay = r.o === 0;
+    const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, bands = r.n === "Jalan Asia Afrika", cyclists = big && r.w >= 7 && cyclePath(r.n) && !(r.o > 0 && medianSide(r, mid[0]) < 0), first = Math.min(...ids), inner = medianSide(r, mid[0]), twoWay = r.o === 0;
     queue(mid[0], mid[1], q => {
       const Lc = [0]; for (let i = 1; i < P.length; i++) Lc.push(Lc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
       const total = Lc[Lc.length - 1], point = (d: number, o: number): [number, number, number, number] => { const [x, z, ux, uz] = at(P, Lc, d); return [x - uz * o, z + ux * o, ux, uz]; };
@@ -848,7 +853,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       };
       if (big && inner) {
         const top = isDagoName(r.n) ? MEDIAN : 0.2;
-        for (const [d0, d1] of spans(total, 2, d => { const g = gapAt(d); if (!g) return false; const [x, z] = point(d, inner * (hw + g / 2)); return !others(x, z).some(o => o.n !== r.n && within(o, x, z, 0.3)) && !onZebra(...(point(d, inner * (hw - 0.5)).slice(0, 2) as XZ)) && !nearRail(x, z); })) {
+        for (const [d0, d1] of spans(total, 2, d => { const g = gapAt(d); if (!g) return false; const [x, z] = point(d, inner * (hw + g / 2)); return !lowDeck(x, z, 2) && !others(x, z).some(o => o.n !== r.n && within(o, x, z, 0.3)) && !onZebra(...(point(d, inner * (hw - 0.5)).slice(0, 2) as XZ)) && !nearRail(x, z); })) {
           if (d1 - d0 < 2.5) continue;
           for (let d = d0; d < d1 - 0.01; d += 4) { const e = Math.min(d1, d + 4), g = gapAt((d + e) / 2); if (g) strip(q.brick, P, Lc, d, e, inner * (hw + 0.2), inner * (hw + g / 2) * 1.004, top); }
           kerb(d0, d1, inner * hw, inner * (hw + 0.2), top, 0);
@@ -859,7 +864,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         if (side === inner && gapAt(d)) return false;
         for (const o of [hw + 0.25, hw + sw - 0.05]) {
           const [x, z, ux, uz] = point(d, side * o);
-          if (flyGrid.at(x, z).some(f => { const q2 = segDist(x, z, f); return q2.d < f.w / 2 + 0.5 && heightOn(f, q2.t) < 3; })) return false;
+          if (lowDeck(x, z, 0.5)) return false;
           if (others(x, z).some(s2 => within(s2, x, z, Math.abs(ux * s2.uz - uz * s2.ux) * STEP * 0.5 - 0.02))) return false;
           if (railway.near(x, z, 6.5)) return false;
         }
@@ -883,7 +888,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       // Paint. `lane` marks break where an equal or bigger street crosses; `edge` marks break at every mouth. Where two
       // mapped carriageways overlap, only the first one is painted.
       const marked = (d: number, o: number, edge: boolean) => {
-        const [x, z, ux, uz] = point(d, o); if (onZebra(x, z) || nearRail(x, z)) return false;
+        const [x, z, ux, uz] = point(d, o); if (onZebra(x, z) || nearRail(x, z) || lowDeck(x, z, 0.1)) return false;
         return !others(x, z).some(s2 => { const cross = Math.abs(ux * s2.uz - uz * s2.ux); return cross > 0.35 ? (edge || s2.w >= r.w - 2.5) && within(s2, x, z, edge ? 0.5 : 1) : (s2.road < first || edge) && within(s2, x, z, edge ? 0.2 : -0.3); });
       };
       const line = (o: number, half: number, edge = false) => { for (const [d0, d1] of spans(total, 1, d => marked(d, o, edge))) strip(q.paint, P, Lc, d0, d1, o - half, o + half, SURFACE); };
@@ -973,11 +978,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }, false);
   const SIGN_C = ["#c0392b", "#1f5fae", "#f1c40f", "#2c2c2c", "#16a085", "#ffffff", "#e67e22"];
   // Buildings are split into 400 m tiles so far-away blocks can be hidden.
-  type Tile = { x: number; z: number; b: THREE.BufferGeometry[]; h: THREE.BufferGeometry[]; m: THREE.BufferGeometry[]; p: THREE.BufferGeometry[]; s: THREE.BufferGeometry[]; g: THREE.BufferGeometry[]; names: { text: string; x: number; z: number; ry: number; w: number }[]; streets: Seg[]; rows: number; meshes: THREE.Mesh[]; todo: number[]; next: number; done?: boolean };
+  type Tile = { x: number; z: number; b: THREE.BufferGeometry[]; h: THREE.BufferGeometry[]; m: THREE.BufferGeometry[]; p: THREE.BufferGeometry[]; s: THREE.BufferGeometry[]; g: THREE.BufferGeometry[]; names: { text: string; x: number; z: number; ry: number; w: number; y?: number; bg?: string; fg?: string }[]; streets: Seg[]; rows: number; art: THREE.Mesh[]; meshes: THREE.Mesh[]; todo: number[]; next: number; done?: boolean };
   const tiles = new Map<string, Tile>();
   const tileAt = (x: number, z: number) => {
     const i = Math.floor(x / 400), j = Math.floor(z / 400), k = `${i},${j}`;
-    let t = tiles.get(k); if (!t) tiles.set(k, (t = { x: i * 400 + 200, z: j * 400 + 200, b: [], h: [], m: [], p: [], s: [], g: [], names: [], streets: [], rows: 0, meshes: [], todo: [], next: 0 }));
+    let t = tiles.get(k); if (!t) tiles.set(k, (t = { x: i * 400 + 200, z: j * 400 + 200, b: [], h: [], m: [], p: [], s: [], g: [], names: [], streets: [], rows: 0, art: [], meshes: [], todo: [], next: 0 }));
     return t;
   };
   const bldGrid = new Grid<Bld>(30), named = new Map<string, Bld>();
@@ -1077,7 +1082,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const plotFits = (p: XZ[], own: Seg) => {
     const mid = p.map(([x, z], i): XZ => [(x + p[(i + 1) % 4][0]) / 2, (z + p[(i + 1) % 4][1]) / 2]), probes: XZ[] = [...p, ...mid, [(p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2]];
     const near = <T,>(g: Grid<T>) => new Set(probes.flatMap(([x, z]) => g.at(x, z)));
-    if (probes.some(([x, z]) => !inBounds(x, z) || underBridge(x, z, 4) || bySign(x, z, 5, 18)) || railway.near(p[0][0], p[0][1], 22)) return false;
+    if (probes.some(([x, z]) => !inBounds(x, z) || underBridge(x, z, 4) || bySign(x, z, 5, 18) || FORECOURTS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1)) || railway.near(p[0][0], p[0][1], 22)) return false;
     for (const [grid, air] of [[segGrid, 1], [barriers, 0]] as const) for (const s of near(grid)) {
       const gap = s.w / 2 + (s === own ? 0 : air * (BIG_ROADS.has(s.k) ? 3.1 : WALK_ROADS.has(s.k) ? 2.1 : 0.5));
       if (probes.some(([x, z]) => segDist(x, z, s).d < gap) || overlaps(p, [[s.ax, s.az], [s.bx, s.bz]])) return false;
@@ -1116,10 +1121,21 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   function genBuilding(i: number, tl: Tile) {
     const b = data.buildings[i];
     const a = polyArea(b.p), [cx, cz] = centroid(b.p), r = mulberry32(i * 7 + 3)();
-    const lm = b.n ? LANDMARK[b.n] : undefined;
+    const model = landmarkBuilding(b.n, b.p);
+    if (model) {
+      tl.p.push(colored(extruded(b.p, 0, model.h), model.wall), colored(extruded(b.p, model.h, 0.4), "#8f9294"), ...model.parts);
+      if (model.art) {
+        const map = model.art.map(), mat = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: C("#ffffff"), emissiveIntensity: 0, roughness: 0.55 }), m = new THREE.Mesh(merge(model.art.geometry), mat);
+        signMats.push(mat); tl.art.push(m);
+      }
+      return;
+    }
+    // The glass entrance hall under BEC's canopy; the sign hangs above it.
+    if (!b.n && b.p[0][0] > 60 && b.p[0][0] < 82 && b.p[0][1] > -1140 && b.p[0][1] < -1108) { tl.p.push(colored(extruded(b.p, 0, 4.2), "#22313d"), colored(extruded(b.p, 4.2, 0.3), "#d4d8da")); return; }
+    const shop = b.n ? TENANTS[b.n] : undefined, lm = shop ? { h: shop.h, c: shop.wall } : b.n ? LANDMARK[b.n] : undefined;
     let h = lm?.h ?? (b.l > 0 ? b.l * 3.6 : a < 80 ? 3.5 + r * 3 : a < 300 ? 6 + r * 5 : a < 1500 ? 8 + r * 10 : 10 + r * 14);
     if (b.t === "roof" || b.t === "kiosk") h = 3.5;
-    const her = deco(cx, cz) && a > 45;
+    const her = !shop && deco(cx, cz) && a > 45;
     const col = lm?.c ?? (her ? HERITAGE[Math.floor(r * HERITAGE.length)] : FACADE[Math.floor(r * FACADE.length)]);
     (her && h < 26 ? tl.h : h > 20 ? tl.m : tl.b).push(colored(extruded(b.p, 0, h), h > 20 && !her && !lm ? pick(["#dfe4e8", "#cfd8df", "#e8e4dc", "#c9d3dc"]) : col));
     // The civic facades use surveyed footprint edges as local axes.
@@ -1184,9 +1200,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (ns) {
         const to = segDist(cx, cz, ns), dx = to.px - cx, dz = to.pz - cz, dl = Math.hypot(dx, dz) || 1;
         let out = 0; while (out < 80 && pointInPoly(cx + dx / dl * out, cz + dz / dl * out, b.p)) out += 0.5;
-        tl.names.push({ text: b.n.replace(/\s*\(.*\)/, ""), x: cx + dx / dl * (out + 0.5), z: cz + dz / dl * (out + 0.5), ry: Math.atan2(dx, dz), w: Math.min(7, 1.4 + b.n.length * 0.22) });
+        tl.names.push({ text: b.n.replace(/\s*\(.*\)/, ""), x: cx + dx / dl * (out + 0.5), z: cz + dz / dl * (out + 0.5), ry: Math.atan2(dx, dz), w: shop ? Math.min(shop.roof ? 15 : 9, 3 + b.n.length * 0.6) : Math.min(7, 1.4 + b.n.length * 0.22), ...(shop && { y: shop.roof ? h + 1.9 : 4.6, bg: shop.bg, fg: shop.fg }) });
       }
     }
+    if (shop) b.p.forEach(([x1, z1], e) => {
+      // The tenant's fascia runs round the whole building, and a tower wears its name on the roof.
+      const [x2, z2] = b.p[(e + 1) % b.p.length], len = Math.hypot(x2 - x1, z2 - z1), ry = Math.atan2(x2 - x1, z2 - z1); if (len < 2) return;
+      tl.p.push(box(.7, 1.25, len + .5, (x1 + x2) / 2, 4.6, (z1 + z2) / 2, shop.bg, ry), box(.8, .5, len + .6, (x1 + x2) / 2, h + .1, (z1 + z2) / 2, shop.roof ? "#f3eee2" : shop.bg, ry));
+    });
     if (b.t === "house") {
       // A low front wall with a gate, as in every gang and side street.
       const [A, B, , D] = b.p, l = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / l, uz = (B[1] - A[1]) / l, back = Math.hypot(D[0] - A[0], D[1] - A[1]), nx = (A[0] - D[0]) / back, nz = (A[1] - D[1]) / back, ry = Math.atan2(ux, uz);
@@ -1319,6 +1340,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (rand() < 0.55 && freeSpot(x, z, 0.3)) paintings.push(place(x, 0.7, z, ry + (side > 0 ? -Math.PI / 2 : Math.PI / 2), 0.8 + rand() * 0.5, 0.7 + rand() * 0.6, 1));
     }
   }
+  // Jl. Merdeka: a clipped hedge behind black railings, all along the median.
+  const hedges: THREE.Matrix4[] = [];
+  for (const s of segs) {
+    if (s.n !== "Jalan Merdeka" || !s.gap || s.mid! < 0 || Math.abs(s.ax - 240) > 12) continue;
+    const n = Math.max(1, Math.round(s.len / 3));
+    for (let k = 0; k < n; k++) { const [x, z] = along(s, (k + 0.5) * s.len / n, s.mid!, (s.w + s.gap) / 2); if (!onRoad(x, z, 0.9) && !onZebra(x - s.w / 2 - 1, z)) hedges.push(place(x, 0.2, z, Math.atan2(s.ux, s.uz), 1).scale(new THREE.Vector3(1, 1, s.len / n / 3))); }
+  }
   // Dago's median: a wrought-iron lamp every 22 m with flower tubs between them.
   const medianLamps: THREE.Matrix4[] = [], tubs: THREE.Matrix4[] = [];
   let walked = 0;
@@ -1342,6 +1370,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   // Every candidate tree is kept; the instanced meshes show the ones around the rider.
   const treeCap = mobile ? 420 : 2600, treeGrid = new Grid<number>(100);
+  for (const t of trees) if (t.x > 242 && t.x < 262 && Math.abs(t.z + 1100) < 25) t.s = 0; // the forecourt of Bandung Indah Plaza is open
   trees.forEach((t, k) => treeGrid.add(k, t.x, t.z, t.x, t.z));
   const treeRot = trees.map(() => rand() * 6), treeH = trees.map(() => 0.9 + rand() * 0.25);
   const treeCol = trees.map(() => C(rand() < 0.015 ? "#a98bd0" : rand() < 0.02 ? "#e07a4c" : pick(["#6f9a4a", "#7fa653", "#5f8c42", "#8db05c", "#588540", "#97b765"])).multiplyScalar(0.92 + rand() * 0.24));
@@ -1487,6 +1516,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const globeMat = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: C("#ffd59a"), emissiveIntensity: 0.2 });
   inst(merge([-0.7, 0.7].map(x => colored(new THREE.SphereGeometry(0.22, 12, 10).translate(x, 4.05, 0), "#fff3d6")).concat(colored(new THREE.SphereGeometry(0.2, 12, 10).translate(0, 5.1, 0), "#fff3d6"))), globeMat, classic);
   inst(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2).translate(0, 0.07, 0), poolMat, classic);
+  inst(merge([box(0.8, 0.75, 3, 0, 0.38, 0, "#3f7434"), box(0.66, 0.12, 2.9, 0, 0.8, 0, "#5b9646"), ...[-1, 1].flatMap(e => [...[0.35, 0.95].map(y => box(0.05, 0.05, 3, e * 0.72, y, 0, "#17191b")), ...[-1.4, -0.7, 0, 0.7].map(z => box(0.06, 1.1, 0.06, e * 0.72, 0.5, z, "#17191b"))])]), propMat, hedges, true);
   const ornate = medianLamp();
   inst(merge(ornate.iron), propMat, medianLamps, true); inst(merge(ornate.glass), globeMat, medianLamps); inst(merge(planter()), propMat, tubs, true);
   inst(new THREE.PlaneGeometry(17, 15).rotateX(-Math.PI / 2).translate(0, 0.03, 0), poolMat, medianLamps);
@@ -1625,6 +1655,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const hitsSolid = (x: number, z: number, r: number) => plinths.some(p => Math.hypot(p.x - x, p.z - z) < p.r + r) || solids.at(x, z).some(o => Math.hypot(o.x - x, o.z - z) < o.r + r);
   // Bus stops exactly where OpenStreetMap has them; only the ones tagged with a shelter get a roof.
   const stopArt: THREE.MeshStandardMaterial[] = [];
+  /** A kerb where buses call: the kerb point, the street it is on, and which way the buses there travel. */
+  type Halt = { x: number; z: number; s: Seg; d: number; side: number; h: number; roof: boolean; crew: Ped[] };
+  const halts: Halt[] = [], haltGrid = new Grid<Halt>(40);
 
   for (const [sx, sz, name, kind] of survey.stops as [number, number, string, number][]) {
     if (!inBounds(sx, sz)) continue;
@@ -1638,6 +1671,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const { s: on, d } = best, [x, z] = along(on, d, side, on.w / 2 + (kind > 1 ? 1.62 : 0.5)); if (hitsSolid(x, z, 3)) continue;
     if (kind > 1) for (const o of [-2, 0, 2]) { const [px, pz] = along(on, d + o, side, on.w / 2 + 1.75); addSolid({ x: px, z: pz, r: 0.9, d: d + o, side, s: on }); }
 
+    // Traffic keeps left, so only stops on the left of their lane can be served.
+    if (one === 0 || -one === side) { const [kx, kz] = along(on, d, side, on.w / 2), halt: Halt = { x: kx, z: kz, s: on, d, side, h: Math.atan2(on.ux * -side, on.uz * -side), roof: kind > 1, crew: [] }; halts.push(halt); haltGrid.add(halt, kx - 40, kz - 40, kx + 40, kz + 40); }
     queue(x, z, () => {
       const { group, art } = busStop(name, kind, propMat); group.position.set(x, CURB, z); group.rotation.y = Math.atan2(on.ux, on.uz) + (side < 0 ? Math.PI : 0); // local +x must look at the road
       stopArt.push(art); scene.add(group); track(group, x, z, kind > 1 ? VIEW.props : VIEW.small);
@@ -1757,14 +1792,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       // One texture per tile holds the boards of all its named buildings.
       const names = t.names.splice(0), W = crisp ? 512 : 256, H = W * 0.1875, rows = Math.ceil(names.length / 2);
       const map = canvasTex(W * 2, H * rows, g => names.forEach((n, k) => {
-        const x = k % 2 * W, y = Math.floor(k / 2) * H; g.fillStyle = ["#1f3a5f", "#7b2d26", "#1e5631", "#2c2c2c", "#6b4f1d", "#f3efe4"][n.text.length % 6]; g.fillRect(x, y, W, H);
-        g.fillStyle = n.text.length % 6 === 5 ? "#20242a" : "#ffffff"; g.font = `800 ${H * 0.5}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(n.text, x + W / 2, y + H * 0.53, W * 0.92);
+        const x = k % 2 * W, y = Math.floor(k / 2) * H; g.fillStyle = n.bg ?? ["#1f3a5f", "#7b2d26", "#1e5631", "#2c2c2c", "#6b4f1d", "#f3efe4"][n.text.length % 6]; g.fillRect(x, y, W, H);
+        g.fillStyle = n.fg ?? (n.text.length % 6 === 5 ? "#20242a" : "#ffffff"); g.font = `800 ${H * 0.5}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(n.text, x + W / 2, y + H * 0.53, W * 0.92);
       }), false);
       const mat = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: C("#ffffff"), emissiveIntensity: 0, roughness: 0.6 }); signMats.push(mat);
       const m = new THREE.Mesh(merge(names.map((n, k) => {
-        const g = new THREE.PlaneGeometry(n.w, 0.95), uv = g.attributes.uv as THREE.BufferAttribute;
+        const g = new THREE.PlaneGeometry(n.w, n.y ? n.w * 0.1875 : 0.95), uv = g.attributes.uv as THREE.BufferAttribute;
         for (let j = 0; j < uv.count; j++) uv.setXY(j, (k % 2 + uv.getX(j)) / 2, 1 - (Math.floor(k / 2) + 1 - uv.getY(j)) / rows);
-        return g.rotateY(n.ry).translate(n.x, 4.5, n.z);
+        return g.rotateY(n.ry).translate(n.x, n.y ?? 4.5, n.z);
       })), mat);
       scene.add(m); t.meshes.push(m);
     }
@@ -1776,6 +1811,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const m = new THREE.Mesh(merge(list), mat); m.castShadow = TIERS[tier].cast && mat !== shopMat && mat !== shopSignMat; m.receiveShadow = true;
       m.visible = Math.abs(t.x - car.x) < TILE_VIEW && Math.abs(t.z - car.z) < TILE_VIEW; scene.add(m); t.meshes.push(m); list.length = 0;
     }
+    for (const m of t.art.splice(0)) { scene.add(m); t.meshes.push(m); } // signs go up once their walls stand
     t.done = true;
     return true;
   }
@@ -1792,7 +1828,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (!best) return false;
       while (best.streets.length && performance.now() - t0 < ms) fillStreet(best.streets.pop()!, best);
       // From the street the fronts hide the houses behind them, so phones only fill blocks seen from a flyover.
-      if (mobile && !best.rows && !flySegs.some(s => Math.abs(s.ax - best!.x) < 260 && Math.abs(s.az - best!.z) < 260)) best.rows = 34;
+      if (mobile && !crisp && !best.rows && !(best.x === 200 && best.z === -1000) && !flySegs.some(s => Math.abs(s.ax - best!.x) < 260 && Math.abs(s.az - best!.z) < 260)) best.rows = 34;
       while (!best.streets.length && best.rows < 34 && performance.now() - t0 < ms) fillBlock(best, best.rows++);
       if (best.streets.length || best.rows < 34) return true;
       while (best.next < best.todo.length && performance.now() - t0 < ms) genBuilding(best.todo[best.next++], best);
@@ -1820,7 +1856,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   o.onProgress(0.72, "Ngumpulkeun jalma-jalma…"); await wait();
   // A pool of walkers lives on the pavements around the rider; `a..b` is the clear stretch each one is on, so nobody
   // ever steps into a carriageway. Standing people (customers, the Alun-alun, tourists) keep their place.
-  type Ped = { s: Seg | null; a: number; b: number; d: number; side: number; off: number; lane: number; sp: number; x: number; z: number; ry: number; ox: number; oz: number; fall: number; grow: number; gait: number };
+  type Ped = { s: Seg | null; a: number; b: number; d: number; side: number; off: number; lane: number; sp: number; x: number; z: number; ry: number; ox: number; oz: number; fall: number; grow: number; gait: number; /** Bus passengers: walking under their own steam, or aboard and out of sight. */ walk?: boolean; hide?: boolean };
   const peds: Ped[] = [];
   const PED_VIEW = mobile ? 115 : 210, POOL = mobile ? 110 : 400;
   const busy = (s: Seg) => /Asia Afrika|Braga|Dalem Kaum|Otto Iskandar|Cihampelas|Merdeka|Dipatiukur|Lengkong Kecil|juanda|Cibadak|Kepatihan/.test(s.n);
@@ -1856,6 +1892,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   for (const c of carts) {
     const ry = Math.atan2(c.s.ux, c.s.uz), toRoad = Math.atan2(c.s.uz * c.side, -c.s.ux * c.side), put = (d: number, o: number, face: number) => { const [x, z] = along(c.s, c.d + d, c.side, c.s.w / 2 + o); stand(x, z, face); };
     put(0, 2.75, toRoad); for (let k = 0; k < 1 + rand() * 2.4; k++) put(-1 + k * 0.85, 0.85 + rand() * 0.15, toRoad + Math.PI + (rand() - 0.5) * 0.6); if (rand() < 0.3) put(1.9, 1.5, ry + Math.PI);
+  }
+  // People waiting at every halte; the hidden half is on the bus and gets off at the next call.
+  for (const h of halts) for (let k = 0; k < (h.roof ? 6 : 4); k++) {
+    const [x, z] = along(h.s, h.d + [-1.5, 0.9, -0.4, 1.9, -2.3, 2.7][k], h.side, h.s.w / 2 + 0.95 + (k % 2) * 0.35), before = peds.length; stand(x, z, Math.atan2(h.x - x, h.z - z));
+    if (peds.length > before) { const p = peds[before]; p.a = x; p.b = z; p.hide = k % 2 > 0; h.crew.push(p); } // a, b: this person's place at the stop
   }
   const alun = data.green.find(g => g.n.startsWith("Alun-Alun"));
   if (alun) {
@@ -1990,13 +2031,46 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // ---------- traffic ----------
   o.onProgress(0.84, "Ngaramekeun jalan…"); await wait();
   type Ai = { g: THREE.Group; kind: Kind; pos: THREE.Vector3; h: number; speed: number; edge: number; wps: THREE.Vector3[]; r: number; id: number; lane: number; drift: number; stuck: number;
-    base: THREE.Vector3; off: number; braking: boolean; mood: number; wait: number; yieldT: number; alarm: number; /** Seconds until the Persib coach comes by again. */ rest: number };
+    base: THREE.Vector3; off: number; braking: boolean; mood: number; wait: number; yieldT: number; alarm: number; /** Seconds until the Persib coach comes by again. */ rest: number;
+    /** Metro Jabar Trans: the halte being approached or served, seconds spent there, the last one served, and the open door. */ halt?: Halt | null; dwell?: number; served?: Halt; door?: THREE.Object3D; riders?: { p: Ped; on: boolean; at: number }[] };
   const ais: Ai[] = [];
   const allowed = (k: Kind, e: Edge) => k === "bike" ? e.seg.k !== "pedestrian" : k === "brt" || k === "bandros" || k === "persib" || k === "truck" ? BIG_ROADS.has(e.seg.k) : CAR_ROADS.has(e.seg.k);
   const laneOf = (a: Ai, e: Edge) => {
     // `lane` is this driver's habit (0 = kerb side); buses and angkot keep to the kerb, bikes wander in theirs.
     return laneOffset(e.seg.w, roadOneway(e.seg), a.lane) + a.drift;
   };
+  const DOOR = 0.46; // the door sits this far behind the middle of the bus
+  /** Who gets on and off at this call: everyone aboard for this stop leaves first, then the people waiting board. */
+  function openDoors(a: Ai, h: Halt) {
+    a.dwell = 0; a.door!.visible = true;
+    const off = h.crew.filter(p => p.hide), on = h.crew.filter(p => !p.hide && !p.fall);
+    a.riders = [...off.map((p, i) => ({ p, on: false, at: 0.9 + i * 1.1 })), ...on.map((p, i) => ({ p, on: true, at: 1.4 + (off.length + i) * 1.1 }))];
+  }
+  function closeDoors(a: Ai) {
+    for (const { p, on } of a.riders ?? []) { p.walk = false; p.hide = on; p.x = p.a; p.z = p.b; }
+    a.door!.visible = false; a.served = a.halt!; a.halt = null; a.riders = [];
+  }
+  /** Passengers walk between their place at the stop and the door. Returns false once the last one is through. */
+  function stepRiders(a: Ai, dt: number) {
+    const t = (a.dwell! += dt), dx = a.pos.x + Math.cos(a.h) * 1.45 - Math.sin(a.h) * DOOR, dz = a.pos.z - Math.sin(a.h) * 1.45 - Math.cos(a.h) * DOOR; let busy = t < 4;
+    for (const r of a.riders!) {
+      const { p } = r; if (t < r.at) { busy = true; continue; }
+      if (!p.walk && (r.on ? !p.hide : p.hide)) { p.walk = true; p.hide = false; if (!r.on) { p.x = dx; p.z = dz; p.grow = 1; } }
+      if (!p.walk) continue;
+      const ex = (r.on ? dx : p.a) - p.x, ez = (r.on ? dz : p.b) - p.z, l = Math.hypot(ex, ez), go = Math.min(l, 1.35 * dt);
+      if (l < 0.12) { p.walk = false; p.hide = r.on; if (r.on) { p.x = p.a; p.z = p.b; } else p.ry = Math.atan2(a.halt!.x - p.a, a.halt!.z - p.b); continue; }
+      busy = true; p.x += ex / l * go; p.z += ez / l * go; p.gait += go * 4.6; p.ry = lerpAngle(p.ry, Math.atan2(ex, ez), 1 - Math.exp(-dt * 9));
+    }
+    return busy && t < 20;
+  }
+  /** Spot the next halte on the left, or keep track of the one being approached: metres left to roll and the sideways shift to its kerb. */
+  function callAt(a: Ai) {
+    const fx = Math.sin(a.h), fz = Math.cos(a.h), look2 = (h: Halt) => { const dx = h.x - a.pos.x, dz = h.z - a.pos.z; return { ahead: dx * fx + dz * fz + DOOR, left: (h.x - a.base.x) * fz - (h.z - a.base.z) * fx, same: Math.cos(h.h - a.h) }; };
+    if (!a.halt) for (const h of haltGrid.at(a.pos.x, a.pos.z)) { if (h === a.served) continue; const q = look2(h); if (q.same > 0.92 && q.ahead > 7 && q.ahead < 36 && q.left > 0.8 && q.left < 9) { a.halt = h; break; } }
+    if (!a.halt) return null;
+    const q = look2(a.halt); if (q.same < 0.7 || q.ahead > 45 || q.ahead < -4 || q.left < -1) { a.halt = null; return null; }
+    return q;
+  }
   function pushEdge(a: Ai, ei: number) {
     const e = edges[ei], A = nodes[e.a], B = nodes[e.b], off = laneOf(a, e), lx = e.dz * off, lz = -e.dx * off;
     const start = new THREE.Vector3(A.x + lx, A.y, A.z + lz), end = new THREE.Vector3(B.x + lx, B.y, B.z + lz);
@@ -2015,6 +2089,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     return pick(opts);
   }
   function spawn(a: Ai, far: boolean) {
+    if (a.door) { if (a.halt && a.door.visible) closeDoors(a); a.halt = null; a.served = undefined; }
+    // Half of the buses start on a street with a halte ahead of them, so there is usually one to see.
+    if (a.kind === "brt" && rand() < 0.6) {
+      const near2 = halts.filter(h => { const r = Math.hypot(h.x - car.x, h.z - car.z), run = h.side < 0 ? h.d : h.s.len - h.d; return r > (far ? 110 : 30) && r < ACTIVE && run > 12 && h.crew.length && !ais.some(b => b.kind === "brt" && Math.hypot(b.pos.x - h.x, b.pos.z - h.z) < 70); });
+      if (near2.length) {
+        const h = pick(near2), ei = (segEdges.get(h.s) ?? []).find(i => edges[i].dx * Math.sin(h.h) + edges[i].dz * Math.cos(h.h) > 0.9);
+        if (ei !== undefined && allowed(a.kind, edges[ei])) { a.wps = []; pushEdge(a, ei); a.pos.copy(a.wps.shift()!); a.h = Math.atan2(edges[ei].dx, edges[ei].dz); a.speed = 4; a.base.copy(a.pos); a.off = a.wait = a.yieldT = a.alarm = a.stuck = 0; a.g.position.copy(a.pos); a.g.rotation.y = a.h; return; }
+      }
+    }
     // Keep the traffic concentrated around the rider so the streets always feel busy.
     // Of several candidate streets, take the emptiest one and its emptier direction, so cars spread over the
     // whole neighbourhood instead of queueing on one road.
@@ -2049,6 +2132,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // Vehicles drawn from photographs of Bandung's own traffic; see drive-vehicles.ts.
   const fleet = createFleet(mobile, crisp ? (mobile ? 0.8 : 1) : 0.62, m => patchLight(m, RIM));
   fleet.materials.forEach(m => skyMirror.use(m, 1.1));
+  // The open door of a Metro Jabar Trans bus: lit interior, both leaves folded out, a boarding plate and amber flashers.
+  const doorMat = new THREE.MeshBasicMaterial({ vertexColors: true }), doorGeo = merge([box(0.03, 1.86, 1.5, 1.165, 1.78, -DOOR, "#c9b88e"), box(0.04, 0.5, 1.5, 1.17, 1.1, -DOOR, "#6b6352"), box(0.045, 1.5, 0.05, 1.18, 1.85, -DOOR, "#f2c230"), ...[-1, 1].flatMap(s => [box(0.4, 1.84, 0.05, 1.36, 1.78, -DOOR + s * 0.78, "#2b3a44"), box(0.05, 0.14, 0.24, 1.17, 0.95, s * 3.9, "#ffae1a")]), box(0.5, 0.05, 1.3, 1.38, 0.24, -DOOR, "#9ba1a6"), box(0.32, 0.06, 1.3, 1.28, 0.55, -DOOR, "#7d8388")]);
   const TRAFFIC = mobile ? 60 : 280, ACTIVE = mobile ? 160 : 260;
   for (let id = 0; id < TRAFFIC; id++) {
     const r = rand();
@@ -2057,6 +2142,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     scene.add(g);
     const a: Ai = { g, kind, pos: new THREE.Vector3(), h: 0, speed: 0, edge: 0, wps: [], r: RADIUS[kind], id, lane: kind === "brt" || kind === "bandros" || kind === "persib" || kind === "angkot" ? rand() * 0.45 : rand(), drift: kind === "bike" ? (rand() - 0.5) * 1.5 : (rand() - 0.5) * 0.3, stuck: 0,
       base: new THREE.Vector3(), off: 0, braking: false, mood: rand(), wait: 0, yieldT: 0, alarm: 0, rest: kind === "persib" ? 20 : 0 };
+    if (kind === "brt") { a.door = new THREE.Mesh(doorGeo, doorMat); a.door.visible = false; g.add(a.door); }
     spawn(a, false);
     ais.push(a);
   }
@@ -2987,6 +3073,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (a.yieldT > 0) { const o = a.kind === "bike" ? 1.1 : 0.8; if (room(o)) sway = o; want *= 0.55; } // pull to the kerb (traffic keeps left)
       if (impactAge < 7 && range < 38) want = Math.min(want, 2.4 + range * 0.06);
       if (env.rain > 0.3) { if (floodAt(a.pos.x, a.pos.z)) want = Math.min(want, 2.2); else if (floodAt(a.pos.x, a.pos.z, 160)) want = Math.min(want, 3.5); } // macét
+      // Metro Jabar Trans calls at every halte on its way: pull in to the kerb, let people off and on, then move off again.
+      if (a.kind === "brt" && a.pos.y < 1) {
+        const call = callAt(a);
+        if (call) {
+          sway = Math.max(0, Math.min(5, call.left - 1.5));
+          if (a.door!.visible) { want = 0; a.speed = 0; a.stuck = 0; if (!stepRiders(a, dt)) closeDoors(a); }
+          else { want = Math.min(want, Math.max(0.5, Math.sqrt(2.6 * Math.max(0, call.ahead - 0.3)))); if (call.ahead < 0.35 && Math.abs(call.ahead) < 3) { a.speed = 0; openDoors(a, a.halt!); } }
+        }
+      }
       a.braking = want < a.speed - 0.6 || a.speed < 0.3;
       a.speed += Math.max(-12 * dt, Math.min(4 * dt, want - a.speed));
       a.speed = Math.min(a.speed,gateSpeed);
@@ -3008,7 +3103,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     peds.forEach((p, k) => {
       const dx = p.x - car.x, dz = p.z - car.z;
       if (k < POOL && (!p.s || Math.max(Math.abs(dx), Math.abs(dz)) > PED_VIEW)) { if (k % 6 === frame % 6) sendOut(p, started ? 18 : 4, PED_VIEW * 0.97, started); return; }
-      if (n >= P || Math.abs(dx) > PED_VIEW || Math.abs(dz) > PED_VIEW) return;
+      if (p.hide || n >= P || Math.abs(dx) > PED_VIEW || Math.abs(dz) > PED_VIEW) return;
       p.grow = Math.min(1, p.grow + dt * 2.5);
       let ry = p.ry, swing = 0;
       if (p.s) {
@@ -3017,7 +3112,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         const s = p.s, past = segSolids.get(s)?.some(o => o.side === p.side && Math.abs(o.d - p.d) < o.r + 1.8);
         p.off += ((past ? 0.42 : p.lane) - p.off) * (1 - Math.exp(-dt * 2.2));
         [p.x, p.z] = along(s, p.d, p.side, s.w / 2 + p.off); ry = p.ry = lerpAngle(p.ry, Math.atan2(s.ux * Math.sign(p.sp), s.uz * Math.sign(p.sp)), 1 - Math.exp(-dt * 7));
-      } else ry += Math.sin(t * 0.3 + k) * 0.25;
+      } else if (p.walk) swing = 1;
+      else ry += Math.sin(t * 0.3 + k) * 0.25;
       if (p.ox || p.oz || p.fall) { // stepping aside, or stumbling after a knock; they walk it off
         const e = Math.exp(-dt * 0.55); p.ox *= e; p.oz *= e; p.fall = Math.max(0, p.fall - dt * 0.7); if (Math.abs(p.ox) + Math.abs(p.oz) < 0.02) p.ox = p.oz = 0;
         ry = p.fall ? Math.atan2(car.x - p.x - p.ox, car.z - p.z - p.oz) : ry;

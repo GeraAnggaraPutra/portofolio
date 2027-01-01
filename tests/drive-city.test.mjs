@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { DAGO, DECK, isFlyover, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, signalArms, streetRuns, tidyDividedRoads } from "../src/lib/drive-city.ts";
+import { DAGO, MERDEKA, PASUPATI, isPasupati, DECK, isFlyover, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, signalArms, streetRuns, tidyDividedRoads } from "../src/lib/drive-city.ts";
 import { fare, parseSave, rankOf } from "../src/lib/drive-progress.ts";
 
 const roads = JSON.parse(fs.readFileSync(new URL("../public/drive/bandung.json", import.meta.url))).roads;
@@ -29,7 +29,7 @@ test("Pasupati climbs from street level to a full deck at a rideable grade", () 
   for (const r of deck) r.p.forEach((p, i) => { if (Math.hypot(p[0] + 180, p[1] + 2160) < 75) assert.ok(r.y[i] > DECK - 0.5, `span sags at ${p}`); });
   assert.ok(deck.some(r => r.p.some((p, i) => p[0] > 60 && p[0] < 130 && p[1] < -2230 && r.y[i] < 0.01)));
   // The Cihampelas ramp never sinks into the deck beside it, or a rider could not leave the deck.
-  const ramp = deck.find(r => r.w < 7 && r.p.some(p => Math.hypot(p[0] + 421, p[1] + 2019) < 1)), lanes = deck.filter(r => r.w > 7);
+  const off = r => Math.min(...r.p.map(p => Math.hypot(p[0] + 421, p[1] + 2019))), ramp = deck.filter(r => r.w < 7).sort((a, b) => off(a) - off(b))[0], lanes = deck.filter(r => r.w > 7);
   ramp.p.forEach((p, i) => { if (ramp.y[i] < DECK - 1) for (const r of lanes) for (const q of r.p) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) > (r.w + ramp.w) / 2 - 0.3, `ramp under deck at ${p}`); });
   // Full height where it crosses Jl. Ir. H. Djuanda.
   for (const r of deck) r.p.forEach((p, i) => { if (p[0] > 440 && p[0] < 510) assert.ok(r.y[i] > DECK - 0.1); });
@@ -62,4 +62,15 @@ test("signals stand on streets, and crossing streets never share a green", () =>
   // A few skewed five- and six-way junctions cannot be split cleanly into two phases.
   const bad = new Set(); for (const a of arms) for (const b of arms) if (a.id === b.id && Math.abs(a.dx * b.dz - a.dz * b.dx) > 0.9 && a.g === b.g) bad.add(a.id);
   assert.ok(bad.size <= 2, `${bad.size} junctions clash`);
+});
+
+test("divided decks and Jl. Merdeka's carriageways never overlap, and decks bend gently", () => {
+  const near = (x, z, list, own) => { let d = Infinity; for (const r of list) if (r !== own) for (let i = 1; i < r.p.length; i++) { const [a, b] = [r.p[i - 1], r.p[i]], dx = b[0] - a[0], dz = b[1] - a[1], t = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz); if (t >= 0 && t <= 1) d = Math.min(d, Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z)); } return d; };
+  // East and west carriageways between Riau and Aceh.
+  const lanes = roads.filter(r => r.n === "Jalan Merdeka" && r.w === MERDEKA.lane); let checked = 0;
+  for (const r of lanes) for (const [x, z] of r.p) if (z > -1240 && z < -1000) { const d = near(x, z, lanes.filter(q => Math.abs(q.p[0][0] - r.p[0][0]) > 4), r); if (d < 20) { checked++; assert.ok(d > MERDEKA.lane + 1, `Merdeka ${d} at ${x},${z}`); } }
+  assert.ok(checked > 3);
+  const decks = roads.filter(r => isPasupati(r) && r.w === PASUPATI.lane);
+  assert.ok(decks.length > 2);
+  for (const r of decks) for (let i = 1; i < r.p.length - 1; i++) { const [a, b, c] = [r.p[i - 1], r.p[i], r.p[i + 1]], t = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); assert.ok(Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) < 0.2, `kink at ${b}`); }
 });
