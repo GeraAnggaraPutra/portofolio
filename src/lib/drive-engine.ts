@@ -15,8 +15,14 @@ import { laneOffset, shatter, solveLimb, stepBodies, type Body } from "./drive-p
 import { createAlunSign, createJpo, JPO, type JpoSide } from "./drive-landmarks";
 import { SPOKEN_CHATTER, spokenFor } from "./drive-voices";
 import { ghostGeometry, GHOSTS, type GhostKind } from "./drive-ghosts";
-import { isFlyover, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, tidyDividedRoads } from "./drive-city";
+import { isFlyover, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, signalArms, STOP, streetRuns, tidyDividedRoads, type Arm, type Run } from "./drive-city";
 import { createFlyovers } from "./drive-flyover";
+import survey from "./drive-points.json";
+import { createRailway } from "./drive-rail";
+import { createStation } from "./drive-station";
+import { monumentMesh, MONUMENTS } from "./drive-statues";
+import { busStop } from "./drive-stops";
+import { createVendors, VENDOR_SPOTS } from "./drive-vendors";
 import { centre, dagoLetters, medianLamp, parkParts, planter, STATUES } from "./drive-decor";
 import { fare, loadSave, PAINTS, parTime, rankOf, RANKS, storeSave, type Save } from "./drive-progress";
 import { createFleet, LENGTH, RADIUS, shell, standing, type Kind } from "./drive-vehicles";
@@ -47,6 +53,8 @@ export type DriveApi = {
   setWide(w: boolean): void; setPaused(p: boolean): void; reset(): void; dispose(): void;
   setSound(on: boolean): void; resolveCrash(i: number): void; setHold(h: boolean): void;
   mapView(factor:number, x:number, y:number, dx:number, dy:number):void;
+  /** Put the rider on the road at the marked spot. */
+  spawnAt(): boolean;
   drawMap(c: HTMLCanvasElement): void; mapClick(c: HTMLCanvasElement, px: number, py: number): void; clearWaypoint(): void;
   horn(): void; setSteer(gain: number): void;
   toggleWalk(): void; buyFlower(): void;
@@ -473,7 +481,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const track = (o: THREE.Object3D, x: number, z: number, far: number) => farList.push({ o, x, z, far });
   const chunkKey = (x: number, z: number) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
   // Road surfaces and street dressing are queued per chunk and built lazily, nearest first.
-  type Q3 = { walk: Quads; kerb: Quads; paint: Quads; bands: Quads; guide: Quads; stop: Quads; cycle: Quads; stencil: Quads; brick: Quads };
+  type Q3 = { walk: Quads; kerb: Quads; paint: Quads; bands: Quads; guide: Quads; stop: Quads; cycle: Quads; stencil: Quads; brick: Quads; gutter: Quads };
   const roadJobs = new Map<string, { x: number; z: number; list: ((q: Q3) => void)[] }>();
   const queue = (x: number, z: number, fn: (q: Q3) => void) => {
     const k = chunkKey(x, z); let j = roadJobs.get(k);
@@ -505,6 +513,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       for (const i of TRI) {
         const pt = q[i]; ch.p.push(pt[0], pt[1], pt[2]); ch.n.push(nrm[0], nrm[1], nrm[2]);
         if (horiz && this.flow) ch.uv.push(q[i] === b || q[i] === c ? 1 : 0, (q[i] === a || q[i] === b ? u0 : u1) / this.uvS);
+        else if (horiz && u1) ch.uv.push(us[i], v + 0.25);
         else if (horiz) ch.uv.push(pt[0] / this.uvS, pt[2] / this.uvS); else ch.uv.push(us[i], v + (pt[1] > 0.06 ? 0.5 : 0));
       }
     }
@@ -559,8 +568,14 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: paveTex(), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex(), color: "#6f7277", roughness: 1 });
   const cobbleMat = new THREE.MeshStandardMaterial({ map: cobbleTex(), roughness: 0.85 });
+  // Gang surface: interlocking grey paving blocks with a few darker replacements, moss in the joints.
+  const gangMat = new THREE.MeshStandardMaterial({ roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, map: canvasTex(256, 256, g => {
+    const r = mulberry32(51); g.fillStyle = "#6a6a5f"; g.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) { const v = (r() < 0.07 ? 104 : 142) + r() * 26, ox = x * 32 + (y % 2) * 16; g.fillStyle = `rgb(${v},${v - 1},${v - 6})`; g.fillRect(ox + 1, y * 16 + 1, 30, 14); g.fillStyle = "rgba(255,255,255,.1)"; g.fillRect(ox + 1, y * 16 + 1, 30, 2); }
+    for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(${r() < 0.5 ? "30,32,26" : "220,218,208"},${r() * 0.16})`; g.fillRect(r() * 256, r() * 256, 2, 2); }
+  }) });
   // Procedural surface detail (seeded, generated once): fine-grain asphalt, concrete slabs, Braga's paving.
-  for (const [m, cells, base, spread, seed, bump, stones, ns] of [[asphaltMat, 48, 0.9, 0.18, 11, 3, 0, 0.1], [sidewalkMat, 16, 0.92, 0.2, 23, 5, 8, 0.7], [cobbleMat, 16, 0.8, 0.3, 37, 7, 16, 0.9]] as const) {
+  for (const [m, cells, base, spread, seed, bump, stones, ns] of [[asphaltMat, 48, 0.9, 0.18, 11, 3, 0, 0.1], [sidewalkMat, 16, 0.92, 0.2, 23, 5, 8, 0.7], [cobbleMat, 16, 0.8, 0.3, 37, 7, 16, 0.9], [gangMat, 16, 0.9, 0.2, 41, 5, 16, 0.5]] as const) {
     const nm = noiseMaps(mobile ? 128 : 256, cells, base, spread, seed, bump, stones);
     for (const t of [nm.normal, nm.rough]) { t.repeat.copy(m.map!.repeat); t.anisotropy = mobile ? 2 : 8; }
     m.normalMap = nm.normal; m.normalScale.set(ns, ns); m.roughnessMap = nm.rough; m.roughness = 1;
@@ -623,7 +638,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
           #include <opaque_fragment>`);
     };
   };
-  wetSurface(asphaltMat, true); wetSurface(cobbleMat, false); if (!mobile) wetSurface(sidewalkMat, false);
+  wetSurface(asphaltMat, true); wetSurface(cobbleMat, false); wetSurface(gangMat, false); if (!mobile) wetSurface(sidewalkMat, false);
   const puddleMirror = mobile ? null : new Reflector(new THREE.PlaneGeometry(1,1), {
     textureWidth:256, textureHeight:256, multisample:0, clipBias:.003
   });
@@ -642,7 +657,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     scene.add(puddleMirror);
   }
   const isBraga = (s: Seg) => s.n === "Jalan Braga";
-  chunkedSegs(segs.filter(s => !isBraga(s)), l => ribbons(l, 0, 0.03, 7), asphaltMat, VIEW.road);
+  const isGang = (s: Seg) => s.k === "living_street";
+  chunkedSegs(segs.filter(s => !isBraga(s) && !isGang(s)), l => ribbons(l, 0, 0.03, 7), asphaltMat, VIEW.road);
+  chunkedSegs(segs.filter(isGang), l => ribbons(l, 0, 0.026, 3.2), gangMat, VIEW.road);
   chunkedSegs(segs.filter(isBraga), l => ribbons(l, 0, 0.031, 3), cobbleMat, VIEW.road);
   // Tol Padaleunyi runs on an embankment/viaduct: an elevated deck the motorbike can't ride on.
   if (tollSegs.length) {
@@ -662,7 +679,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   for (const g of data.green) {
     if (g.p.length < 3) continue;
     const alun = g.n.startsWith("Alun");
-    const geo = new THREE.ShapeGeometry(new THREE.Shape(g.p.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, alun ? 0.05 : 0.04, 0);
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(g.p.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, alun ? 0.05 : 0.02, 0); // under the asphalt (0.03), so a traffic island never covers its lanes
     geo.deleteAttribute("uv"); flatParts.push(colored(geo, alun ? "#55b13c" : "#6f9a4e"));
   }
   const lineRibbon = (lines: XZ[][], w: number, y: number, c: string) => {
@@ -674,7 +691,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const g = ribbons(list, 0, y, 4); g.deleteAttribute("uv");
     return colored(g, c);
   };
-  flatParts.push(lineRibbon(data.river, 9, 0.02, "#4c7f93"), lineRibbon(data.rail, 4.5, 0.02, "#7a7066"));
+  flatParts.push(lineRibbon(data.river, 9, 0.01, "#4c7f93"));
   const flats = new THREE.Mesh(merge(flatParts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   flats.receiveShadow = true; scene.add(flats);
 
@@ -698,148 +715,12 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       commit: () => meshes.forEach(m => { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }),
     };
   };
-  // JPL 164: survey coordinates on the bundled east-west railway at Jalan Sunda.
-  const rail = [...data.rail[86], ...data.rail[85].slice(1), ...data.rail[109].slice(1)];
-  const railDistances = [0];
-  for (let i = 1; i < rail.length; i++) railDistances.push(railDistances[i-1] + Math.hypot(rail[i][0]-rail[i-1][0], rail[i][1]-rail[i-1][1]));
-  const crossing = { x: 1069.7, z: -184.9, heading: 2.962, chainage: 2498.54 };
+  // Small boards used by the statues. The text faces both ways.
   const transitMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .76 });
-  const coachParts = [box(2.75, 2.8, 16, 0, 2.05, 0, "#dddcd4"), box(2.78,.26,16.02,0,1.46,0,"#ce512e"),box(2.4,.55,14,0,.54,0,"#3b4042")];
-  for(let z=-6.4; z<7; z+=2) coachParts.push(box(2.78,.83,1.52,0,2.55,z,"#374854"));
-  const coach = new THREE.Mesh(merge(coachParts),transitMat);
-  const cab = new THREE.Group();
-  const locomotive = [
-    box(2.8,2.5,15,0,2,0,"#efeee9"), box(2.84,1.15,10,0,1.55,-1,"#e36d29"),
-    box(2.9,.42,15.2,0,.66,0,"#9e3027"), box(2.44,.8,14,0,3,0,"#303946"),
-    box(2.84,.85,2.7,0,3,6.25,"#283948"),box(2.94,.19,3.4,0,3.57,6,"#92989c"),
-    box(2.88,.6,15.1,0,.37,0,"#272a2f")
-  ];
-  for(let z=-5; z<4; z+=.48) locomotive.push(box(2.89,.55,.23,0,2.54,z,"#575e62"));
-  cab.add(new THREE.Mesh(merge(locomotive),transitMat));
-  const badge = new THREE.Mesh(new THREE.PlaneGeometry(2.4,.85),
-    new THREE.MeshBasicMaterial({map:labelTex("KAI","#213a72","#fffaf1")}));
-  badge.position.set(0,1.95,7.54); cab.add(badge);
-  for(const side of [-1,1]){
-    const logo=badge.clone(); logo.position.set(side*1.43,1.93,6);logo.rotation.y=side*Math.PI/2;cab.add(logo);
-    const lamp=new THREE.Mesh(new THREE.SphereGeometry(.14,8,6),new THREE.MeshBasicMaterial({color:"#fff6cd"}));
-    lamp.position.set(side*1.03,1.27,7.54);cab.add(lamp);
-  }
-  const coaches = [cab,coach,coach.clone(),coach.clone(),coach.clone()];
-  const warning = new THREE.MeshBasicMaterial({color:"#341a1b"});
-  scene.add(...coaches);
-  const gates: THREE.Group[] = [];
-  function transitSign(group: THREE.Group, title: string, w: number, y: number, color: string) {
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(w,.72),new THREE.MeshBasicMaterial({map:labelTex(title,color)}));
-    sign.position.y=y;group.add(sign);
-    if (title==="AWAS KERETA" || title==="20 km/h" || title==="HALTE BRT") {
-      const reverse = sign.clone();
-      reverse.rotation.y = Math.PI;
-      group.add(reverse);
-    }
-  }
-  for (const side of [-1,1]) {
-    const base = new THREE.Group();
-    base.rotation.y = crossing.heading + (side===1?0:Math.PI);
-    base.position.set(crossing.x,0,crossing.z);
-    base.translateZ(-8);base.translateX(-5.8);
-    base.add(new THREE.Mesh(box(.45,2,.5,0,1,0,"#555752"),transitMat));
-    for(const x of [-.3,.3]){
-      const flash=new THREE.Mesh(new THREE.SphereGeometry(.19,10,8),warning);
-      flash.position.set(x,2.12,0);base.add(flash);
-    }
-    transitSign(base,"AWAS KERETA",2.4,2.7,"#a44429");
-    const pivot = new THREE.Group();pivot.position.y=1.4;base.add(pivot);
-    const stripes = Array.from({length:12},(_,i)=>box(.9,.15,.14,i*.9+.45,0,0,i%2?"#eee9db":"#be372c"));
-    pivot.add(new THREE.Mesh(merge(stripes),transitMat));gates.push(pivot);scene.add(base);
-  }
-  for(const street of ["Jalan Asia Afrika","Jalan Rajawali Barat"]) {
-    const s=segs.find(r=>r.n===street && r.len>20);
-    if(!s)continue;
-    const stop=new THREE.Group(), offset=s.w/2+1.7;
-    stop.position.set((s.ax+s.bx)/2-s.uz*offset,0,(s.az+s.bz)/2+s.ux*offset);
-    stop.rotation.y=Math.atan2(s.ux,s.uz)+Math.PI/2;
-    stop.add(new THREE.Mesh(merge([box(6,.22,2.2,0,2.8,0,"#255b70"),box(4,.22,.65,0,.55,0,"#866a53"),...[-2.6,2.6].map(x=>box(.14,2.8,.14,x,1.4,.7,"#68757a"))]),transitMat));
-    transitSign(stop,"HALTE BRT",3.5,2.32,"#285468");scene.add(stop);
-  }
-  // Rails and sleepers follow the same centreline as the wheelsets.
-  // A compressed grade lifts the track clear of Sumatra, Merdeka and Braga.
-  const railHeight=(d:number)=>6.3*THREE.MathUtils.smoothstep(d,2580,2920);
-  const terminus=railDistances[rail.length-1];
-  for(let chunk=2150;chunk<terminus;chunk+=150){
-    const parts:THREE.BufferGeometry[]=[];
-    for(let d=chunk;d<Math.min(chunk+150,terminus);d+=6){
-      const [x,z,ux,uz]=sampleRail(d);
-      const h=Math.atan2(ux,uz), y=railHeight(d);
-      if(y>.01) {
-        parts.push(box(4.8,.85,6.2,x,y-.44,z,"#777e80",h));
-        if(d%24===14 && !onRoad(x,z,-1.8)) parts.push(cyl(.78,1,y,x,y/2,z,"#97968e"));
-      }
-      for(const side of [-1,1]){
-        if(y>1) parts.push(box(.18,.84,6.12,x+uz*side*2.24,y+.35,z-ux*side*2.24,"#415560",h));
-        const beam=box(.1,.12,6.12,0,0,0,"#909499");
-        beam.rotateX(-Math.atan((railHeight(d+3)-railHeight(d-3))/6)).rotateY(h).translate(x+uz*side*.55,y+.13,z-ux*side*.55);
-        parts.push(beam);
-        for(const offset of [side*.75,side*2.25])
-          parts.push(box(2.35,.08,.3,x+ux*offset,railHeight(d+offset)+.05,z+uz*offset,"#5a5045",h));
-      }
-    }
-    scene.add(new THREE.Mesh(merge(parts),transitMat));
-  }
-  // Viaduct above the two arms of Perintis Kemerdekaan.
-  for(const side of [-1,1]){
-    const truss=new THREE.Group();
-    const [x,z,ux,uz]=sampleRail(3722);
-    truss.rotation.y=Math.atan2(ux,uz);
-    truss.position.set(x+uz*side*2.45,6.3,z-ux*side*2.45);
-    const steel=[box(.35,.32,68,0,3,0,"#435961"),box(.38,.45,68,0,0,0,"#354750")];
-    for(let i=0;i<17;i++)steel.push(box(.22,.22,5,0,0,0,"#506970").rotateX((i%2?1:-1)*.644).translate(0,1.5,i*4-32));
-    truss.add(new THREE.Mesh(merge(steel),transitMat));
-    const plaque=new THREE.Mesh(new THREE.PlaneGeometry(9,1.45),new THREE.MeshBasicMaterial({map:labelTex("VIADUCT","#20494b")}));
-    plaque.position.set(side*.25,1.6,0);plaque.rotation.y=side*Math.PI/2;truss.add(plaque);
-    scene.add(truss);
-  }
-  function sampleRail(distance:number):[number,number,number,number] {
-    let i=1;
-    while(i<rail.length-1 && railDistances[i]<distance)i++;
-    const start=rail[i-1], end=rail[i], length=railDistances[i]-railDistances[i-1];
-    const ux=(end[0]-start[0])/length,uz=(end[1]-start[1])/length;
-    return [start[0]+ux*(distance-railDistances[i-1]),start[1]+uz*(distance-railDistances[i-1]),ux,uz];
-  }
-  for(const side of [-1,1]) {
-    const sign=new THREE.Group();
-    sign.rotation.y=crossing.heading+(side===1?0:Math.PI);
-    sign.position.set(crossing.x,0,crossing.z);sign.translateZ(-45);sign.translateX(6.2);
-    sign.add(new THREE.Mesh(cyl(.08,.08,2.8,0,1.4,0,"#666c6f"),transitMat));
-    transitSign(sign,"20 km/h",1.5,2.65,"#983321");scene.add(sign);
-  }
-  function crossingSpeed(x:number,z:number) {
-    const dx=x-crossing.x,dz=z-crossing.z;
-    return Math.abs(dx*Math.cos(crossing.heading)-dz*Math.sin(crossing.heading))<7 &&
-      Math.abs(dx*Math.sin(crossing.heading)+dz*Math.cos(crossing.heading))<45 ? 20/3.6 : Infinity;
-  }
-  let railClosed=false;
-  function moveTrain(time:number) {
-    const phase=(time+12)%119;
-    railClosed=phase>=12 && phase<34;
-    const raised=Math.max(0,Math.min(1,(15-phase)/3))+Math.max(0,Math.min(1,(phase-31)/3));
-    warning.color.set(railClosed && Math.floor(time*3)%2 ? "#ff2715" : "#421719");
-    for(const pivot of gates)pivot.rotation.z=raised*1.45;
-    for(let i=0;i<coaches.length;i++){
-      const dist=crossing.chainage+(phase-22)*16-i*17;
-      const [x,z,ux,uz]=sampleRail(dist);
-      coaches[i].visible=dist>=2150 && dist<terminus;
-      coaches[i].rotation.x=-Math.atan((railHeight(dist+8)-railHeight(dist-8))/16);
-      coaches[i].rotation.order="YXZ";
-      coaches[i].position.set(x,railHeight(dist),z);coaches[i].rotation.y=Math.atan2(ux,uz);
-    }
-  }
-  function crossingLimit(x:number,z:number,h:number,half:number) {
-    if(!railClosed || Math.abs(x-crossing.x)>35 || Math.abs(z-crossing.z)>35)return Infinity;
-    const dx=crossing.x-x,dz=crossing.z-z;
-    const ahead=dx*Math.sin(h)+dz*Math.cos(h);
-    if(ahead<=3 || Math.abs(dx*Math.cos(h)-dz*Math.sin(h))>7)return Infinity;
-    return Math.max(0,(ahead-9-half)*1.25);
-  }
+  const transitSign = (group: THREE.Group, title: string, w: number, y: number, color: string) => {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, .72), new THREE.MeshStandardMaterial({ map: labelTex(title, color), roughness: .6 }));
+    sign.position.y = y; group.add(sign);
+  };
   const roadOneway = (s: Seg) => data.roads[s.road].o !== 0;
   // Street dressing, per OSM way: raised pavements with kerbs, edge lines, centre dashes, stop lines and
   // zebras. Every run stops short of a junction by the widest crossing road, so junctions stay clean asphalt.
@@ -869,16 +750,23 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) { const v = r() * 34; g.fillStyle = `rgb(${142 + v},${70 + v * .6},${52 + v * .5})`; g.fillRect(x * 16 + (y % 2) * 8 + 1, y * 8 + 1, 14, 6); }
   }) });
   const guideMat = tactile(false), stopMat = tactile(true);
-  // Cycle lanes: green on Jl. Martadinata (Riau), a painted line and stencil on the others.
+  // Concrete gutter covers along a gang: a slab joint and two drain slots every 60 cm.
+  const gutterMat = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(64, 128, g => {
+    g.fillStyle = "#a7a399"; g.fillRect(0, 0, 64, 128); for (const y of [0, 64]) { g.fillStyle = "#5d5a53"; g.fillRect(0, y, 64, 3); g.fillStyle = "#26282a"; for (const x of [14, 38]) g.fillRect(x, y + 22, 9, 24); }
+    g.fillStyle = "#77736a"; g.fillRect(0, 0, 4, 128);
+  }) });
+  // Cycle lanes are green all over the city.
   const cycleMat = new THREE.MeshStandardMaterial({ color: "#2f8f5c", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const stencilMat = new THREE.MeshStandardMaterial({ roughness: 0.6, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, map: canvasTex(128, 360, g => {
-    g.clearRect(0, 0, 128, 360); g.translate(128, 360); g.rotate(Math.PI); g.strokeStyle = g.fillStyle = "#f3f2ec"; g.lineWidth = 7;
+    g.clearRect(0, 0, 128, 360); g.strokeStyle = g.fillStyle = "#f3f2ec"; g.lineWidth = 7;
     for (const x of [33, 95]) { g.beginPath(); g.arc(x, 96, 25, 0, 7); g.stroke(); } g.beginPath(); g.moveTo(33, 96); g.lineTo(52, 54); g.lineTo(86, 54); g.lineTo(95, 96); g.moveTo(52, 54); g.lineTo(64, 96); g.lineTo(86, 54); g.moveTo(64, 96); g.lineTo(33, 96); g.moveTo(44, 46); g.lineTo(60, 46); g.moveTo(80, 40); g.lineTo(95, 44); g.stroke();
     g.font = "900 38px 'Arial Narrow', Arial, sans-serif"; g.textAlign = "center"; g.fillText("KHUSUS", 64, 190, 122); g.fillText("SEPEDA", 64, 236, 122);
   }) });
   const isDagoName = (n: string) => /D?juanda/i.test(n), MEDIAN = 0.3; // OSM spells it "Jalan Ir. H. Djuanda"
   const flyovers = createFlyovers(data.roads, { asphalt: asphaltMat, paint, mobile, street: (x, z) => onRoad(x, z, 0.9), add: (m, x, z, far) => { scene.add(m); track(m, x, z, far); } });
   const cyclePath = (n: string) => /Martadinata|Jalan Merdeka|Diponegoro|D?juanda|Asia Afrika|Otto Iskandar/i.test(n);
+  const railway = createRailway({ ways: data.rail, mobile, inBounds, scene, queue, onRoad: (x, z, clear) => onRoad(x, z, 1.4 - clear), add: (m, x, z, far) => { scene.add(m); track(m, x, z, far); },
+    street: (x, z) => { const s = nearestSegWhere(x, z, k => CAR_ROADS.has(k.k)); return s && segDist(x, z, s).d < 12 ? { ux: s.ux, uz: s.uz, w: s.w, oneway: Math.sign(data.roads[s.road].o) } : null; } });
   const CURB = 0.14, nodeW = new Float32Array(nodes.length);
   const idAt = (x: number, z: number) => nodeIds.get(`${Math.round(x * 10)},${Math.round(z * 10)}`);
   for (const sg of segs) for (const id of [idAt(sg.ax, sg.az), idAt(sg.bx, sg.bz)]) if (id !== undefined) nodeW[id] = Math.max(nodeW[id], sg.w);
@@ -897,123 +785,120 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * t, ux, uz];
   };
   /** Strip along [d0, d1] of the run, between lateral offsets o0..o1 (+ = left of travel), at height y. */
-  const strip = (q: Quads, P: XZ[], Lc: number[], d0: number, d1: number, o0: number, o1: number, y: number) => {
+  const strip = (q: Quads, P: XZ[], Lc: number[], d0: number, d1: number, o0: number, o1: number, y: number, dir = 1) => {
     const ds = [d0]; for (let i = 1; i < P.length - 1; i++) if (Lc[i] > d0 && Lc[i] < d1) ds.push(Lc[i]); ds.push(d1);
     for (let i = 0; i < ds.length - 1; i++) {
       const [ax, az, aux, auz] = at(P, Lc, ds[i]), [bx, bz, bux, buz] = at(P, Lc, ds[i + 1]);
-      q.add([ax - auz * o0, y, az + aux * o0], [ax - auz * o1, y, az + aux * o1], [bx - buz * o1, y, bz + bux * o1], [bx - buz * o0, y, bz + bux * o0], [0, 1, 0], ds[i], ds[i + 1]);
+      q.add([ax - auz * o0, y, az + aux * o0], [ax - auz * o1, y, az + aux * o1], [bx - buz * o1, y, bz + bux * o1], [bx - buz * o0, y, bz + bux * o0], [0, 1, 0], ds[i] * dir, ds[i + 1] * dir);
     }
   };
-  for (const r of data.roads) {
-    if (r.k.startsWith("motorway") || isFlyover(r) || r.k === "pedestrian" || !CAR_ROADS.has(r.k)) continue;
-    const runs: XZ[][] = [];
-    let cur: XZ[] = [];
-    for (const pt of r.p) {
-      if (!inMap(pt)) { if (cur.length > 1) runs.push(cur); cur = []; continue; }
-      const prev = cur[cur.length - 1];
-      if (prev && Math.hypot(pt[0]-prev[0], pt[1]-prev[1]) < .05) continue;
-      cur.push(pt);
-      const id = idAt(...pt);
-      if (cur.length > 1 && id !== undefined && nodes[id].deg >= 3) { runs.push(cur); cur = [pt]; }
-    }
-    if (cur.length > 1) runs.push(cur);
-    const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, walk = WALK_ROADS.has(r.k), bands = r.n === "Jalan Asia Afrika", cyclists = big && r.w >= 7 && cyclePath(r.n);
-    for (const P of runs) queue(P[P.length >> 1][0], P[P.length >> 1][1], q => {
+  // Signals stand where OpenStreetMap surveyed them; every arm of such a junction gets a zebra, a stop line and a light.
+  const signals: Arm[] = signalArms(data.roads, survey.signals as XZ[]).filter(a => inBounds(a.x, a.z)), armGrid = new Grid<Arm>(40);
+  for (const a of signals) armGrid.add(a, a.x - 34, a.z - 34, a.x + 34, a.z + 34);
+  /** Is this point on a zebra or between it and the stop line? */
+  const onZebra = (x: number, z: number) => armGrid.at(x, z).some(a => { const dx = x - a.x, dz = z - a.z, back = -(dx * a.dx + dz * a.dz); return back > -3 && back < STOP + 0.6 && Math.abs(dx * a.dz - dz * a.dx) < a.w / 2; });
+  /** Within a street's straight sides, widened by `pad`. The round joints at its ends do not count. */
+  const within = (s: Seg, x: number, z: number, pad: number) => { const dx = x - s.ax, dz = z - s.az, t = dx * s.ux + dz * s.uz; return t > 0 && t < s.len && Math.abs(dx * s.uz - dz * s.ux) < s.w / 2 + pad; };
+  /** Intervals of [0, total] where ok() holds, sampled every `step` metres. */
+  const spans = (total: number, step: number, ok: (d: number) => boolean) => {
+    const out: [number, number][] = [], n = Math.max(1, Math.round(total / step)), l = total / n; let from = -1;
+    for (let i = 0; i <= n; i++) { const good = i < n && ok((i + 0.5) * l); if (good && from < 0) from = i * l; if (!good && from >= 0) { if (i * l - from > 0.8) out.push([from, i * l]); from = -1; } }
+    return out;
+  };
+  const SURFACE = 0.042;
+  for (const a of signals) queue(a.x, a.z, q => {
+    // Local frame: `back` metres before the junction, `o` metres to the left of the traffic driving in.
+    const bar = (b0: number, b1: number, o0: number, o1: number) => { const P = (b: number, o: number) => [a.x - a.dx * b + a.dz * o, SURFACE + 0.002, a.z - a.dz * b - a.dx * o]; q.paint.add(P(b0, o0), P(b0, o1), P(b1, o1), P(b1, o0), [0, 1, 0]); };
+    const hw = a.w / 2, n = Math.floor((a.w - 0.8) / 1.05), o0 = -(n * 1.05 - 0.5) / 2;
+    for (let i = 0; i < n; i++) bar(0.7, 3.7, o0 + i * 1.05, o0 + i * 1.05 + 0.5);
+    if (a.in) bar(STOP, STOP + 0.35, a.out ? 0.1 : -hw + 0.3, hw - 0.3);
+  });
+  const dressed = (r: Road) => !r.k.startsWith("motorway") && !isFlyover(r) && (CAR_ROADS.has(r.k) || r.k === "living_street");
+  const STEP = mobile ? 1.5 : 1;
+  for (const { p: P, from, ids, way: r } of streetRuns(data.roads, dressed) as Run[]) {
+    const mid = P[P.length >> 1]; if (!P.some(inMap)) continue;
+    const big = BIG_ROADS.has(r.k), hw = r.w / 2, sw = big ? 2.6 : 1.6, bands = r.n === "Jalan Asia Afrika", cyclists = big && r.w >= 7 && cyclePath(r.n), first = Math.min(...ids), inner = Math.sign(r.o), twoWay = r.o === 0;
+    queue(mid[0], mid[1], q => {
       const Lc = [0]; for (let i = 1; i < P.length; i++) Lc.push(Lc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
-      const total = Lc[Lc.length - 1];
-      const jA = idAt(P[0][0], P[0][1]), jB = idAt(P[P.length - 1][0], P[P.length - 1][1]);
-      const trim = (id: number | undefined) => (id !== undefined && nodes[id].deg >= 3 ? nodeW[id] / 2 + 1.5 : 0);
-      const t0 = trim(jA), t1 = total - trim(jB);
-      if (t1 - t0 < 2) return;
+      const total = Lc[Lc.length - 1], point = (d: number, o: number): [number, number, number, number] => { const [x, z, ux, uz] = at(P, Lc, d); return [x - uz * o, z + ux * o, ux, uz]; };
+      const others = (x: number, z: number) => segGrid.at(x, z).filter(o => !ids.has(o.road) && CAR_ROADS.has(o.k));
+      const nearRail = (x: number, z: number) => railway.near(x, z, 12);
+      if (r.k === "living_street") {
+        // A gang: paving blocks between two covered gutters.
+        for (const side of [-1, 1]) for (const [d0, d1] of spans(total, 1.5, d => { const [x, z] = point(d, side * (hw - 0.18)); return !segGrid.at(x, z).some(o => !ids.has(o.road) && within(o, x, z, 0.05)); })) strip(q.gutter, P, Lc, d0, d1, side * (hw - 0.36), side * hw, 0.034);
+        return;
+      }
       // Raised median: each carriageway lays its own half, up to the line midway to the other one.
-      const inner = Math.sign(r.o), gapAt = (d: number) => {
+      const gapAt = (d: number) => {
         if (!big || !inner) return 0;
         const [x, z, ux, uz] = at(P, Lc, d), o2 = opposite(x, z, ux * inner, uz * inner, r.n), g = o2 ? o2.d - r.w : 0;
         return g > 0.5 && g <= 4.5 ? g : 0;
       };
+      const kerb = (d0: number, d1: number, o: number, oc: number, top: number, v: number) => {
+        const ds = [d0, ...Lc.filter(l => l > d0 + 0.01 && l < d1 - 0.01), d1], side = Math.sign(o);
+        for (let i = 1; i < ds.length; i++) {
+          const [ax, az, aux, auz] = at(P, Lc, ds[i - 1]), [bx, bz, bux, buz] = at(P, Lc, ds[i]);
+          q.kerb.add([ax - auz * o, 0.02, az + aux * o], [bx - buz * o, 0.02, bz + bux * o], [bx - buz * o, top, bz + bux * o], [ax - auz * o, top, az + aux * o], [auz * side, 0, -aux * side], (from + ds[i - 1]) / 2, (from + ds[i]) / 2, v);
+          q.kerb.add([ax - auz * o, top + 0.003, az + aux * o], [bx - buz * o, top + 0.003, bz + bux * o], [bx - buz * oc, top + 0.003, bz + bux * oc], [ax - auz * oc, top + 0.003, az + aux * oc], [0, 1, 0], (from + ds[i - 1]) / 2, (from + ds[i]) / 2, v);
+        }
+      };
       if (big && inner) {
-        const top = isDagoName(r.n) ? MEDIAN : 0.2, n = Math.max(1, Math.round((t1 - t0) / 4)), l = (t1 - t0) / n;
-        for (let i = 0; i < n; i++) {
-          const d0 = t0 + i * l, d1 = d0 + l, g = gapAt((d0 + d1) / 2); if (!g) continue;
-          const [mx, mz, mux, muz] = at(P, Lc, (d0 + d1) / 2), off = inner * (hw + g / 2);
-          if (onRoad(mx - muz * off, mz + mux * off, 1.4)) continue;
-          strip(q.brick, P, Lc, d0, d1, inner * (hw + 0.2), off * 1.004, top);
-          const [ax, az, aux, auz] = at(P, Lc, d0), [bx, bz, bux, buz] = at(P, Lc, d1), o = inner * hw, oc = inner * (hw + 0.2);
-          q.kerb.add([ax - auz * o, 0.02, az + aux * o], [ax - auz * o, top, az + aux * o], [bx - buz * o, top, bz + bux * o], [bx - buz * o, 0.02, bz + bux * o], [auz * inner, 0, -aux * inner], d0 / 2, d1 / 2, 0);
-          q.kerb.add([ax - auz * o, top, az + aux * o], [ax - auz * oc, top, az + aux * oc], [bx - buz * oc, top, bz + bux * oc], [bx - buz * o, top, bz + bux * o], [0, 1, 0]);
+        const top = isDagoName(r.n) ? MEDIAN : 0.2;
+        for (const [d0, d1] of spans(total, 2, d => { const g = gapAt(d); if (!g) return false; const [x, z] = point(d, inner * (hw + g / 2)); return !others(x, z).some(o => o.n !== r.n && within(o, x, z, 0.3)) && !onZebra(...(point(d, inner * (hw - 0.5)).slice(0, 2) as XZ)) && !nearRail(x, z); })) {
+          if (d1 - d0 < 2.5) continue;
+          for (let d = d0; d < d1 - 0.01; d += 4) { const e = Math.min(d1, d + 4), g = gapAt((d + e) / 2); if (g) strip(q.brick, P, Lc, d, e, inner * (hw + 0.2), inner * (hw + g / 2) * 1.004, top); }
+          kerb(d0, d1, inner * hw, inner * (hw + 0.2), top, 0);
         }
       }
-      if (walk) for (const side of [-1, 1]) {
-        // Clip both kerb and paving against neighbouring carriageways, including
-        // divided roads without a shared OSM junction node. Only run on chunk creation.
-        const ds = [t0];
-        for (let i=1;i<P.length-1;i++) if(Lc[i]>t0 && Lc[i]<t1) ds.push(Lc[i]);
-        ds.push(t1);
-        const safe: number[]=[];
-        for(let i=1;i<ds.length;i++){
-          const steps=Math.ceil((ds[i]-ds[i-1])/1.5);
-          const step=(ds[i]-ds[i-1])/steps;
-          let from=-1;
-          for(let j=0;j<steps;j++){
-            const d=ds[i-1]+step*j;
-            const [x,z,ux,uz]=at(P,Lc,d+step*.5);
-            const offset=side*(hw+sw*.5);
-            const px=x-uz*offset,pz=z+ux*offset;
-            let clear=!(side===inner && gapAt(d+step*.5)) && !flyGrid.at(px,pz).some(f=>{const q2=segDist(px,pz,f);return q2.d<f.w/2+.4+sw/2 && heightOn(f,q2.t)<3;});
-            if(clear) for(const other of segGrid.at(px,pz)){
-              if(!CAR_ROADS.has(other.k))continue;
-              const cross=Math.abs(ux*other.uz-uz*other.ux);
-              if(segDist(px,pz,other).d < other.w*.5 + sw*.5 - .05 + cross*step*.5){
-                clear=false;break;
-              }
-            }
-            if(clear && from<0)from=d;
-            if(from>=0 && (!clear || j===steps-1)){
-              safe.push(from,clear?ds[i]:d);
-              from=-1;
-            }
-          }
+      // Pavements run on past every gang and driveway and stop only at the kerb line of a real side street, so corners close.
+      for (const side of [-1, 1]) for (const [d0, d1] of spans(total, STEP, d => {
+        if (side === inner && gapAt(d)) return false;
+        for (const o of [hw + 0.25, hw + sw - 0.05]) {
+          const [x, z, ux, uz] = point(d, side * o);
+          if (flyGrid.at(x, z).some(f => { const q2 = segDist(x, z, f); return q2.d < f.w / 2 + 0.5 && heightOn(f, q2.t) < 3; })) return false;
+          if (others(x, z).some(s2 => within(s2, x, z, Math.abs(ux * s2.uz - uz * s2.ux) * STEP * 0.5 - 0.02))) return false;
+          if (railway.near(x, z, 6.5)) return false;
         }
-        for (let i=0;i<safe.length;i+=2) {
-          strip(bands?q.bands:q.walk,P,Lc,safe[i],safe[i+1],side*(hw+.18),side*(hw+sw),CURB);
-          if (big) {
-            // The yellow line runs unbroken down the walk and ends in a pad of warning dots at each crossing.
-            const s0 = safe[i], s1 = safe[i+1], pad = s1 - s0 > 3 ? 0.6 : 0, first = i === 0, final = i + 2 >= safe.length;
-            strip(q.guide, P, Lc, s0 + (first ? pad : 0), s1 - (final ? pad : 0), side * (hw + 1.42), side * (hw + 1.72), CURB + 0.006);
-            if (pad) for (const d of [...(first ? [s0] : []), ...(final ? [s1 - pad] : [])]) for (let k = 0; k < 3; k++) strip(q.stop, P, Lc, d, d + pad, side * (hw + 1.12 + k * 0.3), side * (hw + 1.42 + k * 0.3), CURB + 0.007);
-          }
-          const [ax, az, aux, auz] = at(P, Lc, safe[i]), [bx, bz, bux, buz] = at(P, Lc, safe[i+1]), o = side * hw, oc = side * (hw + 0.18);
-          const v = big ? 0 : 0.5;
-          q.kerb.add([ax - auz * o, 0.02, az + aux * o], [ax - auz * o, CURB, az + aux * o], [bx - buz * o, CURB, bz + bux * o], [bx - buz * o, 0.02, bz + bux * o], [auz * side, 0, -aux * side], safe[i] / 2, safe[i+1] / 2, v);
-          q.kerb.add([ax - auz * o, CURB + 0.003, az + aux * o], [ax - auz * oc, CURB + 0.003, az + aux * oc], [bx - buz * oc, CURB + 0.003, bz + bux * oc], [bx - buz * o, CURB + 0.003, bz + bux * o], [0, 1, 0]);
+        return true;
+      })) {
+        strip(bands ? q.bands : q.walk, P, Lc, d0, d1, side * (hw + 0.18), side * (hw + sw), CURB);
+        kerb(d0, d1, side * hw, side * (hw + 0.18), CURB, big ? 0 : 0.5);
+        // The end facing a side street gets its own kerb stone.
+        for (const [d, dir] of [[d0, -1], [d1, 1]] as const) {
+          if (d < 0.01 || d > total - 0.01) continue;
+          const [ix, iz, ux, uz] = point(d, side * hw), [ox, oz] = point(d, side * (hw + sw));
+          q.kerb.add([ix, 0.02, iz], [ox, 0.02, oz], [ox, CURB, oz], [ix, CURB, iz], [ux * dir, 0, uz * dir], 0, sw / 2, big ? 0 : 0.5);
         }
+        if (!big) continue;
+        // The yellow line runs unbroken down the walk and ends in a pad of warning dots at each side street.
+        const a0 = d0 > 0.01 ? 0.6 : 0, a1 = d1 < total - 0.01 ? 0.6 : 0; if (d1 - d0 < 2) continue;
+        strip(q.guide, P, Lc, d0 + a0, d1 - a1, side * (hw + 1.42), side * (hw + 1.72), CURB + 0.006);
+        for (const d of [...(a0 ? [d0] : []), ...(a1 ? [d1 - 0.6] : [])]) for (let k = 0; k < 3; k++) strip(q.stop, P, Lc, d, d + 0.6, side * (hw + 1.12 + k * 0.3), side * (hw + 1.42 + k * 0.3), CURB + 0.007);
       }
-      const Y = 0.042;
-      const twoWay = r.o === 0;
-      if (cyclists && t1 - t0 > 14) for (const side of twoWay ? [-1, 1] : [r.o > 0 ? -1 : 1]) { // kerb side of each direction
-        const lane = side * (hw - 1.75), outer = side * (hw - 0.5);
-        if (/Martadinata/.test(r.n)) strip(q.cycle, P, Lc, t0 + 5, t1 - 5, lane, outer, Y - 0.006);
-        strip(q.paint, P, Lc, t0 + 5, t1 - 5, lane - 0.06, lane + 0.06, Y);
-        // Stencils read in the direction of travel.
-        const forward = twoWay ? side < 0 : r.o > 0, l = 3.4;
-        for (let d = t0 + 9; d + l < t1 - 6; d += 46) { const a = Math.floor(d / l) * l; strip(q.stencil, P, Lc, a, a + l - 0.01, forward ? outer : lane, forward ? lane : outer, Y + 0.004); }
+      if (!big && r.k !== "unclassified") return; // neighbourhood streets carry no paint
+      // Paint. `lane` marks break where an equal or bigger street crosses; `edge` marks break at every mouth. Where two
+      // mapped carriageways overlap, only the first one is painted.
+      const marked = (d: number, o: number, edge: boolean) => {
+        const [x, z, ux, uz] = point(d, o); if (onZebra(x, z) || nearRail(x, z)) return false;
+        return !others(x, z).some(s2 => { const cross = Math.abs(ux * s2.uz - uz * s2.ux); return cross > 0.35 ? (edge || s2.w >= r.w - 2.5) && within(s2, x, z, edge ? 0.5 : 1) : (s2.road < first || edge) && within(s2, x, z, edge ? 0.2 : -0.3); });
+      };
+      const line = (o: number, half: number, edge = false) => { for (const [d0, d1] of spans(total, 1, d => marked(d, o, edge))) strip(q.paint, P, Lc, d0, d1, o - half, o + half, SURFACE); };
+      const dashes = (o: number) => { for (const [d0, d1] of spans(total, 1, d => marked(d, o, false))) for (let k = Math.ceil((from + d0 - 3) / 8); k * 8 - from < d1; k++) { const a = Math.max(d0, k * 8 - from), b = Math.min(d1, k * 8 - from + 3); if (b - a > 1) strip(q.paint, P, Lc, a, b, o - 0.06, o + 0.06, SURFACE); } };
+      const kerbSides = twoWay ? [-1, 1] : [r.o > 0 ? -1 : 1], CYCLE = 1.75;
+      if (cyclists) for (const side of kerbSides) {
+        const lane = side * (hw - CYCLE), outer = side * (hw - 0.22), forward = twoWay ? side < 0 : r.o > 0, l = 3.4;
+        for (const [d0, d1] of spans(total, 1, d => { const [x, z] = point(d, side * (hw - 1)); return marked(d, side * (hw - 1), false) && !others(x, z).some(o => o.n === r.n && within(o, x, z, -0.5)); })) {
+          strip(q.cycle, P, Lc, d0, d1, lane, outer, SURFACE - 0.006);
+          // Stencils read in the direction of travel.
+          for (let d = d0 + 5; d + l < d1 - 3; d += 46) { const a = Math.ceil(d / l) * l; strip(q.stencil, P, Lc, a, a + l - 0.01, outer, lane, SURFACE + 0.004, forward ? 1 : -1); }
+        }
+        line(lane, 0.06, true);
       }
-      const crossing = (id:number|undefined) => id !== undefined && lightNodes.has(id) && t1-t0>12;
-      const start = t0 + (crossing(jA)?5:0), end = t1 - (crossing(jB)?5:0);
-      if(end<=start)return;
-      if (big && r.w >= 7) for (const side of [-1, 1]) strip(q.paint, P, Lc, start, end, side * (hw - 0.45), side * (hw - 0.3), Y);
-      const lanes = twoWay ? (r.w>=6?2:1) : Math.max(1,Math.floor(r.w/3.3));
-      for(let lane=1;lane<lanes;lane++){
-        const offset=lane*r.w/lanes-hw;
-        for(let d=start+1;d<end-.8;d+=8) strip(q.paint,P,Lc,d,Math.min(d+3,end),offset-.07,offset+.07,Y);
-      }
-      for (const [jid, d, dir] of [[jA, t0, 1], [jB, t1, -1]] as const) {
-        if (!crossing(jid)) continue;
-        for (let o = -hw + 0.6; o < hw - 0.4; o += 1.1) strip(q.paint, P, Lc, Math.min(d, d + dir * 3.2), Math.max(d, d + dir * 3.2), o, o + 0.55, Y);
-        // Traffic keeps left, so the approach lane is on the left of travel towards the junction.
-        if(!twoWay && dir===r.o)continue;
-        const sd = d + dir * 4.2, a0 = twoWay ? (dir < 0 ? -hw + 0.3 : 0) : -hw + 0.3, a1 = twoWay ? (dir < 0 ? 0 : hw - 0.3) : hw - 0.3;
-        strip(q.paint, P, Lc, Math.min(sd, sd + dir * 0.4), Math.max(sd, sd + dir * 0.4), a0, a1, Y);
+      if (big && r.w >= 7) for (const side of [-1, 1]) if (!cyclists || !kerbSides.includes(side)) line(side * (hw - 0.37), 0.06, true);
+      if (twoWay) { if (r.w >= 11) { line(-0.13, 0.05); line(0.13, 0.05); const q4 = (hw - (cyclists ? CYCLE : 0)) / 2; dashes(q4); dashes(-q4); } else if (r.w >= 7) dashes(0); }
+      else {
+        const lo = -hw + (cyclists && kerbSides[0] < 0 ? CYCLE : 0), hi = hw - (cyclists && kerbSides[0] > 0 ? CYCLE : 0), lanes = Math.max(1, Math.floor((hi - lo) / 2.9));
+        for (let k = 1; k < lanes; k++) dashes(lo + k * (hi - lo) / lanes);
       }
     });
   }
@@ -1028,8 +913,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         for (const [k, j] of roadJobs) { const d = Math.max(Math.abs(j.x - car.x), Math.abs(j.z - car.z)); if (d < reach && d < bd) { bd = d; best = k; } }
         if (!best) return false;
         const j = roadJobs.get(best)!; roadJobs.delete(best);
-        roadCur = { list: j.list, i: 0, q: { walk: new Quads(sidewalkMat, VIEW.props, 3), kerb: new Quads(kerbMat, VIEW.props), paint: new Quads(paint, VIEW.small),
-          bands: new Quads(bandMat, VIEW.props, 4.8, false, true), guide: new Quads(guideMat, VIEW.small, 0.3, false, true), stop: new Quads(stopMat, VIEW.small, 0.3, false, true), cycle: new Quads(cycleMat, VIEW.small, 6, false, true), stencil: new Quads(stencilMat, VIEW.small, 3.4, false, true), brick: new Quads(brickMat, VIEW.props, 1.6) } };
+        roadCur = { list: j.list, i: 0, q: { walk: new Quads(sidewalkMat, VIEW.road, 3), kerb: new Quads(kerbMat, VIEW.props), paint: new Quads(paint, VIEW.props), gutter: new Quads(gutterMat, VIEW.props, 1.2, false, true),
+          bands: new Quads(bandMat, VIEW.road, 4.8, false, true), guide: new Quads(guideMat, VIEW.small, 0.3, false, true), stop: new Quads(stopMat, VIEW.small, 0.3, false, true), cycle: new Quads(cycleMat, VIEW.road, 6, false, true), stencil: new Quads(stencilMat, VIEW.small, 3.4, false, true), brick: new Quads(brickMat, VIEW.props, 1.6) } };
       }
       while (roadCur.i < roadCur.list.length && performance.now() - t0 < ms) roadCur.list[roadCur.i++](roadCur.q);
       if (roadCur.i >= roadCur.list.length) { for (const layer of Object.values(roadCur.q)) layer.build(); roadCur = null; }
@@ -1059,6 +944,29 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const signMats: THREE.MeshStandardMaterial[] = [];
   const props: THREE.BufferGeometry[] = [];
   const AWNING = ["#c0392b", "#2c7a4b", "#1f5fae", "#e67e22", "#7b2d26", "#f2f2f2", "#d4a017", "#8e44ad"], AWN_HER = ["#2f4f3a", "#5a2a27", "#3b3b3b", "#1d3b5a", "#6b4f1d"];
+  const WHITE_C = C("#ffffff");
+  // Ground-floor fronts, eight to a sheet: shutters, clothes shop, cafe, minimarket, warung, two timber colonial fronts, a plain office.
+  const frontSheet = (glow: boolean) => canvasTex(1024, 1024, g => {
+    const r = mulberry32(61), R = (c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    if (glow) R("#000", 0, 0, 1024, 1024);
+    const pane = (x: number, y: number, w: number, h: number, frame: string, lit: string) => { // glass with a warm interior and a sky streak
+      if (glow) { const k = g.createLinearGradient(0, y, 0, y + h); k.addColorStop(0, lit); k.addColorStop(1, "#5a3d1c"); g.fillStyle = k; g.fillRect(x, y, w, h); return; }
+      R(frame, x - 5, y - 5, w + 10, h + 10); const k = g.createLinearGradient(0, y, 0, y + h); k.addColorStop(0, "#7d919b"); k.addColorStop(0.45, "#3d4a50"); k.addColorStop(1, "#57564f"); g.fillStyle = k; g.fillRect(x, y, w, h);
+      g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = "rgba(225,238,242,.2)"; g.beginPath(); g.moveTo(x + w * 0.15, y + h); g.lineTo(x + w * 0.5, y); g.lineTo(x + w * 0.72, y); g.lineTo(x + w * 0.37, y + h); g.fill(); g.restore();
+    };
+    for (let k = 0; k < 8; k++) {
+      const X = k % 2 * 512, Y = Math.floor(k / 2) * 256, wall = ["#d9d3c6", "#2f3336", "#5a4636", "#f1f2f0", "#cfc4a8", "#f7f3ea", "#f7f3ea", "#f2eee6"][k];
+      g.save(); g.beginPath(); g.rect(X, Y, 512, 256); g.clip(); if (!glow) { R(wall, X, Y, 512, 256); R("rgba(60,55,48,.35)", X, Y + 236, 512, 20); }
+      if (k === 0) { for (const [ox, open] of [[14, 0], [264, 1]]) { if (!glow) { R("#8b9094", X + ox - 6, Y + 18, 246, 220); for (let y = 24; y < (open ? 92 : 236); y += 9) { R("#b9bfc2", X + ox, Y + y, 234, 6); R("#83898d", X + ox, Y + y + 6, 234, 3); } } if (open) { pane(X + ox, Y + 92, 234, 144, "#6f7478", "#ffdb9a"); if (!glow) for (let i = 0; i < 12; i++) R(["#d8442e", "#e9b21c", "#2f8f5c", "#2a6fbd", "#f2eee0"][i % 5], X + ox + 8 + i % 6 * 37, Y + 150 + Math.floor(i / 6) * 42, 28, 30); } } }
+      if (k === 1) { pane(X + 16, Y + 26, 176, 206, "#101214", "#ffe3b0"); pane(X + 320, Y + 26, 176, 206, "#101214", "#ffe3b0"); pane(X + 208, Y + 40, 96, 194, "#a98b4a", "#ffd290"); if (!glow) for (const mx of [60, 130, 366, 436]) { R(["#c0392b", "#f2f0ea", "#2a5f8f", "#e0a92c"][(mx >> 4) % 4], X + mx - 17, Y + 96, 34, 62); R("#2b2f38", X + mx - 13, Y + 158, 26, 58); g.fillStyle = "#e3c8a8"; g.beginPath(); g.arc(X + mx, Y + 82, 11, 0, 7); g.fill(); } }
+      if (k === 2) { pane(X + 18, Y + 40, 300, 130, "#2f241b", "#ffcb7c"); pane(X + 352, Y + 34, 120, 200, "#2f241b", "#ffd69a"); if (!glow) { for (let i = 0; i < 20; i++) R(i % 2 ? "#7a5a3e" : "#6b4d34", X + 14 + i * 16, Y + 178, 15, 58); R("#2f241b", X + 168, Y + 40, 6, 130); for (let i = 0; i < 9; i++) { g.fillStyle = ["#4f8a3a", "#3f7a35", "#6fa04a"][i % 3]; g.beginPath(); g.arc(X + 30 + i * 35, Y + 174, 15, 0, 7); g.fill(); } R("#e9dcc0", X + 388, Y + 92, 48, 30); } }
+      if (k === 3) { pane(X + 12, Y + 46, 340, 186, "#c9ccce", "#f4fbff"); pane(X + 372, Y + 46, 128, 190, "#c9ccce", "#f4fbff"); if (!glow) { R("#d8281f", X, Y + 8, 512, 12); R("#1f5fae", X, Y + 20, 512, 12); for (let i = 0; i < 27; i++) R(["#e9b21c", "#d8442e", "#2f8f5c", "#2a6fbd", "#f2eee0", "#8e44ad"][Math.floor(r() * 6)], X + 22 + i % 9 * 36, Y + 118 + Math.floor(i / 9) * 36, 28, 26); R("#e8eced", X + 434, Y + 46, 4, 190); } }
+      if (k === 4) { pane(X + 14, Y + 26, 484, 136, "#7a5a3c", "#ffe0a0"); if (!glow) { R("#8a623e", X + 8, Y + 162, 496, 74); for (let i = 0; i < 11; i++) R("#755133", X + 8 + i * 46, Y + 162, 3, 74); for (let i = 0; i < 22; i++) { const c = ["#d8442e", "#e9b21c", "#2f8f5c", "#2a6fbd", "#e889b4", "#f2eee0"][Math.floor(r() * 6)]; R(c, X + 22 + i % 11 * 43, Y + 40 + Math.floor(i / 11) * 66, 26, 48); } R("#4a3424", X + 8, Y + 92, 496, 5); } }
+      if (k === 5 || k === 6) for (const ox of [18, 184, 350]) { const door = ox === 184 || k === 6 && ox === 350, h = door ? 196 : 138, y = 40; pane(X + ox + 8, Y + y + 8, 128, h - 8, k === 5 ? "#2f4f3a" : "#6b3f25", "#ffcf86"); if (!glow) { const f = k === 5 ? "#3a6048" : "#7d4b2d"; for (const d of [0, 42, 84, 126]) R(f, X + ox + 7 + d, Y + y, 7, h); R(f, X + ox + 4, Y + y + 40, 136, 7); R(f, X + ox + 4, Y + y, 136, 8); if (door) { R(f, X + ox + 10, Y + y + h - 62, 126, 62); for (const d of [20, 84]) R(k === 5 ? "#2f4f3a" : "#68391f", X + ox + d, Y + y + h - 54, 42, 42); } else { R("#cfc6b2", X + ox - 2, Y + y + h, 148, 9); } } }
+      if (k === 7) { for (const ox of [24, 360]) { pane(X + ox, Y + 52, 128, 118, "#8c9296", "#ffe9c4"); if (!glow) { R("#8c9296", X + ox + 62, Y + 52, 5, 118); R("#cfc8b8", X + ox - 8, Y + 176, 144, 9); } } if (!glow) { R("#cfc8b8", X + 180, Y + 30, 152, 206); R("#5d4634", X + 192, Y + 42, 128, 194); R("#4b3828", X + 254, Y + 42, 4, 194); for (const ox of [202, 266]) for (const y of [56, 146]) { R("#6f5540", X + ox, Y + y, 44, 76); } } }
+      g.restore();
+    }
+  }, false);
   const SIGN_C = ["#c0392b", "#1f5fae", "#f1c40f", "#2c2c2c", "#16a085", "#ffffff", "#e67e22"];
   // Buildings are split into 400 m tiles so far-away blocks can be hidden.
   type Tile = { x: number; z: number; b: THREE.BufferGeometry[]; h: THREE.BufferGeometry[]; m: THREE.BufferGeometry[]; p: THREE.BufferGeometry[]; s: THREE.BufferGeometry[]; g: THREE.BufferGeometry[]; names: { text: string; x: number; z: number; ry: number; w: number }[]; streets: Seg[]; rows: number; meshes: THREE.Mesh[]; todo: number[]; next: number; done?: boolean };
@@ -1087,7 +995,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (!inBounds(bb.x0, bb.z0, 40)) return;
     if (b.n) named.set(b.n, b);
     if (b.n !== "JPO Asia Afrika") bldGrid.add(b, bb.x0, bb.z0, bb.x1, bb.z1);
-    if (b.n === "JPO Asia Afrika" || b.t === "bridge") return; // drawn separately
+    if (b.n === "JPO Asia Afrika" || b.t === "bridge" || b.n?.startsWith("Stasiun Bandung ")) return; // drawn separately
     const [cx, cz] = centroid(b.p); tileAt(cx, cz).todo.push(i);
   });
 
@@ -1165,7 +1073,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const plotFits = (p: XZ[], own: Seg) => {
     const mid = p.map(([x, z], i): XZ => [(x + p[(i + 1) % 4][0]) / 2, (z + p[(i + 1) % 4][1]) / 2]), probes: XZ[] = [...p, ...mid, [(p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2]];
     const near = <T,>(g: Grid<T>) => new Set(probes.flatMap(([x, z]) => g.at(x, z)));
-    if (probes.some(([x, z]) => !inBounds(x, z) || underBridge(x, z, 4) || bySign(x, z, 5, 18)) || Math.hypot(p[0][0] - crossing.x, p[0][1] - crossing.z) < 24) return false;
+    if (probes.some(([x, z]) => !inBounds(x, z) || underBridge(x, z, 4) || bySign(x, z, 5, 18)) || railway.near(p[0][0], p[0][1], 22)) return false;
     for (const [grid, air] of [[segGrid, 1], [barriers, 0]] as const) for (const s of near(grid)) {
       const gap = s.w / 2 + (s === own ? 0 : air * (BIG_ROADS.has(s.k) ? 3.1 : WALK_ROADS.has(s.k) ? 2.1 : 0.5));
       if (probes.some(([x, z]) => segDist(x, z, s).d < gap) || overlaps(p, [[s.ax, s.az], [s.bx, s.bz]])) return false;
@@ -1300,34 +1208,32 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if(cornersFit) tl.p.push(colored(new THREE.ConeGeometry(1, rh, 4).rotateY(Math.PI / 4).scale(((v1 - v0) / Math.SQRT2) * .99, 1, ((u1 - u0) / Math.SQRT2) * .99)
         .rotateY(ang).translate(uc * sa + vc * ca, h + rh / 2, uc * ca - vc * sa), pick(["#a9482a", "#8e3b26", "#b65a35", "#7a3424", "#5f5f63"])));
     } else if (a > 60) { if (!lm && !her) dressRoof(tl, mulberry32(i * 13 + 11), b.p, cx, cz, h, a); tl.p.push(colored(extruded(b.p, h, 0.45), her ? "#d8cfbd" : r < 0.5 ? "#7d7a74" : "#9c4b36")); }
-    // Street-facing ground floors get a lit shopfront, an awning and a shop sign.
+    // Street-facing ground floors: a real front per bay (shutters, display windows, a cafe, doors), and a lettered sign for shops.
+    const SHOP_TYPES = /ruko|commercial|retail|kiosk|supermarket|restaurant|cafe|Salon|pharmacy|marketplace|shop/, pickB = mulberry32(i * 23 + 7), trade = b.t ? SHOP_TYPES.test(b.t) : !b.n && pickB() < 0.5, main = pickB();
     if (h >= 5 && a < 5000 && b.t !== "house") for (let e = 0; e < b.p.length; e++) {
       const [x1, z1] = b.p[e], [x2, z2] = b.p[(e + 1) % b.p.length], len = Math.hypot(x2 - x1, z2 - z1);
-      if (len < 5) continue;
+      if (len < 4) continue;
       let nx = (z2 - z1) / len, nz = -(x2 - x1) / len;
       const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
       if (pointInPoly(mx + nx * 0.5, mz + nz * 0.5, b.p)) { nx = -nx; nz = -nz; }
       if (!onRoad(mx + nx * 6, mz + nz * 6, 0) && !onRoad(mx + nx * 9, mz + nz * 9, 0)) continue;
-      const ry = Math.atan2(x2 - x1, z2 - z1), w2 = len * 0.86;
-      // Recessed, regularly spaced storefront bays follow the actual frontage.
-      const bays = Math.min(6,Math.ceil(w2/3.6));
-      for(let j=0;j<=bays;j++) {
-        const offset=w2*(j/bays-.5);
-        tl.p.push(box(.23,2.9,.14,mx+nx*.15+offset*Math.sin(ry),1.5,mz+nz*.15+offset*Math.cos(ry),"#524e47",ry));
+      const ry = Math.atan2(x2 - x1, z2 - z1), w2 = len * 0.94, bays = Math.max(1, Math.round(w2 / 5.6)), bw = w2 / bays, face = Math.atan2(nx, nz);
+      const along2 = (o: number, out: number): XZ => [mx + nx * out + o * Math.sin(ry), mz + nz * out + o * Math.cos(ry)];
+      for (let j = 0; j < bays; j++) {
+        const [x, z] = along2((j + 0.5) * bw - w2 / 2, 0.06), kind = her ? (trade ? 5 : 6) + Math.floor(pickB() * 2) * (trade ? 1 : 0) : trade ? Math.floor((main * 5 + (pickB() < 0.3 ? 1 : 0)) % 5) : 7;
+        const g = new THREE.PlaneGeometry(bw, 3.2), uv = g.attributes.uv as THREE.BufferAttribute;
+        for (let k = 0; k < 4; k++) uv.setXY(k, (kind % 2 + uv.getX(k)) / 2, 1 - (Math.floor(kind / 2) + 1 - uv.getY(k)) / 4);
+        tl.s.push(colored(g.rotateY(face).translate(x, 1.62, z), kind > 4 ? C(col).lerp(WHITE_C, 0.35) : "#ffffff"));
       }
-      tl.s.push(box(0.12, 2.5, w2, mx + nx * 0.06, 1.45, mz + nz * 0.06, "#2b3742", ry));
-      // Recess the canopy inside the footprint clearance. Layer horizontal cornices
-      // and fluted piers on street elevations without adding separate draw calls.
-      if(h>6){
-        for(const y of [h-.35,h-.7]) tl.p.push(box(.32,.14,w2,mx+nx*.14,y,mz+nz*.14,"#e5dcca",ry));
-        for(const side of [-1,1]){
-          const offset=side*w2*.42;
-          tl.p.push(box(.34,h-3.5,.45,mx+nx*.17+offset*Math.sin(ry),(h+3.5)/2,mz+nz*.17+offset*Math.cos(ry),"#d3c8b6",ry));
-        }
-      }
+      if (h > 6) for (const y of [h - .35, h - .7]) tl.p.push(box(.32, .14, w2, mx + nx * .14, y, mz + nz * .14, "#e5dcca", ry));
       dressFacade(tl, mulberry32(i * 31 + e * 7 + 5), { mx, mz, nx, nz, ry, len, h, her });
-      tl.p.push(box(.55, 0.12, w2, mx + nx * .275, 3.05, mz + nz * .275, pick(her ? AWN_HER : AWNING), ry),
-        box(0.1, 0.7, Math.min(w2, 8), mx + nx * 0.08, 3.75, mz + nz * 0.08, pick(SIGN_C), ry));
+      if (!trade) continue;
+      const roll = pickB();
+      if (b.t !== "ruko" && !b.n) { const k = Math.floor(pickB() * SHOPS.length), w = Math.min(w2 * 0.8, 5.4), [x, z] = along2(0, 0.24), g = new THREE.PlaneGeometry(w, w / 6), uv = g.attributes.uv as THREE.BufferAttribute; for (let j = 0; j < 4; j++) uv.setXY(j, (k % 2 + uv.getX(j)) / 2, 1 - (Math.floor(k / 2) + 1 - uv.getY(j)) / (SHOPS.length / 2)); tl.g.push(g.rotateY(face).translate(x, 3.75, z)); tl.p.push(box(0.16, w / 6 + 0.1, w + 0.1, mx + nx * 0.13, 3.75, mz + nz * 0.13, "#3a3d40", ry)); }
+      if (roll < 0.3) { // a sloping canvas awning with a scalloped edge, over one bay only
+        const c = (her ? AWN_HER : AWNING)[Math.floor(pickB() * (her ? 5 : 8))], o = (Math.floor(pickB() * bays) + 0.5) * bw - w2 / 2, aw = Math.min(bw * 0.92, 5), n = Math.max(3, Math.round(aw / 0.55));
+        for (let j = 0; j < n; j++) { const at2 = o + (j + 0.5) * aw / n - aw / 2, [x, z] = along2(at2, 0.55), [fx, fz] = along2(at2, 1.06), cc = j % 2 ? "#f4efe2" : c; tl.p.push(colored(new THREE.BoxGeometry(aw / n, 0.04, 1.12).rotateX(0.36).rotateY(face).translate(x, 3.06, z), cc), box(0.03, 0.2, aw / n, fx, 2.78, fz, cc, ry)); }
+      }
     }
   }
 
@@ -1663,58 +1569,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   sate(...ll(-6.8945, 107.6129), isDago); sate(...ll(-6.9525, 107.5948), s => s.n.includes("Cibaduyut")); sate(-420, 1500, s => s.n.includes("Otto Iskandar"));
   // Sculptures are anchored to the park polygons, with one merged mesh per site.
   const sights = [
-    {x:crossing.x,z:crossing.z,name:"KAI · Jl. Sunda"},
+    ...railway.crossings.map(c=>({x:c.x,z:c.z,name:"Pintu KA · "+c.name})),
     {x:-134,z:-398,name:"Viaduct"}
   ];
-  for(const park of data.green){
-    const football=park.n==="Tugu PERSIB", rhino=park.n==="Taman Balai Kota Bandung";
-    const laswi=park.n==="Taman Patung Laskar Wanita", student=park.n==="Taman Patung Pelajar Pejuang";
-    const struggle=park.n==="Taman Monumen Perjuangan";
-    if(!football && !rhino && !laswi && !student && !struggle) continue;
-    const [x,z]=centre(park.p);
-    const metal=football?"#bf9452":"#446056";
-    const pieces=[cyl(1.65,2, .42,0,.21,0,"#7d7972",20),box(2.4,1.45,2,0,1,0,"#474843")];
-    const oval=(x:number,y:number,z:number,w:number,h:number,d:number)=>
-      pieces.push(colored(new THREE.SphereGeometry(1,14,9).scale(w,h,d).translate(x,y,z),metal));
-    const rod=(a:THREE.Vector3,b:THREE.Vector3,r:number)=>{
-      const delta=b.clone().sub(a);
-      const segment=cyl(r*.76,r,delta.length(),0,0,0,metal);
-      segment.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize()));
-      pieces.push(segment.translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2));
-    };
-    if(rhino){
-      oval(0,2.72,0,1.48,.81,.68); oval(1.44,2.53,0,.7,.51,.5);
-      pieces.push(cyl(.01,.18,.58,1.83,3.16,0,metal));
-      for(const side of [-1,1]) for(const end of [-1,1])pieces.push(cyl(.25,.19,.82,end*.84,2.1,side*.37,metal));
-    } else if(struggle){
-      for(let i=-6;i<=6;i++){
-        const height=11+Math.abs(i)*1.8;
-        pieces.push(cyl(.68,1.02,height,i*1.75,height/2,i*i*.14,"#e4decd",12));
-      }
-    } else {
-      const V=THREE.Vector3;
-      oval(0,3.56,0,.48,.72,.32);oval(.08,4.49,0,.31,.39,.31);
-      for(const side of [-1,1]){
-        const kick=football && side===1;
-        const knee=new V(side*.33, kick?2.82:2.45,kick?.54:0);
-        rod(new V(side*.21,3.16,0),knee,.23);
-        rod(knee,new V(side*.51,kick?2.52:1.71,kick?1.25:0),.17);
-        const elbow=new V(side*.77,3.67,side*.15);
-        rod(new V(side*.29,3.91,0),elbow,.17);
-        rod(elbow,new V(side*1.06,football?3.42:side>0?4.35:3.16,.36),.13);
-      }
-      if(football)oval(.61,2.6,1.54,.33,.33,.33);
-      if(laswi)pieces.push(cyl(.38,.6,.89,0,2.94,0,metal));
-      if(student || laswi)rod(new V(1.04,1.69,.37),new V(1.04,5.74,.37),.049);
-    }
-    const statue=new THREE.Group();
-    const sculpture=new THREE.Mesh(merge(pieces),transitMat);
-    sculpture.castShadow=true;
-    statue.add(sculpture);
-    transitSign(statue,rhino?"BADAK PUTIH":laswi?"LASWI":student?"PELAJAR PEJUANG":football?"PERSIB":"MONPERA",2.35,1,"#303835");
-    sights.push({x,z,name:rhino?"Badak Putih":laswi?"LASWI":student?"Pelajar Pejuang":football?"Persib":"Monpera"});
-    statue.children[1].position.z=1.02;
-    statue.position.set(x,0,z);scene.add(statue);
+  /** Monuments nobody walks or rides through. */
+  const plinths: { x: number; z: number; r: number }[] = [];
+  for (const park of data.green) {
+    const build = MONUMENTS[park.n]; if (!build) continue;
+    const m = build(), [x, z] = centre(park.p), road = nearestSeg(x, z) ?? nearestSegWhere(x, z, () => true)!, q2 = segDist(x, z, road), g = monumentMesh(m, transitMat);
+    g.position.set(x, 0, z); g.rotation.y = Math.atan2(q2.px - x, q2.pz - z); scene.add(g); track(g, x, z, m.far); sights.push({ x, z, name: m.name }); plinths.push({ x, z, r: m.r });
   }
   for (const park of data.green) {
     const art = STATUES[park.n]; if (!art) continue;
@@ -1732,27 +1595,59 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       colored(new THREE.CylinderGeometry(0.25, 2.4, 38, 4).translate(cx, 20, cz), "#8b3a2b"),
       colored(new THREE.CylinderGeometry(0.2, 1.5, 26, 4).rotateY(0.8).translate(cx + 1.6, 14, cz + 0.8), "#b04a2c"),
       colored(new THREE.CylinderGeometry(0.2, 1.3, 20, 4).rotateY(0.4).translate(cx - 1.4, 11, cz - 1), "#c2562f"));
-    const hs = nearestSegWhere(cx, cz, s => BIG_ROADS.has(s.k) && (s.n.includes("Toha") || s.n.includes("Otto")));
-    if (hs) {
-      const q2 = segDist(cx, cz, hs), side = Math.sign((cx - q2.px) * -hs.uz + (cz - q2.pz) * hs.ux) || 1, ry = Math.atan2(hs.ux, hs.uz);
-      const [x, z] = along(hs, Math.hypot(q2.px - hs.ax, q2.pz - hs.az), side, hs.w / 2 + 2);
-      const at = (ox: number, oz: number) => loc(x, z, ry, -side * ox, oz);
-      props.push(box(2.8, 0.9, 11, x, 0.45, z, "#9aa0a6", ry));
-      const [rx, rz] = at(0.3, 0); props.push(box(3.4, 0.16, 12, rx, 3.6, rz, "#1f5fae", ry));
-      for (const oz of [-5, 5]) for (const ox of [-1.2, 1.2]) { const [px, pz] = at(ox, oz); props.push(cyl(0.08, 0.08, 2.7, px, 2.25, pz, "#d8d2c4", 6)); }
-      const [gx, gz] = at(1.3, 0); props.push(box(0.06, 2.2, 10, gx, 2, gz, "#7fa7c9", ry));
-      const tex = labelTex("HALTE TEGALLEGA", "#1f5fae", "#ffffff", 1024, 128);
-      for (const f of [0, 1]) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.62), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: C("#ffffff"), emissiveIntensity: 0.3 }));
-        const [px, pz] = at(-1.75 + f * 3.5, 0); m.position.set(px, 4.1, pz); m.rotation.y = ry + (f ? 1 : -1) * side * Math.PI / 2;
-        signMats.push(m.material); scene.add(m);
-      }
-    }
   }
   // Jl. Braga: paintings for sale leaning along the pavement.
   const paintMesh = inst(new THREE.BoxGeometry(1, 1, 0.05), new THREE.MeshStandardMaterial({ roughness: 0.6 }), paintings);
   const PAINT_C = ["#d35400", "#2980b9", "#27ae60", "#8e44ad", "#f1c40f", "#c0392b", "#16a085", "#2c3e50", "#e67e22", "#ecf0f1"];
   paintings.forEach((_, k) => paintMesh.setColorAt(k, C(pick(PAINT_C))));
+  createStation({ mobile, mat: propMat, add: (m, x, z, far) => { scene.add(m); track(m, x, z, far); } });
+  sights.push({ x: -660, z: -400, name: "Stasiun Bandung" });
+  // ---------- pavements as places: where one can walk, stand, sell or wait for a bus ----------
+  /** On the carriageway of any street that carries cars (or on the tracks). */
+  const onCarriageway = (x: number, z: number, pad = 0.1) => segGrid.at(x, z).some(s => CAR_ROADS.has(s.k) && segDist(x, z, s).d < s.w / 2 + pad) || railway.near(x, z, 8);
+  const walkCache = new Map<Seg, [[number, number][], [number, number][]]>();
+  /** Stretches of the pavement on one side of a street that are clear of carriageways, tracks and buildings. */
+  const walkSpans = (s: Seg, side: number) => {
+    let c = walkCache.get(s);
+    if (!c) { const f = (sd: number) => sd === s.mid ? [] : spans(s.len, 1, d => [0.35, 1.6, 2.1].every(o => { const [x, z] = along(s, d, sd, s.w / 2 + o); return !onCarriageway(x, z) && !insideBuilding(x, z) && !underDeck(x, z, -0.5) && !plinths.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 0.4); })); walkCache.set(s, (c = [f(-1), f(1)])); }
+    return c[side < 0 ? 0 : 1];
+  };
+  /** Things standing on the pavement: people pass them on the kerb side, riders cannot ride through them. */
+  type Solid = { x: number; z: number; r: number; d: number; side: number; s: Seg };
+  const solids = new Grid<Solid>(8), segSolids = new Map<Seg, Solid[]>();
+  const addSolid = (o: Solid) => { solids.add(o, o.x - 3, o.z - 3, o.x + 3, o.z + 3); const l = segSolids.get(o.s); if (l) l.push(o); else segSolids.set(o.s, [o]); };
+  const hitsSolid = (x: number, z: number, r: number) => plinths.some(p => Math.hypot(p.x - x, p.z - z) < p.r + r) || solids.at(x, z).some(o => Math.hypot(o.x - x, o.z - z) < o.r + r);
+  // Bus stops exactly where OpenStreetMap has them; only the ones tagged with a shelter get a roof.
+  const stopArt: THREE.MeshStandardMaterial[] = [];
+
+  for (const [sx, sz, name, kind] of survey.stops as [number, number, string, number][]) {
+    if (!inBounds(sx, sz)) continue;
+    let s: Seg | null = null, bd = 22; for (const c of segGrid.at(sx, sz)) if (BIG_ROADS.has(c.k)) { const d = segDist(sx, sz, c).d; if (d < bd) { bd = d; s = c; } }
+    if (!s) continue;
+    const lat = (sx - s.ax) * -s.uz + (sz - s.az) * s.ux, one = Math.sign(data.roads[s.road].o), side = Math.abs(lat) > 1.2 ? Math.sign(lat) : one > 0 ? -1 : one < 0 ? 1 : -1, want = (sx - s.ax) * s.ux + (sz - s.az) * s.uz, half = kind > 1 ? 3.6 : 0.4;
+    // Slide along the kerb to the nearest free stretch of the same pavement.
+    let best: { s: Seg; d: number } | null = null, off = 26;
+    for (const c of [s, ...segGrid.at(sx, sz).filter(c => c !== s && c.n === s!.n && c.ux * s!.ux + c.uz * s!.uz > 0.9)]) for (const [a, b] of walkSpans(c, side)) { if (b - a < half * 2) continue; const w = c === s ? want : (sx - c.ax) * c.ux + (sz - c.az) * c.uz, d = Math.max(a + half, Math.min(b - half, w)); if (Math.abs(d - w) < off) { off = Math.abs(d - w); best = { s: c, d }; } }
+    if (!best) continue;
+    const { s: on, d } = best, [x, z] = along(on, d, side, on.w / 2 + (kind > 1 ? 1.62 : 0.5)); if (hitsSolid(x, z, 3)) continue;
+    if (kind > 1) for (const o of [-2, 0, 2]) { const [px, pz] = along(on, d + o, side, on.w / 2 + 1.75); addSolid({ x: px, z: pz, r: 0.9, d: d + o, side, s: on }); }
+
+    queue(x, z, () => {
+      const { group, art } = busStop(name, kind, propMat); group.position.set(x, CURB, z); group.rotation.y = Math.atan2(on.ux, on.uz) + (side < 0 ? Math.PI : 0); // local +x must look at the road
+      stopArt.push(art); scene.add(group); track(group, x, z, kind > 1 ? VIEW.props : VIEW.small);
+    });
+  }
+  // Vendors on the streets that are known for them, each with a seller and a couple of customers.
+  const carts: Solid[] = [], vendor = createVendors(propMat);
+  VENDOR_SPOTS.forEach((spot, si) => {
+    const list = segs.filter(s => spot.street.test(s.n) && s.len > 5 && Math.hypot((s.ax + s.bx) / 2 - spot.x, (s.az + s.bz) / 2 - spot.z) < spot.r).sort((a, b) => Math.hypot(a.ax - spot.x, a.az - spot.z) - Math.hypot(b.ax - spot.x, b.az - spot.z));
+    let n = 0;
+    for (const s of list) for (const side of [-1, 1]) for (const [a, b] of walkSpans(s, side)) for (let d = a + 2; d < b - 2 && n < spot.n; d += spot.gap) {
+      const [x, z] = along(s, d, side, s.w / 2 + 1.95); if (carts.some(c => Math.hypot(c.x - x, c.z - z) < spot.gap * 0.8) || [-1.4, 0, 1.4].some(o => { const [px, pz] = along(s, d + o, side, s.w / 2 + 2); return hitsSolid(px, pz, 1.2) || insideBuilding(px, pz); })) continue;
+      const cart = { x, z, r: 0.95, d, side, s }, kind = si * 5 + n * 7; n++; carts.push(cart); addSolid(cart);
+      queue(x, z, () => { const g = vendor(kind); g.position.set(x, CURB, z); g.rotation.y = Math.atan2(s.ux, s.uz) + (side < 0 ? Math.PI : 0); scene.add(g); track(g, x, z, VIEW.props * 0.7); });
+    }
+  });
   // Kilometre Zero marker on Jl. Asia Afrika, in front of the Bina Marga office.
   const bm = named.get("Dinas Bina Marga Jawa Barat");
   if (bm) {
@@ -1799,45 +1694,52 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     signMats.push(mat); scene.add(new THREE.Mesh(merge(plates), mat));
   }
 
-  // Traffic lights at big crossings: phase 0 lets east-west traffic go, phase 1 north-south.
-  const inEdges: number[][] = nodes.map(() => []);
-  edges.forEach((e, i) => inEdges[e.b].push(i));
-  const lightNodes = new Set<number>(), heads: { m: THREE.Matrix4; g: number }[] = [];
-  nodes.forEach((nd, id) => {
-    if (nd.deg < 3 || inEdges[id].some(i => edges[i].seg.ya !== undefined)) return;
-    const big = inEdges[id].filter(i => BIG_ROADS.has(edges[i].seg.k) && edges[i].seg.len > 12);
-    if (!big.some(i=>Math.abs(edges[i].dx)>Math.abs(edges[i].dz)) ||
-        !big.some(i=>Math.abs(edges[i].dz)>=Math.abs(edges[i].dx))) return;
-    for (const o2 of lightNodes) if (Math.hypot(nodes[o2].x - nd.x, nodes[o2].z - nd.z) < 40) return;
-    lightNodes.add(id);
-    for (const i of inEdges[id]) {
-      const e = edges[i], off = e.seg.w / 2 + .65;
-      const stop = nodeW[id]/2 + 5.7;
-      const x = nd.x - e.dx * stop + e.dz * off, z = nd.z - e.dz * stop - e.dx * off;
-      heads.push({ m: place(x, 0, z, Math.atan2(-e.dx, -e.dz)), g: Math.abs(e.dx) > Math.abs(e.dz) ? 0 : 1 });
-    }
-  });
-  inst(merge([cyl(0.09, 0.11, 4.6, 0, 2.3, 0, "#2a2d31", 8), box(0.42, 1.25, 0.3, 0, 4.05, 0.05, "#1b1d20"), box(.56,1.47,.05,0,4.05,-.12,"#e1d9bd"),
-    ...[3.65,4.05,4.45].map(y=>box(.39,.045,.36,0,y+.17,.24,"#111820")),
-    ...[.45,1.05,1.65,2.25].map(y=>cyl(.119,.119,.28,0,y,0,"#e4a531"))]), propMat, heads.map(h => h.m), true);
+  // Traffic lights at the surveyed junctions. Each approach has the usual Bandung mast on its left kerb: one head at
+  // eye level, one on the arm over the lanes, and a countdown. Opposite approaches share a phase; junctions are out of step.
+  const heads = signals.filter(a => a.in).map(a => {
+    const off = a.w / 2 + 0.75, b = STOP + 0.2, x = a.x - a.dx * b + a.dz * off, z = a.z - a.dz * b - a.dx * off, reach = Math.min(6.2, (a.out ? a.w * 0.25 : a.w * 0.45) + 0.75);
+    return { a, x, z, m: place(x, 0, z, Math.atan2(-a.dx, -a.dz)), reach, state: "" };
+  }).filter(h => !insideBuilding(h.x, h.z));
+  // Local +z looks at the waiting traffic; the arm reaches over the road, which is on local -x.
+  const headBox = (x: number, y: number) => [box(0.44, 1.3, 0.24, x, y, 0, "#17191c"), box(0.62, 1.48, 0.03, x, y, -0.13, "#101214"), box(0.66, 1.52, 0.015, x, y, -0.15, "#e9e5d6"), ...[0.4, 0, -0.4].map(d => colored(new THREE.CylinderGeometry(0.17, 0.17, 0.24, 12, 1, true, Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(x, y + d, 0.22), "#0c0d0f"))];
+  inst(merge([cyl(0.1, 0.13, 6.2, 0, 3.1, 0, "#8f979c", 10), cyl(0.22, 0.24, 0.3, 0, 0.15, 0, "#6d7377", 10), ...headBox(0, 3.1), ...[0.5, 1.1, 1.7].map(y => cyl(0.136, 0.136, 0.3, 0, y, 0, "#e9b21c")), ...[0.8, 1.4].map(y => cyl(0.135, 0.135, 0.3, 0, y, 0, "#1b1c1e")), box(0.5, 0.8, 0.3, 0.05, 1.5, -0.3, "#c9ccca")]), propMat, heads.map(h => h.m), true);
+  inst(merge([cyl(0.05, 0.08, 1, 0, 0, 0, "#8f979c", 8).rotateZ(Math.PI / 2).translate(-0.5, 6.05, 0)]), propMat, heads.map(h => h.m.clone().multiply(new THREE.Matrix4().makeScale(h.reach + 0.35, 1, 1))));
+  const over = heads.map(h => h.m.clone().multiply(new THREE.Matrix4().makeTranslation(-h.reach, 0, 0)));
+  inst(merge([...headBox(0, 5.75), box(0.95, 0.62, 0.12, 0.95, 5.75, 0, "#111315")]), propMat, over, true);
+  // "Belok kiri langsung" hangs from every second mast.
+  const leftSign = new THREE.MeshStandardMaterial({ roughness: 0.5, map: canvasTex(256, 192, g => { g.fillStyle = "#1554a3"; g.fillRect(0, 0, 256, 192); g.strokeStyle = "#fff"; g.lineWidth = 7; g.strokeRect(8, 8, 240, 176); g.fillStyle = "#fff"; g.textAlign = "center"; g.font = "800 34px Arial, sans-serif"; g.fillText("BELOK KIRI", 128, 62); g.fillText("LANGSUNG", 128, 102); g.beginPath(); g.moveTo(52, 146); g.lineTo(92, 120); g.lineTo(92, 136); g.lineTo(204, 136); g.lineTo(204, 156); g.lineTo(92, 156); g.lineTo(92, 172); g.fill(); }, false) });
+  inst(new THREE.PlaneGeometry(0.9, 0.68).translate(0, 4.35, 0.14), leftSign, heads.filter((_, k) => k % 2 === 0).map(h => h.m));
   const lampColors = ["#ff2a1f", "#ffb000", "#19e05a"];
-  const lightLamps = lampColors.map((_, k) => inst(new THREE.SphereGeometry(0.13, 10, 8).translate(0, 4.45 - k * 0.4, 0.2), new THREE.MeshBasicMaterial({ toneMapped: false }), heads.map(h => h.m)));
-  const lightState = (g: number): "g" | "y" | "r" => {
-    const c = (elapsed + 3) % 28, p = g === 0 ? c : (c + 14) % 28;
-    return p < 10 ? "g" : p < 13 ? "y" : "r";
+  const lamp3 = new THREE.MeshBasicMaterial({ toneMapped: false }), lampAt = (y: number, k: number) => new THREE.CircleGeometry(0.15, 14).translate(0, y + 0.4 - k * 0.4, 0.13);
+  const lightLamps = lampColors.map((_, k) => [inst(lampAt(3.1, k), lamp3, heads.map(h => h.m)), inst(lampAt(5.75, k), lamp3, over)]);
+  const CYCLE = 44, GREEN = 18, YELLOW = 3;
+  /** Signal shown to phase g of junction id, and the whole seconds until it changes. */
+  const lightState = (g: number, id: number): { s: "g" | "y" | "r"; left: number } => {
+    const p = (elapsed + 3 + id * 7.3 + (g ? CYCLE / 2 : 0)) % CYCLE;
+    return p < GREEN ? { s: "g", left: GREEN - p } : p < GREEN + YELLOW ? { s: "y", left: GREEN + YELLOW - p } : { s: "r", left: CYCLE - p };
   };
-  let lightPhase = "";
   const updateLights = () => {
-    const key = lightState(0) + lightState(1);
-    if (key === lightPhase) return; lightPhase = key;
+    let dirty = false;
     heads.forEach((h, k) => {
-      const st = lightState(h.g);
-      lightLamps.forEach((m, c) => m.setColorAt(k, C(lampColors[c]).multiplyScalar((st === "r" && c === 0) || (st === "y" && c === 1) || (st === "g" && c === 2) ? 2.2 : 0.12)));
+      if (Math.abs(h.x - car.x) > 420 || Math.abs(h.z - car.z) > 420) return;
+      const st = lightState(h.a.g, h.a.id).s; if (st === h.state) return; h.state = st; dirty = true;
+      lightLamps.forEach((pair, c) => pair.forEach(m => m.setColorAt(k, C(lampColors[c]).multiplyScalar((st === "r" && c === 0) || (st === "y" && c === 1) || (st === "g" && c === 2) ? 2.2 : 0.1))));
     });
-    lightLamps.forEach(m => m.commit());
+    if (dirty) lightLamps.forEach(pair => pair.forEach(m => m.commit()));
+  };
+  // Countdown boards: a few planes that follow the nearest masts, with one small texture per number.
+  const digits = new Map<string, THREE.Material>(), digit = (n: number, c: string) => { const k = n + c; let m = digits.get(k); if (!m) digits.set(k, (m = new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTex(96, 64, g => { g.fillStyle = "#0b0c0e"; g.fillRect(0, 0, 96, 64); g.fillStyle = c; g.font = "800 54px 'Courier New', monospace"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(n).padStart(2, "0"), 48, 35); }, false) }))); return m; };
+  const boards = Array.from({ length: mobile ? 4 : 10 }, () => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.54)); m.visible = false; scene.add(m); return m; });
+  const updateBoards = () => {
+    const near = heads.filter(h => Math.abs(h.x - car.x) < 90 && Math.abs(h.z - car.z) < 90).sort((a, b) => Math.hypot(a.x - car.x, a.z - car.z) - Math.hypot(b.x - car.x, b.z - car.z));
+    boards.forEach((m, k) => {
+      const h = near[k]; m.visible = !!h; if (!h) return;
+      const st = lightState(h.a.g, h.a.id), ry = Math.atan2(-h.a.dx, -h.a.dz), [x, z] = loc(h.x, h.z, ry, 0.95 - h.reach, 0.07);
+      m.position.set(x, 5.75, z); m.rotation.y = ry; m.material = digit(st.s === "y" ? 0 : Math.min(99, Math.ceil(st.left)), st.s === "r" ? "#ff3b2a" : st.s === "y" ? "#ffb000" : "#2cf06a");
+    });
   };
 
-  const shopMat = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: C("#ffcf8a"), emissiveIntensity: 0, roughness: 0.15, metalness: 0.4 });
+  const shopMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: frontSheet(false), emissiveMap: frontSheet(true), emissive: C("#ffffff"), emissiveIntensity: 0, roughness: 0.42, metalness: 0.05 });
   // Occlusion gradient where walls meet the street: cheap ambient occlusion for tiers without GTAO.
   for (const m of [bldMat, herMat, modMat]) patchLight(m, "outgoingLight *= mix(0.62, 1.0, smoothstep(-0.2, 2.6, vFogWorld.y));");
   // Buildings are generated lazily, nearest tile first, within a per-frame time budget; only the tiles
@@ -1910,24 +1812,49 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
 
   // ---------- people ----------
   o.onProgress(0.72, "Ngumpulkeun jalma-jalma…"); await wait();
-  type Ped = { s: Seg; d: number; side: number; sp: number; idle: boolean; x: number; z: number; ox: number; oz: number; fall: number };
+  // A pool of walkers lives on the pavements around the rider; `a..b` is the clear stretch each one is on, so nobody
+  // ever steps into a carriageway. Standing people (customers, the Alun-alun, tourists) keep their place.
+  type Ped = { s: Seg | null; a: number; b: number; d: number; side: number; off: number; lane: number; sp: number; x: number; z: number; ry: number; ox: number; oz: number; fall: number; grow: number; gait: number };
   const peds: Ped[] = [];
-  const walkSegs = segs.filter(s => (BIG_ROADS.has(s.k) || s.k === "pedestrian" || isBraga(s)) && s.len > 6);
-  const busy = (s: Seg) => s.n === "Jalan Asia Afrika" || isBraga(s) || s.n === "Jalan Dalem Kaum" || s.n === "Jalan Otto Iskandardinata";
-  const weighted = walkSegs.flatMap(s => Array<Seg>(busy(s) ? 4 : 1).fill(s));
-  const pedCount = mobile ? 160 : 1100;
-  const walkSet = new Set(walkSegs);
-  for (let k = 0; k < pedCount * 3 && peds.length < pedCount; k++) {
-    const s = (rand() < 0.5 ? pick(weighted) : segNear(40, 300, 0, 260, x => walkSet.has(x))) ?? pick(weighted), d = rand() * s.len, side = rand() < 0.5 ? -1 : 1, [x, z] = along(s, d, side, s.w / 2 + 1.6);
-    if (side !== s.mid && !insideBuilding(x, z)) peds.push({ s, d, side, sp: (rand() < 0.5 ? -1 : 1) * (0.9 + rand() * 0.6), idle: rand() < 0.2, x, z, ox: 0, oz: 0, fall: 0 });
+  const PED_VIEW = mobile ? 115 : 210, POOL = mobile ? 110 : 400;
+  const busy = (s: Seg) => /Asia Afrika|Braga|Dalem Kaum|Otto Iskandar|Cihampelas|Merdeka|Dipatiukur|Lengkong Kecil|juanda|Cibadak|Kepatihan/.test(s.n);
+  const stand = (x: number, z: number, ry: number) => { if (!onCarriageway(x, z) && !insideBuilding(x, z)) peds.push({ s: null, a: 0, b: 0, d: 0, side: 0, off: 0, lane: 0, sp: 0, x, z, ry, ox: 0, oz: 0, fall: 0, grow: 1, gait: 0 }); };
+  /** Put a walker on a pavement rMin..rMax metres away, only where the change cannot be seen. */
+  function sendOut(p: Ped, rMin: number, rMax: number, hidden: boolean) {
+    const mate = rand() < 0.35 ? peds[peds.indexOf(p) - 1] : undefined; // some walk side by side
+    if (mate?.s && hidden === false) { Object.assign(p, { s: mate.s, a: mate.a, b: mate.b, d: Math.max(mate.a, Math.min(mate.b, mate.d + 0.3)), side: mate.side, sp: mate.sp, lane: mate.lane > 1.3 ? mate.lane - 0.65 : mate.lane + 0.65, grow: 1 }); p.off = p.lane; [p.x, p.z] = along(mate.s, p.d, p.side, mate.s.w / 2 + p.off); return true; }
+    for (let t = 0; t < 8; t++) {
+      const s = segNear(car.x, car.z, rMin, rMax, c => c.ya === undefined && c.len > 5 && WALK_ROADS.has(c.k)); if (!s) return false;
+      if (!busy(s) && rand() < (BIG_ROADS.has(s.k) ? 0.35 : 0.6)) continue;
+      const side = rand() < 0.5 ? -1 : 1, list = walkSpans(s, side).filter(([a, b]) => b - a > 4); if (!list.length) continue;
+      const [a, b] = pick(list), d = a + rand() * (b - a), wide = BIG_ROADS.has(s.k) ? 1.55 : 0.7, lane = 0.55 + rand() * wide, [x, z] = along(s, d, side, s.w / 2 + lane);
+      if (hidden) { const dx = x - camera.position.x, dz = z - camera.position.z, far = Math.hypot(dx, dz); camera.getWorldDirection(gaze); if (far < PED_VIEW * 0.72 && dx * gaze.x + dz * gaze.z > far * 0.2) continue; }
+      Object.assign(p, { s, a, b, d, side, lane, off: lane, sp: (rand() < 0.5 ? -1 : 1) * (0.95 + rand() * 0.55), x, z, ox: 0, oz: 0, fall: 0, grow: hidden ? 0 : 1 });
+      return true;
+    }
+    return false;
+  }
+  /** At the end of a stretch: carry on along the same street if its pavement does, otherwise turn round. */
+  function walkOn(p: Ped) {
+    const s = p.s!, end = p.sp > 0, ex = end ? s.bx : s.ax, ez = end ? s.bz : s.az, dx = s.ux * Math.sign(p.sp), dz = s.uz * Math.sign(p.sp);
+    if ((end ? s.len - p.b : p.a) < 0.1) for (const c of segGrid.at(ex, ez)) {
+      if (c === s || c.n !== s.n || Math.abs(c.w - s.w) > 3) continue;
+      const fwd2 = Math.hypot(c.ax - ex, c.az - ez) < 0.2, back = Math.hypot(c.bx - ex, c.bz - ez) < 0.2; if (!fwd2 && !back) continue;
+      const dir = fwd2 ? 1 : -1; if ((c.ux * dx + c.uz * dz) * dir < 0.6) continue;
+      const side = p.side * Math.sign(p.sp) * dir, go = walkSpans(c, side).find(([a, b]) => (fwd2 ? a < 0.1 : b > c.len - 0.1) && b - a > 1); if (!go) continue;
+      p.s = c; p.side = side; [p.a, p.b] = go; p.d = fwd2 ? 0 : c.len; p.sp = Math.abs(p.sp) * dir; return;
+    }
+    p.sp *= -1; p.d = Math.max(p.a, Math.min(p.b, p.d));
+  }
+  for (let k = 0; k < POOL; k++) { const p: Ped = { s: null, a: 0, b: 0, d: 0, side: 1, off: 1, lane: 1, sp: 1, x: 1e6, z: 1e6, ry: 0, ox: 0, oz: 0, fall: 0, grow: 1, gait: rand() * 6 }; peds.push(p); } // the first frames send them all out
+  for (const c of carts) {
+    const ry = Math.atan2(c.s.ux, c.s.uz), toRoad = Math.atan2(c.s.uz * c.side, -c.s.ux * c.side), put = (d: number, o: number, face: number) => { const [x, z] = along(c.s, c.d + d, c.side, c.s.w / 2 + o); stand(x, z, face); };
+    put(0, 2.75, toRoad); for (let k = 0; k < 1 + rand() * 2.4; k++) put(-1 + k * 0.85, 0.85 + rand() * 0.15, toRoad + Math.PI + (rand() - 0.5) * 0.6); if (rand() < 0.3) put(1.9, 1.5, ry + Math.PI);
   }
   const alun = data.green.find(g => g.n.startsWith("Alun-Alun"));
   if (alun) {
     const bb = bounds(alun.p);
-    for (let k = 0; k < (mobile ? 110 : 340); k++) {
-      const x = bb.x0 + rand() * (bb.x1 - bb.x0), z = bb.z0 + rand() * (bb.z1 - bb.z0);
-      if (pointInPoly(x, z, alun.p)) peds.push({ s: walkSegs[0], d: 0, side: 0, sp: 0, idle: true, x, z, ox: 0, oz: 0, fall: 0 });
-    }
+    for (let k = 0; k < (mobile ? 90 : 300); k++) { const x = bb.x0 + rand() * (bb.x1 - bb.x0), z = bb.z0 + rand() * (bb.z1 - bb.z0); if (pointInPoly(x, z, alun.p)) stand(x, z, rand() * 6.28); }
   }
   // Ghost cosplayers who pose for photos with tourists along Jl. Asia Afrika.
   type Ghost = { x: number; z: number; kind: GhostKind; ph: number; ry: number; mesh?: THREE.Mesh; near: number };
@@ -1939,17 +1866,22 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const s = pick(k < 40 && jpo ? jpoSegs : aaSegs), side = rand() < 0.5 ? -1 : 1, d = rand() * s.len, [x, z] = along(s, d, side, s.w / 2 + 2.05);
     if (insideBuilding(x, z) || ghosts.some(g => Math.hypot(g.x - x, g.z - z) < 2.4)) continue;
     ghosts.push({ x, z, kind: GHOSTS[ghosts.length % GHOSTS.length], ph: rand() * 6, near: 0, ry: Math.atan2(s.uz * side, -s.ux * side) });
-    for (let t = 0; t < 3; t++) peds.push({ s, d, side, sp: 0, idle: true, x: x + (rand() - 0.5) * 2.5, z: z + (rand() - 0.5) * 2.5, ox: 0, oz: 0, fall: 0 });
+    for (const o of [-1.5, 1.4, 2.3]) { const [px, pz] = along(s, d + o, side, s.w / 2 + 0.6 + rand() * 0.9); stand(px, pz, Math.atan2(x - px, z - pz)); }
   }
-  const P = peds.length;
-  const pedLegs = new THREE.InstancedMesh(merge([-1, 1].flatMap(s => [colored(new THREE.CylinderGeometry(0.082, 0.058, 0.86, 6).translate(s * 0.085, 0.47, 0), "#2b2f38"), box(0.09, 0.06, 0.22, s * 0.085, 0.03, 0.04, "#17181b")])), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), P);
-  const pedBody = new THREE.InstancedMesh(merge([new THREE.CapsuleGeometry(0.17, 0.3, 2, mobile ? 6 : 9).scale(1.12, 1, 0.74).translate(0, 1.14, 0), ...[-1, 1].map(s => new THREE.CylinderGeometry(0.05, 0.038, 0.58, 5).rotateZ(s * 0.13).translate(s * 0.235, 1.1, 0.01))]), new THREE.MeshStandardMaterial({ roughness: 0.8 }), P);
+  // Only the people in view distance are drawn. All body parts share one matrix buffer, and the shader swings arms and legs.
+  const P = Math.min(peds.length, POOL + (mobile ? 130 : 420)), gaitAttr = new THREE.InstancedBufferAttribute(new Float32Array(P * 2), 2); gaitAttr.setUsage(THREE.DynamicDrawUsage);
+  const walking = (m: THREE.MeshStandardMaterial, limb2: string) => { m.customProgramCacheKey = () => "walk" + limb2; m.onBeforeCompile = sh => { sh.vertexShader = "attribute vec2 aGait;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n" + limb2); }; return m; };
+  const LEG = "transformed.z += sign(position.x) * sin(aGait.x) * (0.92 - position.y) * 0.46 * aGait.y; transformed.y += max(0.0, sign(position.x) * cos(aGait.x)) * 0.07 * aGait.y * step(position.y, 0.5);", ARM = "if (abs(position.x) > 0.185 && position.y < 1.4) transformed.z -= sign(position.x) * sin(aGait.x) * (1.4 - position.y) * 0.55 * aGait.y;";
+  const pedLegs = new THREE.InstancedMesh(merge([-1, 1].flatMap(s => [colored(new THREE.CylinderGeometry(0.082, 0.058, 0.86, 6).translate(s * 0.085, 0.47, 0), "#2b2f38"), box(0.09, 0.06, 0.22, s * 0.085, 0.03, 0.04, "#17181b")])), walking(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), LEG), P);
+  const pedBody = new THREE.InstancedMesh(merge([new THREE.CapsuleGeometry(0.17, 0.3, 2, mobile ? 6 : 9).scale(1.12, 1, 0.74).translate(0, 1.14, 0), ...[-1, 1].map(s => new THREE.CylinderGeometry(0.05, 0.038, 0.58, 5).rotateZ(s * 0.07).translate(s * 0.222, 1.1, 0.01))]), walking(new THREE.MeshStandardMaterial({ roughness: 0.8 }), ARM), P);
   const pedHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.15, 10, 8).translate(0, 1.6, 0), new THREE.MeshStandardMaterial({ roughness: 0.8 }), P);
-  const pedHair = new THREE.InstancedMesh(new THREE.SphereGeometry(0.175, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62).translate(0, 1.62, -0.01), new THREE.MeshStandardMaterial({ roughness: 0.9 }), P);
+  const pedHair = new THREE.InstancedMesh(new THREE.SphereGeometry(0.162, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1, 1.04).translate(0, 1.615, -0.014), new THREE.MeshStandardMaterial({ roughness: 0.9 }), P);
   const SHIRT = ["#e74c3c", "#2c3e50", "#ecf0f1", "#16a085", "#f39c12", "#8e44ad", "#34495e", "#c0392b", "#2980b9", "#f5f5f5", "#1d1d1f", "#d35400", "#27ae60"];
   const HIJAB = ["#c0392b", "#2c3e50", "#ecf0f1", "#8e44ad", "#d6a2ad", "#16a085", "#e0c9a6", "#34495e"];
-  peds.forEach((_, k) => { pedBody.setColorAt(k, C(pick(SHIRT))); pedHead.setColorAt(k, C(pick(SKIN))); pedHair.setColorAt(k, C(rand() < 0.35 ? pick(HIJAB) : "#1a1512")); });
-  for (const m of [pedLegs, pedBody, pedHead, pedHair]) { m.castShadow = m === pedBody; scene.add(m); } // one shadow caster per person is enough
+  const look3 = peds.map(() => [C(pick(SHIRT)), C(pick(SKIN)), C(rand() < 0.35 ? pick(HIJAB) : "#1a1512")]), height = peds.map(() => 0.9 + rand() * 0.16);
+  const drawn = new Int32Array(P).fill(-1); // which person each instance shows
+  for (const m of [pedLegs, pedBody, pedHead, pedHair]) { m.castShadow = m === pedBody; m.frustumCulled = false; m.instanceMatrix = pedLegs.instanceMatrix; scene.add(m); } // one shadow caster per person is enough
+  pedLegs.instanceMatrix.setUsage(THREE.DynamicDrawUsage); pedLegs.geometry.setAttribute("aGait", gaitAttr); pedBody.geometry.setAttribute("aGait", gaitAttr);
   const ghostMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const costumes = new Map<GhostKind, THREE.BufferGeometry>();
   for (const g of ghosts) {
@@ -2051,9 +1983,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   // ---------- traffic ----------
   o.onProgress(0.84, "Ngaramekeun jalan…"); await wait();
   type Ai = { g: THREE.Group; kind: Kind; pos: THREE.Vector3; h: number; speed: number; edge: number; wps: THREE.Vector3[]; r: number; id: number; lane: number; drift: number; stuck: number;
-    base: THREE.Vector3; off: number; braking: boolean; mood: number; wait: number; yieldT: number; alarm: number };
+    base: THREE.Vector3; off: number; braking: boolean; mood: number; wait: number; yieldT: number; alarm: number; /** Seconds until the Persib coach comes by again. */ rest: number };
   const ais: Ai[] = [];
-  const allowed = (k: Kind, e: Edge) => k === "bike" ? e.seg.k !== "pedestrian" : k === "brt" || k === "bandros" || k === "truck" ? BIG_ROADS.has(e.seg.k) : CAR_ROADS.has(e.seg.k);
+  const allowed = (k: Kind, e: Edge) => k === "bike" ? e.seg.k !== "pedestrian" : k === "brt" || k === "bandros" || k === "persib" || k === "truck" ? BIG_ROADS.has(e.seg.k) : CAR_ROADS.has(e.seg.k);
   const laneOf = (a: Ai, e: Edge) => {
     // `lane` is this driver's habit (0 = kerb side); buses and angkot keep to the kerb, bikes wander in theirs.
     return laneOffset(e.seg.w, roadOneway(e.seg), a.lane) + a.drift;
@@ -2084,7 +2016,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const sg = segNear(car.x, car.z, far ? (floodAt(car.x, car.z, 250) ? 30 : 110) : 14, ACTIVE, x => x.len > 6 && (segEdges.get(x) ?? []).some(i => allowed(a.kind, edges[i])));
       if (!sg) continue;
       // Keep newly spawned vehicles outside the railway clearance envelope.
-      if (segDist(crossing.x,crossing.z,sg).d < 17) continue;
+      if (railway.near((sg.ax+sg.bx)/2,(sg.az+sg.bz)/2,17+sg.len/2)) continue;
       const opts = (segEdges.get(sg) ?? []).filter(i => allowed(a.kind, edges[i]));
       if (!opts.length) continue;
       found++;
@@ -2112,11 +2044,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const TRAFFIC = mobile ? 60 : 280, ACTIVE = mobile ? 160 : 260;
   for (let id = 0; id < TRAFFIC; id++) {
     const r = rand();
-    const kind: Kind = id < 4 ? "bandros" : id < 10 ? "brt" : r < 0.46 ? "bike" : r < 0.62 ? "hatch" : r < 0.76 ? "mpv" : r < 0.92 ? "angkot" : "truck";
+    const kind: Kind = id < 4 ? "bandros" : id < 10 ? "brt" : id === 10 ? "persib" : r < 0.46 ? "bike" : r < 0.62 ? "hatch" : r < 0.76 ? "mpv" : r < 0.92 ? "angkot" : "truck";
     const g = new THREE.Group(); g.rotation.order = "YXZ"; g.add(fleet.pick(kind, rand()));
     scene.add(g);
-    const a: Ai = { g, kind, pos: new THREE.Vector3(), h: 0, speed: 0, edge: 0, wps: [], r: RADIUS[kind], id, lane: kind === "brt" || kind === "bandros" || kind === "angkot" ? rand() * 0.45 : rand(), drift: kind === "bike" ? (rand() - 0.5) * 1.5 : (rand() - 0.5) * 0.3, stuck: 0,
-      base: new THREE.Vector3(), off: 0, braking: false, mood: rand(), wait: 0, yieldT: 0, alarm: 0 };
+    const a: Ai = { g, kind, pos: new THREE.Vector3(), h: 0, speed: 0, edge: 0, wps: [], r: RADIUS[kind], id, lane: kind === "brt" || kind === "bandros" || kind === "persib" || kind === "angkot" ? rand() * 0.45 : rand(), drift: kind === "bike" ? (rand() - 0.5) * 1.5 : (rand() - 0.5) * 0.3, stuck: 0,
+      base: new THREE.Vector3(), off: 0, braking: false, mood: rand(), wait: 0, yieldT: 0, alarm: 0, rest: kind === "persib" ? 20 : 0 };
     spawn(a, false);
     ais.push(a);
   }
@@ -2139,14 +2071,16 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     rbox(.42,.088,.86,0,.315,.06,rubber,.035),
     rbox(.38,.17,.22,0,1.115,.505,black,.06),
     box(.76,.047,.061,0,1.13,.48,rubber),
-    box(.25,.14,.025,0,.562,-.942,"#16191c"),
-    box(.21,.014,.028,0,.59,-.944,"#babbbc"),
+    box(.27,.13,.02,0,.562,-.942,"#16191c"),
     cyl(.04,.04,.7,0,.62,.6,"#9aa0a6",8),
     colored(new THREE.CylinderGeometry(.072,.089,.62,16).rotateX(Math.PI/2).translate(-.206,.395,-.55),rubber),
     rbox(.063,.114,.46,-.265,.403,-.565,graphite,.025),
     rbox(.116,.154,.58,.18,.336,-.4,"#54565a",.052),
     colored(new THREE.TorusGeometry(.066,.011,6,18).translate(-.206,.395,-.865),"#93979c")
   ];
+  // Number plates, rear and front: white on black, with the month and year below.
+  const plateMat = new THREE.MeshStandardMaterial({ roughness: 0.4, map: canvasTex(512, 228, g => { g.fillStyle = "#0e0f11"; g.fillRect(0, 0, 512, 228); g.strokeStyle = "#f4f4f0"; g.lineWidth = 7; g.strokeRect(11, 11, 490, 206); g.fillStyle = "#f4f4f0"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "800 124px 'Arial Narrow', Arial, sans-serif"; g.fillText("D 1 GAP", 256, 96, 440); g.font = "700 46px Arial, sans-serif"; g.fillText("09 · 30", 256, 184); }, false) });
+  for (const [y, z, ry, w] of [[.562, -.962, Math.PI, .27], [.66, .80, 0, .22]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * .445), plateMat); m.position.set(0, y, z); m.rotation.y = ry; leanPivot.add(m); }
   for(const side of [-1,1]){
     scooter.push(
       colored(new THREE.CylinderGeometry(.012,.014,.27,8).rotateZ(-side*.48).translate(side*.29,1.26,.49),rubber),
@@ -2210,7 +2144,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const hex=(x:number,y:number,z:number,ax:"x"|"z",r=.013)=>{const g=new THREE.CylinderGeometry(r,r*1.12,.012,6);fittings.push((ax==="x"?g.rotateZ(Math.PI/2):g.rotateX(Math.PI/2)).translate(x,y,z));};
   for(const side of [-1,1]) {
     for(const [y,z] of [[.8,-.62],[.8,-.05],[.48,-.52],[.45,.02],[.72,.44]]) hex(side*.258,y,z,"x");
-    hex(side*.1,.585,-.957,"z",.008);
+    hex(side*.1,.52,-.957,"z",.006);
     // Twin rear shocks: a rod inside a real coil.
     fittings.push(new THREE.CylinderGeometry(.011,.011,.3,8).rotateX(-.3).translate(side*.15,.5,-.66));
     for(let i=0;i<7;i++) fittings.push(new THREE.TorusGeometry(.03,.0065,5,12).rotateX(Math.PI/2-.3).translate(side*.15,.395+i*.034,-.628-i*.0105));
@@ -2301,7 +2235,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   });
   const spot = new THREE.SpotLight(0xfff1d6, 0, 60, 0.5, 0.6, 1.2);
   spot.position.set(0, 1, 0.8); spot.target.position.set(0, 0, 12); leanPivot.add(spot, spot.target);
-  const shadowBlob = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }));
+  const shadowBlob = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex(), color: 0x000000, transparent: true, opacity: 0.7, depthWrite: false }));
   shadowBlob.position.y = 0.06; player.add(shadowBlob);
 
   // Missions: each target is the nearest drivable point to the real place.
@@ -2348,11 +2282,11 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     g.strokeStyle = "#e9e3d6"; g.lineCap = "round";
     for (const s of segs) { g.lineWidth = Math.max(1.5, s.w * MAPK); g.beginPath(); g.moveTo((s.ax + MX) * MAPK, (s.az + MZ) * MAPK); g.lineTo((s.bx + MX) * MAPK, (s.bz + MZ) * MAPK); g.stroke(); }
     for (const [c, w] of [["#151820", 3], ["#ffcf7a", 0]] as const) for (const s of flySegs) { g.strokeStyle = c; g.lineWidth = Math.max(1.8, s.w * MAPK) + w; g.beginPath(); g.moveTo((s.ax + MX) * MAPK, (s.az + MZ) * MAPK); g.lineTo((s.bx + MX) * MAPK, (s.bz + MZ) * MAPK); g.stroke(); }
-    path(rail);
+    for (const line of railway.main) { path(line.p);
     g.lineWidth=1.8;
     g.strokeStyle="#ffa657";
     g.setLineDash([5,4]);
-    g.stroke();
+    g.stroke(); }
     g.setLineDash([]);
   }
   const MAP = 300, mctx = o.minimap.getContext("2d")!; o.minimap.width = o.minimap.height = MAP;
@@ -2365,9 +2299,9 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   const env = targetEnv(time, weather); let target = targetEnv(time, weather);
   const CLOCK: Record<TimeKey, number> = { pagi: 6 * 60 + 30, siang: 12 * 60, sore: 17 * 60 + 15, malam: 20 * 60 };
   let clock = CLOCK[time], points = 0, mission = -1, combo = 1, missionLength = 0, missionStart = 0, toast: L.Line = { su: "", id: "" }, toastId = 0, bump = 0, elapsed = 0;
-  let blocked = 0, stall = 0, lastLight = -1, crash: DriveCrash = null, mapHold = false, soundOn = true, audio: DriveAudio | null = null;
+  let blocked = 0, stall = 0, lastLight: Arm | null = null, crash: DriveCrash = null, mapHold = false, soundOn = true, audio: DriveAudio | null = null;
   let chat: L.Chat | null = null, chatId = 0, chatTimer = 6, hornTimer = 5, crowdLevel = 0, trafficLevel = 0;
-  let steerGain = 0.6;
+  let steerGain = 0.6, bellTimer = 0;
   let waypoint: { x: number; y: number; z: number } | null = null, route: XZ[] = [], routeTimer = 0;
   let onFoot = false, walkPh = 0, lookYaw = 0, lookPitch = 0, lookIdle = 0, drag: { x: number; y: number } | null = null;
   const save = loadSave(); points = save.points;
@@ -2399,7 +2333,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.render(scene, camera);
     const card = document.createElement("canvas"); card.width = W + 80; card.height = H + 190; const g = card.getContext("2d")!;
     g.fillStyle = "#fbfaf6"; g.fillRect(0, 0, card.width, card.height); g.drawImage(renderer.domElement, 40, 40, W, H);
-    g.fillStyle = "#1b1d22"; g.font = "700 46px Georgia, serif"; g.textAlign = "left"; g.fillText("JPO Asia Afrika, Bandung", 44, H + 112); g.font = "500 26px system-ui, sans-serif"; g.fillStyle = "#6b6f76"; g.fillText("Ngurilingan Bandung · peta © OpenStreetMap contributors", 44, H + 154);
+    g.fillStyle = "#1b1d22"; g.font = "700 46px Georgia, serif"; g.textAlign = "left"; g.fillText("JPO Asia Afrika, Bandung", 44, H + 112); g.font = "500 26px system-ui, sans-serif"; g.fillStyle = "#6b6f76"; g.fillText("Ngurilingan Bandung", 44, H + 154);
     const url = card.toDataURL("image/jpeg", 0.92);
     // Put everything back.
     camera.position.copy(was.cam); camera.quaternion.copy(was.rot); camera.fov = was.fov; camera.aspect = was.aspect; camera.updateProjectionMatrix();
@@ -2435,7 +2369,13 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     const dir = data.roads[s.road].o < 0 ? -1 : 1, ux = s.ux * dir, uz = s.uz * dir, off = roadOneway(s) ? 0 : s.w / 4;
     Object.assign(car, { x: (s.ax + s.bx) / 2 + uz * off, z: (s.az + s.bz) / 2 - ux * off, y: 0, h: Math.atan2(ux, uz), v: 0, steer: 0, lean: 0 });
     car.camH = car.h; blocked = stall = 0; routeTimer = 0;
-    setToast(L.DEAD_END);
+    arriveHere(); setToast(L.DEAD_END);
+  }
+  /** After a jump across town: build the block, fill its pavements and put the camera there before the next frame. */
+  function arriveHere() {
+    for (let t0 = performance.now(), more = true; more && performance.now() - t0 < 900;) { const roads = pumpRoads(50, 260); more = pumpTiles(50, 260) || roads; }
+    for (let k = 0; k < POOL; k++) sendOut(peds[k], 4, PED_VIEW * 0.95, false);
+    refreshTrees(); updateTiles(); stepCamera(1, 0); camera.position.copy(camPos);
   }
 
   // The fairing is cut into solid pieces once at load (Voronoi cells of the real shells, with thickness and a
@@ -2484,7 +2424,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       const o=wetPick[w++]; o.p.set(x,y,z); o.c.copy(c).multiplyScalar(s); o.s=s/(1+d*.04)*((x-cx)*gaze.x+(z-cz)*gaze.z>0?1:.1); // what is behind the camera can't be mirrored ahead of it
     };
     ais.forEach((a,i)=>{
-      const sn=Math.sin(a.h), cs=Math.cos(a.h), half=LENGTH[a.kind]/2, wide=a.kind==="bike"?0:a.kind==="brt"||a.kind==="bandros"?.92:.58, y=a.kind==="bike"?.88:.8;
+      const sn=Math.sin(a.h), cs=Math.cos(a.h), half=LENGTH[a.kind]/2, wide=a.kind==="bike"?0:a.kind==="brt"||a.kind==="bandros"||a.kind==="persib"?.95:.58, y=a.kind==="bike"?.88:.8;
       const dx=cx-a.pos.x, dz=cz-a.pos.z, d=Math.hypot(dx,dz)||1, facing=(dx*sn+dz*cs)/d, near=Math.max(0,1-d/130)*THREE.MathUtils.clamp((d-3)/5,0,1);
       const head=on*near*Math.max(0,facing)*1.1, tail=near*Math.max(0,-facing)*(a.braking?1.5:on*.45);
       for(let k=0;k<4;k++){
@@ -2630,9 +2570,49 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
   const missionLine = () => { const m = missions[mission]; return L.MISSION_TEXT[m.name] ?? { su: m.text, id: m.text }; };
   // Store offsets as fractions of the viewport so taps and rendering share one transform.
-  let zoom = 1, mapLeft = 0, mapTop = 0;
+  let zoom = 1, mapLeft = 0, mapTop = 0, recentre = true;
+  // The big map is drawn from the road data itself, so it stays sharp at any zoom; the sheet is kept until the view changes.
+  const sheet = document.createElement("canvas"); let sheetKey = "", sheetIdle = 0, sheetAt = { sc: 1, ox: 0, oy: 0 };
+  const layers = (() => {
+    const line = (list: Seg[]) => { const p = new Path2D(); for (const s of list) { p.moveTo(s.ax, s.az); p.lineTo(s.bx, s.bz); } return p; };
+    const poly = (list: XZ[][], close: boolean) => { const p = new Path2D(); for (const l of list) { l.forEach(([x, z], i) => (i ? p.lineTo(x, z) : p.moveTo(x, z))); if (close) p.closePath(); } return p; };
+    const main = /trunk|primary/;
+    return { green: poly(data.green.map(g => g.p), true), river: poly(data.river, false), rail: poly(railway.main.map(r => r.p), false), built: poly(data.buildings.map(b => b.p), true), small: line(segs.filter(s => !BIG_ROADS.has(s.k))), mid: line(segs.filter(s => BIG_ROADS.has(s.k) && !main.test(s.k))), big: line(segs.filter(s => main.test(s.k))), fly: line(flySegs) };
+  })();
+  /** One label per street, at the middle of its longest pieces. */
+  const streetLabels = (() => { const m = new Map<string, { n: string; x: number; z: number; a: number; rank: number }[]>(); for (const s of segs) { if (!s.n || s.n.length < 5 || !CAR_ROADS.has(s.k) || s.len < 14) continue; const x = (s.ax + s.bx) / 2, z = (s.az + s.bz) / 2, l = m.get(s.n) ?? []; if (l.some(o2 => Math.hypot(o2.x - x, o2.z - z) < 420)) continue; let a = Math.atan2(s.uz, s.ux); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; l.push({ n: short(s.n), x, z, a, rank: /trunk|primary/.test(s.k) ? 0 : BIG_ROADS.has(s.k) ? 1 : 2 }); m.set(s.n, l); } return [...m.values()].flat().sort((a, b) => a.rank - b.rank); })();
+  function drawSheet(w: number, h: number, sc: number, ox: number, oy: number, d: number) {
+    sheet.width = w; sheet.height = h; const g = sheet.getContext("2d")!, k = sc * MAPK; // device pixels per metre
+    g.fillStyle = "#eef0ea"; g.fillRect(0, 0, w, h); g.setTransform(k, 0, 0, k, ox + MX * k, oy + MZ * k); g.lineCap = g.lineJoin = "round";
+    const px = d / k, wide2 = (m: number, min: number) => Math.max(m, min * px);
+    g.fillStyle = "#bfe0a8"; g.fill(layers.green); if (k > 0.5 * d) { g.fillStyle = "#dcd9d0"; g.fill(layers.built); }
+    g.strokeStyle = "#8ecbe8"; g.lineWidth = wide2(9, 2); g.stroke(layers.river);
+    if (k > 0.13 * d) { g.strokeStyle = "#c9cbc6"; g.lineWidth = wide2(6.4, 1.4); g.stroke(layers.small); g.strokeStyle = "#ffffff"; g.lineWidth = wide2(5, 0.8); g.stroke(layers.small); }
+    for (const [path, edge, fill, m, min] of [[layers.mid, "#c3a75c", "#fff1b8", 10, 2.6], [layers.big, "#c98a2a", "#ffc85a", 14, 4], [layers.fly, "#a3542a", "#ff9d5c", 13, 4]] as const) { g.strokeStyle = edge; g.lineWidth = wide2(m, min) + 2.2 * px; g.stroke(path); g.strokeStyle = fill; g.lineWidth = wide2(m, min); g.stroke(path); }
+    g.strokeStyle = "#565b63"; g.lineWidth = wide2(4, 2.4); g.stroke(layers.rail); g.strokeStyle = "#ffffff"; g.lineWidth = wide2(2, 1.2); g.setLineDash([7 * px, 7 * px]); g.stroke(layers.rail); g.setLineDash([]);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const taken: [number, number, number, number][] = [], fits = (x: number, y: number, hw: number, hh: number) => { if (x + hw < 0 || y + hh < 0 || x - hw > w || y - hh > h || taken.some(t => Math.abs(t[0] - x) < t[2] + hw && Math.abs(t[1] - y) < t[3] + hh)) return false; taken.push([x, y, hw, hh]); return true; };
+    g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+    const at = (x: number, z: number): XZ => [ox + (x + MX) * k, oy + (z + MZ) * k];
+    // Places first, then street names from the big roads down; anything that would overlap is left out.
+    for (const [i, p] of places.entries()) {
+      const [x, y] = at(p.x, p.z), stop = i < missions.length; g.font = `700 ${12.5 * d}px system-ui, sans-serif`;
+      const label = p.name.replace("Pintu KA · ", "KA "), hw = g.measureText(label).width / 2 + 4 * d; if (x < 0 || y < 0 || x > w || y > h) continue;
+      g.fillStyle = stop ? "#0f7a43" : "#8a4fb0"; g.beginPath(); g.arc(x, y, 5 * d, 0, 7); g.fill(); g.strokeStyle = "#ffffff"; g.lineWidth = 1.6 * d; g.stroke(); taken.push([x, y, 6 * d, 6 * d]);
+      if (!fits(x, y + 16 * d, hw, 7.5 * d)) continue; g.lineWidth = 3.4 * d; g.strokeText(label, x, y + 16 * d); g.fillStyle = stop ? "#0b5c33" : "#663088"; g.fillText(label, x, y + 16 * d);
+    }
+    for (const s of streetLabels) {
+      if (k < [0.1, 0.32, 0.85][s.rank] * d) break; const [x, y] = at(s.x, s.z), size = [13, 12, 11][s.rank] * d; if (x < 0 || y < 0 || x > w || y > h) continue;
+      g.font = `600 ${size}px system-ui, sans-serif`; const hw = g.measureText(s.n).width / 2, ca = Math.abs(Math.cos(s.a)), sa = Math.abs(Math.sin(s.a)); if (!fits(x, y, hw * ca + size * 0.6, hw * sa + size * 0.6)) continue;
+      g.save(); g.translate(x, y); g.rotate(s.a); g.strokeStyle = "rgba(255,255,255,.95)"; g.lineWidth = 3.4 * d; g.strokeText(s.n, 0, 0); g.fillStyle = "#3a3f48"; g.fillText(s.n, 0, 0); g.restore();
+    }
+  }
   const fitMap = (c: HTMLCanvasElement) => {
-    const sc = Math.min(c.width / MAPW, c.height / MAPH) * zoom;
+    if (recentre) { // open on the rider's own neighbourhood
+      recentre = false; zoom = 3; const k = Math.max(c.width / MAPW, c.height / MAPH) * zoom;
+      mapLeft = (MAPW / 2 - (car.x + MX) * MAPK) * k / c.width; mapTop = (MAPH / 2 - (car.z + MZ) * MAPK) * k / c.height;
+    }
+    const sc = Math.max(c.width / MAPW, c.height / MAPH) * zoom; // the map always covers the whole screen
     const horizontal = Math.max(0, (MAPW * sc / c.width - 1) / 2);
     const vertical = Math.max(0, (MAPH * sc / c.height - 1) / 2);
     mapLeft = THREE.MathUtils.clamp(mapLeft, -horizontal, horizontal);
@@ -2726,7 +2706,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     headMat.emissiveIntensity = env.lamps * 1.4;
     poolMat.opacity = Math.min(env.lamps / 2, 1) * 0.85;
     bldMat.emissiveIntensity = herMat.emissiveIntensity = modMat.emissiveIntensity = env.windows;
-    shopMat.emissiveIntensity = 0.05 + env.windows * 0.23;
+    shopMat.emissiveIntensity = 0.03 + env.windows * 0.62; stopArt.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
     globeMat.emissiveIntensity = 0.25 + env.lamps * 1.6;
     signMats.forEach(m => (m.emissiveIntensity = env.windows * 0.5));
     starMat.opacity = env.stars; if (bloom) bloom.strength = env.bloom * .32;
@@ -2799,7 +2779,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     car.v += throttle * (car.v < 0 ? 16 : 15 * (1 - car.v / 31)) * dt;
     car.v -= car.v * 0.2 * dt + (throttle || brake ? 0 : Math.sign(car.v) * Math.min(Math.abs(car.v), 1.8 * dt));
     if (hand) car.v *= 1 - 2.5 * dt;
-    car.v = Math.min(car.v, 30,crossingSpeed(car.x,car.z),crossingLimit(car.x,car.z,car.h,.8));
+    car.v = Math.min(car.v, 30,railway.speed(car.x,car.z),railway.limit(car.x,car.z,car.h,.8));
     const fl = car.y < 1 ? floodAt(car.x, car.z) : null;
     if (fl) {
       car.v = Math.min(car.v, 3.5);
@@ -2823,7 +2803,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     }
     const nx = car.x + Math.sin(car.h) * car.v * dt, nz = car.z + Math.cos(car.h) * car.v * dt;
     const wheelClearance = 1.4 + .28; // discard the road query margin, then allow for the scooter width
-    const floorAt = (x: number, z: number) => deckAt(x, z, car.y, 0.9, 0.28) ?? (car.y < 0.9 && (onRoad(x, z, wheelClearance) || onPavement(x, z)) ? 0 : null);
+    const floorAt = (x: number, z: number) => deckAt(x, z, car.y, 0.9, 0.28) ?? (car.y < 0.9 && (onRoad(x, z, wheelClearance) || onPavement(x, z)) && !hitsSolid(x, z, 0.3) ? 0 : null);
     const ok = (x: number, z: number) => floorAt(x, z) !== null;
     if (ok(nx, nz)) { car.x = nx; car.z = nz; }
     else if (ok(nx, car.z)) { car.x = nx; car.v *= 1 - 3 * dt; }
@@ -2833,7 +2813,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     car.y += climb * (1 - Math.exp(-dt * 24));
     player.rotation.x += (THREE.MathUtils.clamp(-climb * (1 - Math.exp(-dt * 24)) / pace * Math.sign(car.v || 1), -0.12, 0.12) - player.rotation.x) * (1 - Math.exp(-dt * 6));
     blocked = Math.max(0, blocked - dt);
-    stall = throttle > 0 && crossingLimit(car.x,car.z,car.h,.8)===Infinity && sp < 0.8 ? stall + dt : 0;
+    stall = throttle > 0 && railway.limit(car.x,car.z,car.h,.8)===Infinity && sp < 0.8 ? stall + dt : 0;
     const fx0 = Math.sin(car.h), fz0 = Math.cos(car.h);
     const deadEnd = sp > 1 && deadEnds.some(id => { const n = nodes[id], dx = n.x - car.x, dz = n.z - car.z; return Math.abs(dx) < 7 && Math.abs(dz) < 7 && dx * fx0 + dz * fz0 > 0; });
     if (blocked > 2.2 || stall > 2 || (deadEnd && car.y < 0.5 && !onRoad(car.x + fx0 * 9, car.z + fz0 * 9, 0))) relocate();
@@ -2843,31 +2823,37 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       // Treat long vehicles as a line of circles along their body.
       const fx = Math.sin(a.h), fz = Math.cos(a.h), half = LENGTH[a.kind] / 2 - a.r * 0.4;
       const t = Math.max(-half, Math.min(half, dx * fx + dz * fz)), px = a.pos.x + fx * t, pz = a.pos.z + fz * t;
-      const ex = car.x - px, ez = car.z - pz, d = Math.hypot(ex, ez), min = (a.kind === "bike" ? 0.6 : a.kind === "brt" || a.kind === "bandros" ? 1.3 : 0.95) + 0.5;
+      const ex = car.x - px, ez = car.z - pz, d = Math.hypot(ex, ez), min = (a.kind === "bike" ? 0.6 : a.kind === "brt" || a.kind === "bandros" || a.kind === "persib" ? 1.3 : 0.95) + 0.5;
       if (d < min && d > 0.001) {
         const px2 = car.x + (ex / d) * (min - d), pz2 = car.z + (ez / d) * (min - d); car.v *= -0.3;
         if (ok(px2, pz2)) { car.x = px2; car.z = pz2; }
-        if (bump <= 0 && sp > 3.5) { openCrash(a.kind,sp); bump = 3; return; }
-        if (bump <= 0) { audio?.horn(0.8); bump = 1; }
+        if (bump <= 0 && sp > 9) { openCrash(a.kind,sp); bump = 3; return; }
+        if (bump <= 0 && sp > 0.8) { // a nudge: no questions asked, just an angry driver
+          bump = 2.6; audio?.thud(); audio?.horn(0.8); const line = pick(spokenFor("crash")), who = pick(L.CRASH_LINES[a.kind] ?? L.CRASH_LINES.hatch).who;
+          chat = { who, ...line }; chatId++; chatTimer = 6; audio?.speak(line.su);
+        }
       }
     }
     car.lean += (-car.steer * Math.min(sp / 14, 1) * 0.45 - car.lean) * (1 - Math.exp(-dt * 8));
     // Up on the kerb: a bump, a slower pace, and pedestrians who do not take it quietly.
     const up2 = car.y < 0.5 && !onRoad(car.x, car.z, 1.4 + 0.05) && deckAt(car.x, car.z, car.y, 0.9) === null;
     if (up2 && !kerbUp) { bumpY = 0.1; setToast(L.WALK_RIDE); audio?.thud(); }
-    kerbUp = up2; if (up2) { car.v = Math.min(car.v, 7.5); brushPeople(dt); }
+    kerbUp = up2; if (up2) { car.v = Math.min(car.v, 7.5); } brushPeople(dt);
     lift += ((up2 ? CURB : 0) - lift) * (1 - Math.exp(-dt * 16)); bumpY *= Math.exp(-dt * 9);
     player.position.set(car.x, car.y + lift + bumpY * Math.abs(Math.sin(elapsed * 30)), car.z); player.rotation.y = car.h; leanPivot.rotation.z = car.lean;
     leanPivot.rotation.x = THREE.MathUtils.lerp(leanPivot.rotation.x, brake && car.v > 1 ? 0.04 : -throttle * 0.02, 0.12);
     poseRider(dt);
     wheels.forEach(w => (w.wm.rotation.x += (car.v * dt) / w.r));
     tailMat.color.setScalar(brake && car.v > 0.3 ? 3.2 : 1 + env.lamps * 0.4);
-    if (car.y < 2) for (const id of lightNodes) {
-      const n = nodes[id];
-      if (Math.abs(n.x - car.x) > 5 || Math.abs(n.z - car.z) > 5 || id === lastLight) continue;
-      lastLight = id;
-      if (sp > 4 && lightState(Math.abs(fx0) > Math.abs(fz0) ? 0 : 1) === "r") { points = Math.max(0, points - 20); setToast(L.RED_LIGHT); audio?.horn(1); }
+    // Jumping the lights means crossing the stop line while it shows red.
+    if (car.y < 2) for (const a of armGrid.at(car.x, car.z)) {
+      if (!a.in || fx0 * a.dx + fz0 * a.dz < 0.7) continue;
+      const dx = a.x - car.x, dz = a.z - car.z, past = STOP - (dx * a.dx + dz * a.dz), side = dx * a.dz - dz * a.dx; // side: metres from the centre line, negative on the left half
+      if (past < 0 || past > 2.5 || Math.abs(side) > a.w / 2 || (a.out && side > 0) || lastLight === a) continue;
+      lastLight = a;
+      if (sp > 4 && lightState(a.g, a.id).s === "r") { points = Math.max(0, points - 20); setToast(L.RED_LIGHT); audio?.horn(1); }
     }
+    if (lastLight && Math.hypot(lastLight.x - car.x, lastLight.z - car.z) > 30) lastLight = null;
   }
 
   let kerbUp = false, lift = 0, bumpY = 0, protest = 0;
@@ -2879,7 +2865,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       if (Math.abs(dx) > 2.4 || Math.abs(dz) > 2.4) continue;
       const d = Math.hypot(dx, dz) || 0.01, ahead = (dx * Math.sin(car.h) + dz * Math.cos(car.h)) * Math.sign(car.v || 1);
       if (d < 2.2 && ahead > -0.3 && Math.abs(car.v) > 1) { p.ox += dx / d * dt * 2.2; p.oz += dz / d * dt * 2.2; }
-      if (d > 0.72 || Math.abs(car.v) < 0.6) continue;
+      // A hit means the bike itself touches a person who is really drawn there.
+      if (d > 0.5 || ahead < -0.1 || p.grow < 1 || p.fall || Math.abs(car.v) < 0.8) continue;
       const push = 0.5 + Math.abs(car.v) * 0.12; p.ox += dx / d * push; p.oz += dz / d * push; p.fall = 1; car.v *= 0.35;
       if (protest > 0) continue;
       protest = 2.6; points = Math.max(0, points - 15); audio?.thud();
@@ -2902,6 +2889,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     for (const l of aiCells.values()) l.length = 0;
     for (const b of ais) { const k = aiKey(b.pos.x, b.pos.z); let l = aiCells.get(k); if (!l) aiCells.set(k, (l = [])); l.push(b); }
     for (const a of ais) {
+      if (a.rest > 0) { a.rest -= dt; if (a.rest > 0) { a.pos.y = -999; a.g.visible = false; continue; } spawn(a, true); if (a.pos.y < -99) a.rest = 2; } // not on tour just now
       if (a.wps.length < 2) { const n = nextEdge(a); if (n < 0) { spawn(a, true); continue; } pushEdge(a, n); }
       const tgt = a.wps[0]; tmp.subVectors(tgt, a.base); const dist = tmp.length();
       // Reached, or already passed it (never turn around for a waypoint behind us).
@@ -2909,19 +2897,15 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       fwd.set(Math.sin(a.h), 0, Math.cos(a.h));
       let want = (SPEED[edges[a.edge].seg.k] ?? 7) * (a.kind === "bike" ? 1.2 : a.kind === "bandros" ? 0.75 : 1);
       const half = LENGTH[a.kind] / 2;
-      const gateSpeed=crossingLimit(a.pos.x,a.pos.z,a.h,half);
-      want=Math.min(want,crossingSpeed(a.pos.x,a.pos.z),gateSpeed);
-      const E = edges[a.edge], ap = a.wps.length >= 2 ? E.a : E.b;
-      if (lightNodes.has(ap)) {
-        const n = nodes[ap], d = Math.hypot(n.x - a.pos.x, n.z - a.pos.z);
-        const stop = nodeW[ap]/2 + 6.5 + half;
-        const ahead = (n.x-a.pos.x)*fwd.x + (n.z-a.pos.z)*fwd.z;
-        const signal = lightState(Math.abs(fwd.x)>Math.abs(fwd.z)?0:1);
-        if (ahead>stop-1 && d<stop+26 && signal!=="g") {
-          const remaining=Math.max(0,ahead-stop);
-          want=Math.min(want,remaining*1.5,Math.sqrt(16*remaining));
-          a.speed=Math.min(a.speed,remaining/Math.max(dt,.001));
-        }
+      const gateSpeed=railway.limit(a.pos.x,a.pos.z,a.h,half);
+      want=Math.min(want,railway.speed(a.pos.x,a.pos.z),gateSpeed);
+      for (const arm of a.pos.y < 2 ? armGrid.at(a.pos.x, a.pos.z) : []) {
+        if (!arm.in || fwd.x * arm.dx + fwd.z * arm.dz < 0.7) continue;
+        const dx = arm.x - a.pos.x, dz = arm.z - a.pos.z; if (Math.abs(dx * arm.dz - dz * arm.dx) > arm.w / 2 + 0.5) continue;
+        const remaining = dx * arm.dx + dz * arm.dz - STOP - 0.6 - half; if (remaining < -1.4 || remaining > 26) continue;
+        const st = lightState(arm.g, arm.id); if (st.s === "g" || (st.s === "y" && remaining < 5 && a.speed > 4)) continue;
+        want = Math.min(want, Math.max(0, remaining) * 1.5, Math.sqrt(16 * Math.max(0, remaining)));
+        a.speed = Math.min(a.speed, Math.max(0, remaining) / Math.max(dt, .001));
       }
       const check = (px: number, pz: number, r: number, otherHalf: number, crossing: boolean) => {
         const rx = px - a.pos.x, rz = pz - a.pos.z, ahead = rx * fwd.x + rz * fwd.z;
@@ -2957,7 +2941,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
         const patience = 3.5 - a.mood * 2;
         if (a.wait > patience && a.alarm <= 0) { a.alarm = 4 + (1 - a.mood) * 5; driverHorn(a, 0.45 + a.mood * 0.4); }
       } else a.wait = Math.max(0, a.wait - dt * 0.5);
-      if (a.wait > 1.6 - a.mood && ahead > -3 && a.kind !== "brt" && a.kind !== "bandros") {
+      if (a.wait > 1.6 - a.mood && ahead > -3 && a.kind !== "brt" && a.kind !== "bandros" && a.kind !== "persib") {
         // Overtake on whichever side has asphalt and no one else in it.
         const gapSide = (a.kind === "bike" ? 1.3 : 2.3);
         const lane = left + a.off; // the rider's place across the lane, measured from this driver's path
@@ -2977,7 +2961,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       a.speed = Math.min(a.speed,gateSpeed);
       a.stuck = a.speed < 0.2 ? a.stuck + dt : 0;
       const away = Math.hypot(a.pos.x - car.x, a.pos.z - car.z);
-      if (away > ACTIVE + 40 || (a.stuck > 25 && away > 80)) { spawn(a, true); continue; } // recycle far cars, clear rare gridlocks off-screen
+      if (away > ACTIVE + 40 || (a.stuck > 25 && away > 80)) { if (a.kind === "persib") a.rest = 50 + rand() * 70; else spawn(a, true); continue; } // recycle far cars, clear rare gridlocks off-screen
       a.base.addScaledVector(tmp.normalize(), Math.min(dist, a.speed * dt));
       a.h = lerpAngle(a.h, Math.atan2(tmp.x, tmp.z), 1 - Math.exp(-dt * 6));
       // Ease sideways only while rolling: a parked car can't slide.
@@ -2989,30 +2973,33 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
   }
 
   function stepWorld(dt: number, t: number) {
+    let n = 0, recolour = false;
     peds.forEach((p, k) => {
-      if (p.idle && (Math.abs(p.x - car.x) > 160 || Math.abs(p.z - car.z) > 160)) return; // far, standing still: keep last matrix
-      let x = p.x, z = p.z, ry: number, bob = 0;
-      if (!p.idle) {
-        if (k % 30 === frame % 30 && Math.hypot(p.x - car.x, p.z - car.z) > ACTIVE) {
-          // Move walkers that are far away to a pavement near the rider.
-          const s = segNear(car.x, car.z, 60, ACTIVE * 0.8, x => walkSet.has(x));
-          if (s) { p.s = s; p.d = rand() * s.len; if (p.side === s.mid) p.side *= -1; }
-        }
-        p.d += p.sp * dt;
-        if (p.d < 0 || p.d > p.s.len) { p.sp *= -1; p.d = Math.max(0, Math.min(p.s.len, p.d)); }
-        [x, z] = along(p.s, p.d, p.side, p.s.w / 2 + 1.6); p.x = x; p.z = z;
-        ry = Math.atan2(p.s.ux * Math.sign(p.sp), p.s.uz * Math.sign(p.sp));
-        bob = Math.abs(Math.sin(t * 9 + k)) * 0.05;
-      } else ry = Math.sin(t * 0.3 + k) * 1.5 + k;
+      const dx = p.x - car.x, dz = p.z - car.z;
+      if (k < POOL && (!p.s || Math.max(Math.abs(dx), Math.abs(dz)) > PED_VIEW)) { if (k % 6 === frame % 6) sendOut(p, started ? 18 : 4, PED_VIEW * 0.97, started); return; }
+      if (n >= P || Math.abs(dx) > PED_VIEW || Math.abs(dz) > PED_VIEW) return;
+      p.grow = Math.min(1, p.grow + dt * 2.5);
+      let ry = p.ry, swing = 0;
+      if (p.s) {
+        p.d += p.sp * dt; p.gait += Math.abs(p.sp) * dt * 4.6; swing = 1;
+        if (p.d < p.a || p.d > p.b) walkOn(p);
+        const s = p.s, past = segSolids.get(s)?.some(o => o.side === p.side && Math.abs(o.d - p.d) < o.r + 1.8);
+        p.off += ((past ? 0.42 : p.lane) - p.off) * (1 - Math.exp(-dt * 2.2));
+        [p.x, p.z] = along(s, p.d, p.side, s.w / 2 + p.off); ry = p.ry = lerpAngle(p.ry, Math.atan2(s.ux * Math.sign(p.sp), s.uz * Math.sign(p.sp)), 1 - Math.exp(-dt * 7));
+      } else ry += Math.sin(t * 0.3 + k) * 0.25;
       if (p.ox || p.oz || p.fall) { // stepping aside, or stumbling after a knock; they walk it off
-        const k = Math.exp(-dt * 0.55); p.ox *= k; p.oz *= k; p.fall = Math.max(0, p.fall - dt * 0.7); if (Math.abs(p.ox) + Math.abs(p.oz) < 0.02) p.ox = p.oz = 0;
-        ry = p.fall ? Math.atan2(car.x - x - p.ox, car.z - z - p.oz) : ry;
+        const e = Math.exp(-dt * 0.55); p.ox *= e; p.oz *= e; p.fall = Math.max(0, p.fall - dt * 0.7); if (Math.abs(p.ox) + Math.abs(p.oz) < 0.02) p.ox = p.oz = 0;
+        ry = p.fall ? Math.atan2(car.x - p.x - p.ox, car.z - p.z - p.oz) : ry;
       }
-      m4.compose(v3.set(x + p.ox, bob + CURB, z + p.oz), q.setFromAxisAngle(up, ry), one);
+      const h = height[k] * p.grow;
+      m4.compose(v3.set(p.x + p.ox, CURB + Math.abs(Math.cos(p.gait)) * 0.03 * swing, p.z + p.oz), q.setFromAxisAngle(up, ry), sc3.set(h, h, h));
       if (p.fall) m4.multiply(tilt.makeRotationX(-Math.sin(p.fall * Math.PI) * 0.75));
-      pedLegs.setMatrixAt(k, m4); pedBody.setMatrixAt(k, m4); pedHead.setMatrixAt(k, m4); pedHair.setMatrixAt(k, m4);
+      pedLegs.setMatrixAt(n, m4); gaitAttr.setXY(n, p.gait, swing);
+      if (drawn[n] !== k) { drawn[n] = k; recolour = true; const [a, b, c] = look3[k]; pedBody.setColorAt(n, a); pedHead.setColorAt(n, b); pedHair.setColorAt(n, c); }
+      n++;
     });
-    for (const m of [pedLegs, pedBody, pedHead, pedHair]) m.instanceMatrix.needsUpdate = true;
+    for (const m of [pedLegs, pedBody, pedHead, pedHair]) { m.count = n; if (recolour && m.instanceColor) m.instanceColor.needsUpdate = true; }
+    pedLegs.instanceMatrix.needsUpdate = gaitAttr.needsUpdate = true;
     for (const g of ghosts) {
       const m = g.mesh!; if (!m.visible) continue;
       const dx = car.x - g.x, dz = car.z - g.z, d = Math.hypot(dx, dz), turn = d < 14 ? Math.atan2(dx, dz) : g.ry;
@@ -3100,8 +3087,8 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     if (frozen) return;
     elapsed += dt; bump -= dt;
     if (!calm) wind.value=elapsed*1.35;
-    moveTrain(elapsed);
-    updateLights();
+    const bell = railway.step(elapsed, dt, car.x, car.z); bellTimer -= dt; if (bell > 0 && bellTimer <= 0) { bellTimer = 0.55; audio?.bell(bell); }
+    updateLights(); if (frame % 15 === 0) updateBoards();
     if (frame % 20 === 0) { refreshTrees(); updateTiles(); if (started) stampHere(); }
     if (!pumpRoads(mobile ? 2 : 3)) pumpTiles(mobile ? 3 : 4);
     if (started) {
@@ -3233,7 +3220,7 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
     horn() { honk(); },
     setSteer(g) { steerGain = THREE.MathUtils.clamp(g, 0.35, 1); },
     setSound(on) { soundOn = on; audio?.setOn(on && !paused); },
-    setHold(h) { mapHold = h; last = performance.now(); keys.clear(); },
+    setHold(h) { mapHold = h; if (h) recentre = true; last = performance.now(); keys.clear(); },
     resolveCrash(i) {
       if (!crash) return;
       const op = L.CRASH_OPTIONS[i] ?? L.CRASH_OPTIONS[2];
@@ -3243,46 +3230,34 @@ export async function createDrive(o: Opts): Promise<DriveApi> {
       crash = null; o.onCrash(null); last = performance.now(); keys.clear(); bump = 2.5;
     },
     mapView(factor,x,y,dx,dy) {
-      const next=THREE.MathUtils.clamp(zoom*factor,1,16);
-      const shift=(position:number,anchor:number,delta:number) => {
-        const limit=(next-1)/2;
-        return THREE.MathUtils.clamp(position*next/zoom+(anchor-.5)*(1-next/zoom)+delta,-limit,limit);
-      };
-      mapLeft=shift(mapLeft,x,dx);
-      mapTop=shift(mapTop,y,dy);
+      // Keep the point under the cursor where it is; fitMap clamps to the edges.
+      const next = THREE.MathUtils.clamp(factor ? zoom * factor : 1, 1, 24), k = next / zoom;
+      mapLeft = factor ? (x - 0.5) * (1 - k) + mapLeft * k + dx : 0; mapTop = factor ? (y - 0.5) * (1 - k) + mapTop * k + dy : 0;
       zoom=next;
     },
     drawMap(c) {
-      const g = c.getContext("2d")!, { sc, ox, oy } = fitMap(c), u = c.width / 600;
-      g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#101319"; g.fillRect(0, 0, c.width, c.height);
-      g.setTransform(sc, 0, 0, sc, ox, oy); g.drawImage(mapBase, 0, 0); strokeRoute(g, 5 / sc);
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      const S = (x: number, z: number): XZ => [ox + (x + MX) * MAPK * sc, oy + (z + MZ) * MAPK * sc];
-      g.font = `700 ${Math.max(11, 13 * u)}px system-ui, sans-serif`; g.textAlign = "center"; g.lineJoin = "round";
-      missions.forEach((ms, k) => {
-        const [x, y] = S(ms.pos.x, ms.pos.z);
-        g.fillStyle = k === mission ? "#ff8a2a" : "#f5f3ee"; g.beginPath(); g.arc(x, y, (k === mission ? 7 : 4.5) * u, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = "rgba(10,12,18,.9)"; g.lineWidth = 4 * u; g.strokeText(ms.place, x, y - 10 * u); g.fillText(ms.place, x, y - 10 * u);
-      });
-      for (const sight of sights) {
-        const [x,y]=S(sight.x,sight.z);
-        g.fillStyle="#ffb869";
-        g.fillRect(x-3,y-3,6,6);
-        if(zoom<3 || (zoom<9 && (sight.name==="LASWI" || sight.name==="Pelajar Pejuang"))) continue;
-        g.strokeStyle="#111720";g.lineWidth=4;
-        g.strokeText(sight.name,x,y+17);
-        g.fillText(sight.name,x,y+17);
-      }
-      if (waypoint) {
-        const [x, y] = S(waypoint.x, waypoint.z), r = 16 * u, ph = (performance.now() / 900) % 1;
-        g.strokeStyle = `rgba(230,57,70,${1 - ph})`; g.lineWidth = 4 * u; g.beginPath(); g.arc(x, y, r * (0.6 + ph * 2.2), 0, Math.PI * 2); g.stroke();
-        pin(g, x, y, "#e63946", r);
-      }
-      const [px, py] = S(car.x, car.z);
-      g.translate(px, py); g.rotate(-car.h + Math.PI); g.scale(u, u);
-      g.fillStyle = "#ffffff"; g.strokeStyle = "#111"; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(0, -14); g.lineTo(10, 11); g.lineTo(0, 6); g.lineTo(-10, 11); g.closePath(); g.fill(); g.stroke();
-      g.setTransform(1, 0, 0, 1, 0, 0);
+      const g = c.getContext("2d")!, { sc, ox, oy } = fitMap(c), d = c.width / (c.clientWidth || c.width), key = [c.width, c.height, sc, ox, oy].map(Math.round).join() + sc.toFixed(4);
+      // While the view is moving on a phone, stretch the last sheet; redraw it sharp as soon as it rests.
+      if (key === sheetKey) sheetIdle = 0; else if (!mobile || !sheetKey || ++sheetIdle > 4) { drawSheet(c.width, c.height, sc, ox, oy, d); sheetKey = key; sheetIdle = 0; sheetAt = { sc, ox, oy }; }
+      const f = sc / sheetAt.sc; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#eef0ea"; g.fillRect(0, 0, c.width, c.height); g.drawImage(sheet, ox - sheetAt.ox * f, oy - sheetAt.oy * f, sheet.width * f, sheet.height * f);
+      g.setTransform(sc, 0, 0, sc, ox, oy); strokeRoute(g, 5 * d / sc); g.setTransform(1, 0, 0, 1, 0, 0);
+      const S = (x: number, z: number): XZ => [ox + (x + MX) * MAPK * sc, oy + (z + MZ) * MAPK * sc], pulse = (performance.now() / 900) % 1, goal = missions[mission];
+      if (goal) { const [x, y] = S(goal.pos.x, goal.pos.z); g.strokeStyle = `rgba(232,106,16,${1 - pulse})`; g.lineWidth = 3 * d; g.beginPath(); g.arc(x, y, (8 + pulse * 18) * d, 0, 7); g.stroke(); pin(g, x, y, "#e86a10", 10 * d); }
+      if (waypoint) { const [x, y] = S(waypoint.x, waypoint.z); g.strokeStyle = `rgba(230,57,70,${1 - pulse})`; g.lineWidth = 3 * d; g.beginPath(); g.arc(x, y, (8 + pulse * 22) * d, 0, 7); g.stroke(); pin(g, x, y, "#e63946", 11 * d); }
+      const [px, py] = S(car.x, car.z); g.fillStyle = "rgba(30,123,255,.2)"; g.beginPath(); g.arc(px, py, 20 * d, 0, 7); g.fill();
+      g.translate(px, py); g.rotate(-car.h + Math.PI); g.scale(d * 0.95, d * 0.95); g.fillStyle = "#1e7bff"; g.strokeStyle = "#ffffff"; g.lineWidth = 2.6; g.lineJoin = "round";
+      g.beginPath(); g.moveTo(0, -14); g.lineTo(10, 11); g.lineTo(0, 6); g.lineTo(-10, 11); g.closePath(); g.fill(); g.stroke(); g.setTransform(1, 0, 0, 1, 0, 0);
+    },
+    spawnAt() {
+      if (!waypoint) return false;
+      const { x, z, y } = waypoint, sg = nearestSegWhere(x, z, k => CAR_ROADS.has(k.k) || k.k === "living_street", y > 0.5 ? flySegs : segs); if (!sg) return false;
+      const at = segDist(x, z, sg), one = data.roads[sg.road]?.o ?? 0, dir = one < 0 ? -1 : 1, ux = sg.ux * dir, uz = sg.uz * dir, off = roadOneway(sg) || sg.w < 5 ? 0 : sg.w / 4;
+      setFoot(false); settle = Math.max(settle, 1);
+      Object.assign(car, { x: at.px + uz * off, z: at.pz - ux * off, y: sg.ya === undefined ? 0 : heightOn(sg, at.t), h: Math.atan2(ux, uz), v: 0, steer: 0, lean: 0 }); car.camH = car.h;
+      for (const a of ais) if (Math.hypot(a.pos.x - car.x, a.pos.z - car.z) < 16) spawn(a, true);
+      arriveHere();
+      blocked = stall = 0; lastLight = null; bump = 1; waypoint = null; combo = 1; missionStart = Math.min(missionStart, elapsed - 600); // no three-star time for a shortcut
+      updateRoute(); setToast(L.SPAWNED); audio?.chime(); return true;
     },
     mapClick(c, px, py) {
       const { sc, ox, oy } = fitMap(c), x = (px - ox) / sc / MAPK - MX, z = (py - oy) / sc / MAPK - MZ;

@@ -7,9 +7,9 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
  * Each vehicle is a bevelled side silhouette with its livery projected from one painted atlas, so it costs a
  * single draw call. Local frame: +z forward, +y up, +x the kerb side (traffic keeps left).
  */
-export type Kind = "hatch" | "mpv" | "angkot" | "truck" | "bike" | "brt" | "bandros";
-export const LENGTH: Record<Kind, number> = { bike: 1.9, hatch: 3.8, mpv: 4.4, angkot: 4.0, truck: 5.2, brt: 8.7, bandros: 7.6 };
-export const RADIUS: Record<Kind, number> = { bike: 0.7, hatch: 1.6, mpv: 1.7, angkot: 1.6, truck: 2.2, brt: 2.8, bandros: 2.6 };
+export type Kind = "hatch" | "mpv" | "angkot" | "truck" | "bike" | "brt" | "bandros" | "persib";
+export const LENGTH: Record<Kind, number> = { bike: 1.9, hatch: 3.8, mpv: 4.4, angkot: 4.0, truck: 5.2, brt: 8.7, bandros: 7.6, persib: 11 };
+export const RADIUS: Record<Kind, number> = { bike: 0.7, hatch: 1.6, mpv: 1.7, angkot: 1.6, truck: 2.2, brt: 2.8, bandros: 2.6, persib: 2.9 };
 
 type P2 = [number, number];
 type Pen = {
@@ -38,7 +38,7 @@ function pane(p: Pen, pts: P2[], night = "#3a3019") {
   p.poly(SHEEN, [[x0 + w * 0.15, y0], [x0 + w * 0.4, y0], [x0 + w * 0.62, y1], [x0 + w * 0.37, y1]]); g.restore();
 }
 const box2 = (x0: number, y0: number, x1: number, y1: number): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-const plate = (p: Pen, y: number, s: string) => { p.rect("#f2c218", 0 - 0.24, y - 0.08, 0.48, 0.16); p.text(s, "#151515", 0, y, 0.11); };
+const plate = (p: Pen, y: number, s: string) => { p.rect("#f2c218", 0 - 0.24, y - 0.08, 0.48, 0.16); p.text(s, "#151515", 0, y, 0.11, { max: 0.44 }); };
 const lamps = (p: Pen, c: string, x: number, y: number, rx: number, ry: number) => { for (const s of [-1, 1]) { if (!p.glow) p.disc("#55595c", s * x, y, rx * 1.15, ry * 1.2); p.disc(c, s * x, y, rx, ry); } };
 
 // ---------- Metro Jabar Trans ----------
@@ -195,8 +195,73 @@ function carDesign(paint: string, mpv: boolean): Design {
   };
 }
 
+// ---------- the Persib team coach (Hino RN, Laksana Legacy SR2) ----------
+const PSB = { blue: "#1238c8", deep: "#0b2794", yellow: "#ffd21c" };
+/** The club's shield: yellow head with the name, a green mountain, a dark battlement and the river. */
+function shield(p: Pen, x: number, y: number, h: number) {
+  const w = h * 0.4, at = (pts: P2[]): P2[] => pts.map(([a, b]) => [x + a * w, y + b * h]), { g } = p; if (p.glow) return;
+  const rim = (k: number): P2[] => at([[-k, 0.5 * k], [k, 0.5 * k], [k, -0.12], [k * 0.72, -0.34 * k], [0, -0.52 * k], [-k * 0.72, -0.34 * k], [-k, -0.12]]);
+  p.poly("#ffffff", rim(1.08)); p.poly(PSB.deep, rim(1)); const inner = rim(0.9); p.poly("#1f57e0", inner);
+  g.save(); g.beginPath(); inner.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.clip();
+  p.rect(PSB.yellow, x - w, y + h * 0.2, w * 2, h * 0.3); p.rect("#bfe0f5", x - w, y + h * 0.02, w * 2, h * 0.18); p.poly("#1f8f43", at([[-1, 0.02], [-0.45, 0.17], [-0.1, 0.08], [0.35, 0.19], [1, 0.02]]));
+  p.rect("#15171b", x - w, y - h * 0.08, w * 2, h * 0.1); for (let i = 0; i < 5; i++) p.rect("#15171b", x - w * 0.95 + i * w * 0.42, y + h * 0.02, w * 0.22, h * 0.045);
+  for (const k of [-0.2, -0.32]) p.line("#ffffff", h * 0.035, at([[-1, k], [-0.5, k + 0.04], [0, k], [0.5, k + 0.04], [1, k]])); g.restore();
+  p.text("PERSIB", PSB.deep, x, y + h * 0.35, h * 0.14, { max: w * 1.6 }); p.text("1933", "#ffffff", x, y - h * 0.41, h * 0.08);
+  for (const s of [-1, 1]) { const r = h * 0.1, cx = x + s * w * 0.5, cy = y + h * 0.66; p.poly(PSB.yellow, Array.from({ length: 10 }, (_, i) => [cx + Math.sin(i * Math.PI / 5) * r * (i % 2 ? 0.42 : 1), cy + Math.cos(i * Math.PI / 5) * r * (i % 2 ? 0.42 : 1)] as P2)); }
+}
+function persib(): Design {
+  const nose = 5.45, tail = -5.45;
+  return {
+    width: 2.45, height: 3.55, bevel: 0.16, belt: 1.6, taper: 0.03, roof: PSB.blue, rim: "#d7dadd", wheels: [[3.15, 0.5], [-2.95, 0.5]],
+    profile: [[tail, 0.42], [5.3, 0.4], [nose, 0.75], [5.44, 1.5], [5.2, 2.75], [4.9, 3.3], [4.5, 3.5], [-5.1, 3.5], [tail, 3.2]],
+    extras: [[1.5, 0.18, 2.6, 0, 3.56, -1.4, "roof"], [0.14, 0.62, 0.2, 1.34, 2.3, 5.5, "roof"], [0.14, 0.62, 0.2, -1.34, 2.3, 5.5, "roof"], [0.1, 0.1, 0.5, 1.3, 2.62, 5.3, "roof"], [0.1, 0.1, 0.5, -1.3, 2.62, 5.3, "roof"]],
+    side(p, kerb) {
+      const { glow } = p; p.rect(glow ? "#000" : PSB.blue, -6, 0, 12, 3.8);
+      if (!glow) { p.rect(PSB.deep, -6, 0, 12, 0.62); p.poly("#0a0d12", [[-4.95, 1.72], [3.6, 1.72], [5.3, 1.5], [5.12, 2.7], [4.75, 2.98], [-4.95, 2.98]]); }
+      for (let z = -4.85; z < 3; z += 1.3) pane(p, box2(z, 1.8, z + 1.22, 2.9), "#2b2412");
+      pane(p, [[3.95, 1.68], [5.16, 1.6], [5.02, 2.62], [4.72, 2.88], [3.95, 2.88]], "#2b2412");
+      if (kerb) { if (!glow) p.rect("#0a0d12", 3.72, 0.55, 0.98, 2.35); pane(p, box2(3.8, 0.66, 4.62, 2.82), "#2b2412"); }
+      if (glow) { p.disc(RED, -5.35, 1.2, 0.05, 0.22); return; }
+      p.poly("#ffffff", [[3.55, 3.1], [3.78, 3.1], [3.3, 1.72], [3.62, 0.62], [3.42, 0.62], [3.0, 1.74]]); // the white flash behind the cab
+      shield(p, kerb ? 2.25 : 4.35, 1.12, 0.92); p.text("PERSIB", "#ffffff", kerb ? -0.75 : -0.35, 1.2, 0.72, { max: 3.9 });
+      p.rect("#d8281f", -4.5, 2.52, 0.5, 0.15); p.rect("#ffffff", -4.5, 2.37, 0.5, 0.15); p.text("MAUNG BANDUNG", "#ffffff", -3.9, 3.2, 0.17, { max: 1.9 });
+      for (const z of [-4.3, -1.7, 1.4]) p.line("rgba(4,14,70,.45)", 0.014, [[z, 0.6], [z, 1.68]]);
+    },
+    front(p) {
+      if (p.glow) p.rect("#000", -1.4, 0, 2.8, 3.8); else { p.rect(PSB.blue, -1.4, 0, 2.8, 3.8); p.rect(PSB.deep, -1.4, 0, 2.8, 0.55); p.poly("#07090c", [[-1.16, 1.42], [1.16, 1.42], [1.1, 3.34], [-1.1, 3.34]]); }
+      pane(p, [[-1.08, 1.5], [1.08, 1.5], [1.05, 2.56], [-1.05, 2.56]], "#2a2414"); pane(p, [[-1.03, 2.84], [1.03, 2.84], [1.0, 3.28], [-1.0, 3.28]], "#2a2414");
+      p.rect(PSB.blue, -1.08, 2.58, 2.16, 0.24); p.text("PERSIB", "#ffffff", 0, 2.7, 0.2); if (!p.glow) { p.line("#07090c", 0.03, [[-0.7, 1.46], [0.05, 1.8]]); p.line("#07090c", 0.03, [[0.2, 1.46], [0.9, 1.8]]); shield(p, 0, 1.0, 0.56); p.rect("#10131a", -0.72, 0.56, 1.44, 0.1); }
+      lamps(p, LAMP, 0.9, 0.92, 0.24, 0.1); lamps(p, AMBER, 1.08, 0.74, 0.08, 0.05); if (!p.glow) plate(p, 0.44, "D 7063 AS");
+    },
+    back(p) {
+      if (!p.glow) { p.rect(PSB.blue, -1.4, 0, 2.8, 3.8); p.rect(PSB.deep, -1.4, 0, 2.8, 0.62); } else p.rect("#000", -1.4, 0, 2.8, 3.8);
+      pane(p, box2(-0.95, 2.35, 0.95, 3.05)); p.text("PERSIB", "#ffffff", 0, 2.1, 0.34); if (!p.glow) { shield(p, 0, 1.4, 0.72); for (let i = 0; i < 4; i++) p.rect(PSB.deep, -0.6, 0.72 + i * 0.07, 1.2, 0.03); plate(p, 0.5, "D 7063 AS"); }
+      for (const s of [-1, 1]) { p.rect(RED, s * 1.05 - 0.07, 1.1, 0.14, 0.46); p.rect(AMBER, s * 1.05 - 0.07, 0.92, 0.14, 0.14); }
+    },
+  };
+}
+
 // ---------- light truck ----------
-function truck(cab: string, bed: string): Design {
+/** Tailgate paintings in the truck-art tradition, with our own jokes. Canvas is 1.86 x 1.5 m from y = 0.95. */
+type Art = { say: string; sub: string; paint(p: Pen): void };
+const sky = (p: Pen, a: string, b: string, c: string) => { p.rect(a, -1, 1.95, 2, 0.55); p.rect(b, -1, 1.6, 2, 0.36); p.rect(c, -1, 0.9, 2, 0.72); };
+const TRUCK_ART: Art[] = [
+  { say: "PULANG MALU", sub: "TEU PULANG SONO", paint(p) { // sunset over the paddies
+    sky(p, "#f2762e", "#f9b23c", "#2f7d46"); p.disc("#fff0a8", 0.3, 1.78, 0.2); p.poly("#3b3f7a", [[-1, 1.6], [-0.45, 2.1], [-0.3, 2.02], [0.1, 1.6]]); p.poly("#54589a", [[-0.2, 1.6], [0.45, 1.98], [1, 1.6]]); p.poly("#ffffff", [[-0.56, 2.0], [-0.45, 2.1], [-0.33, 2.04], [-0.43, 1.98]]);
+    for (let i = 0; i < 5; i++) p.line(i % 2 ? "#8cc63f" : "#d3de4a", 0.05, [[-1, 1.5 - i * 0.1], [-0.2, 1.46 - i * 0.1], [1, 1.52 - i * 0.1]]); p.line("#6b4a2c", 0.05, [[-0.72, 1.3], [-0.66, 1.85]]); for (const a of [0.3, 0.9, 1.6, 2.3, 2.9]) p.line("#1f5c2e", 0.05, [[-0.66, 1.85], [-0.66 + Math.cos(a) * 0.26, 1.85 + Math.sin(a) * 0.16]]); } },
+  { say: "UCING GARONG", sub: "TOS INSAF, PERCANTEN WÉH", paint(p) { // a tomcat in dark glasses
+    sky(p, "#7c3fb0", "#9a56c8", "#7c3fb0"); for (let i = 0; i < 12; i++) { const a = i * 0.524; p.poly("#a869d6", [[0, 1.75], [Math.cos(a) * 1.4, 1.75 + Math.sin(a) * 1.4], [Math.cos(a + 0.2) * 1.4, 1.75 + Math.sin(a + 0.2) * 1.4]]); }
+    for (const s of [-1, 1]) { p.poly("#f09a2c", [[s * 0.4, 1.85], [s * 0.36, 2.34], [s * 0.1, 2.12]]); p.poly("#f7c9b0", [[s * 0.34, 1.98], [s * 0.32, 2.22], [s * 0.18, 2.1]]); } p.disc("#f09a2c", 0, 1.76, 0.45, 0.4); p.disc("#fff3de", 0, 1.6, 0.23, 0.16); p.disc("#d9567a", 0, 1.69, 0.05, 0.035); for (const s of [-1, 1]) { p.disc("#121316", s * 0.19, 1.84, 0.17, 0.11); p.line("#6fa7d8", 0.02, [[s * 0.19 - 0.08, 1.88], [s * 0.19 + 0.02, 1.9]]); for (const k of [-0.05, 0.03]) p.line("#ffffff", 0.014, [[s * 0.14, 1.62], [s * 0.6, 1.62 + k]]); } p.line("#121316", 0.04, [[-0.05, 1.86], [0.05, 1.86]]); } },
+  { say: "DITINGGALKEUN", sub: "PAS SAYANG-SAYANGNA", paint(p) { // a broken heart in the rain
+    sky(p, "#17325e", "#1f437a", "#17325e"); for (let i = 0; i < 26; i++) { const x = -0.95 + (i * 0.37) % 1.9, y = 1.2 + (i * 0.53) % 1.2; p.line("#7fb0e6", 0.012, [[x, y], [x - 0.04, y - 0.13]]); } for (const s of [-1, 1]) { p.disc("#e3203c", s * 0.2, 1.9, 0.24); p.poly("#e3203c", [[0, 1.94], [s * 0.42, 1.82], [0, 1.34]]); } p.disc("#ff8fa0", -0.28, 1.97, 0.07, 0.05); p.line("#17325e", 0.05, [[0.02, 2.08], [-0.08, 1.88], [0.08, 1.72], [-0.05, 1.56], [0.0, 1.32]]); } },
+  { say: "MAUNG LAPAR", sub: "ULAH DIKLAKSON", paint(p) { // a roaring tiger
+    sky(p, "#0f6b46", "#148a58", "#0f6b46"); for (let i = 0; i < 9; i++) p.poly(i % 2 ? "#0b5537" : "#1fa56b", [[-1 + i * 0.25, 1.2], [-0.95 + i * 0.25, 2.45], [-0.86 + i * 0.25, 1.2]]); for (const s of [-1, 1]) { p.disc("#e8862a", s * 0.34, 2.1, 0.13); p.disc("#33231a", s * 0.34, 2.1, 0.07); } p.disc("#ef9430", 0, 1.78, 0.46, 0.42); for (const s of [-1, 1]) { p.disc("#fff3df", s * 0.14, 1.66, 0.17, 0.13); p.disc("#fff6b0", s * 0.18, 1.92, 0.09, 0.07); p.disc("#15120e", s * 0.17, 1.92, 0.035, 0.05); for (const k of [0, 1, 2]) p.line("#1d1712", 0.045, [[s * 0.45, 1.95 - k * 0.14], [s * 0.3, 1.9 - k * 0.13]]); } p.line("#1d1712", 0.05, [[0, 2.17], [0, 2.02]]); p.disc("#7c1420", 0, 1.5, 0.17, 0.13); for (const s of [-1, 1]) p.poly("#ffffff", [[s * 0.14, 1.6], [s * 0.05, 1.6], [s * 0.1, 1.46]]); p.disc("#33231a", 0, 1.77, 0.07, 0.05); } },
+  { say: "CINTA DITOLAK", sub: "BASO BERTINDAK", paint(p) { // a steaming bowl of meatballs
+    sky(p, "#ffcf33", "#ffc21a", "#f2a90c"); for (let i = 0; i < 16; i++) { const a = i * 0.393; p.poly("#ffe27a", [[0, 1.7], [Math.cos(a) * 1.5, 1.7 + Math.sin(a) * 1.5], [Math.cos(a + 0.16) * 1.5, 1.7 + Math.sin(a + 0.16) * 1.5]]); } p.disc("#f7f5ee", 0, 1.72, 0.56, 0.14); p.disc("#c98440", 0, 1.73, 0.48, 0.1); for (const [x, y, r] of [[-0.24, 1.8, 0.14], [0.05, 1.83, 0.17], [0.3, 1.79, 0.13]]) { p.disc("#7d5136", x, y, r); p.disc("#a8775a", x - 0.04, y + 0.05, r * 0.35); } p.poly("#f7f5ee", [[-0.56, 1.7], [0.56, 1.7], [0.3, 1.33], [-0.3, 1.33]]); p.disc("#d8281f", 0, 1.5, 0.14, 0.1); p.line("#2f9e44", 0.03, [[-0.42, 1.78], [-0.3, 1.84]]); for (const x of [-0.2, 0.05, 0.3]) p.line("#ffffff", 0.03, [[x, 2.05], [x + 0.06, 2.14], [x - 0.02, 2.23], [x + 0.05, 2.33]]); } },
+  { say: "KALEM BOS", sub: "NU PENTING NEPI", paint(p) { // a tortoise with a rocket on its back
+    sky(p, "#1aa7d8", "#57c4e8", "#e3c05a"); p.disc("#ffffff", -0.55, 2.2, 0.2, 0.08); p.disc("#ffffff", 0.55, 2.3, 0.18, 0.07); for (const x of [-0.25, 0.22]) p.disc("#4b8f3c", x, 1.36, 0.09, 0.13); p.disc("#4b8f3c", 0.48, 1.62, 0.15, 0.13); p.disc("#14201a", 0.54, 1.66, 0.025); p.line("#14201a", 0.02, [[0.5, 1.56], [0.6, 1.58]]); p.disc("#8a5a2c", 0, 1.56, 0.42, 0.27); p.rect("#e3c05a", -0.5, 1.22, 0.9, 0.16); for (const x of [-0.2, 0.02, 0.24]) p.disc("#c08a45", x, 1.6, 0.085, 0.1); p.rect("#e8eaec", -0.38, 1.84, 0.58, 0.2); p.poly("#d8281f", [[0.2, 1.82], [0.2, 2.06], [0.42, 1.94]]); p.poly("#d8281f", [[-0.38, 2.04], [-0.5, 2.18], [-0.24, 2.04]]); p.poly("#ff8a1e", [[-0.38, 1.86], [-0.38, 2.02], [-0.86, 1.94]]); p.poly("#ffe14a", [[-0.38, 1.89], [-0.38, 1.99], [-0.62, 1.94]]); } },
+];
+function truck(cab: string, bed: string, art: Art): Design {
   return {
     width: 1.86, height: 2.55, bevel: 0.05, belt: 1.3, taper: 0.03, roof: cab, rim: "#8d9294", wheels: [[1.7, 0.4], [-1.45, 0.4]],
     profile: [[-2.58, 0.52], [2.45, 0.42], [2.58, 0.62], [2.55, 1.1], [2.16, 2.0], [1.98, 2.08], [1.12, 2.08], [1.08, 0.98], [0.94, 0.98], [0.94, 2.5], [-2.58, 2.5]],
@@ -213,7 +278,10 @@ function truck(cab: string, bed: string): Design {
       pane(p, [[-0.82, 1.2], [0.82, 1.2], [0.76, 1.92], [-0.76, 1.92]], "#1d1a10"); for (const s of [-1, 1]) { p.rect(LAMP, s * 0.68 - 0.12, 0.74, 0.24, 0.16); p.disc(AMBER, s * 0.86, 0.95, 0.05, 0.05); }
     },
     back(p) {
-      if (!p.glow) { p.rect(bed, -1.1, 0, 2.2, 1.95); p.rect("#3c4a3a", -1.1, 1.92, 2.2, 0.8); p.rect("#1c1e20", -1.1, 0.3, 2.2, 0.6); p.rect("rgba(0,0,0,.3)", -0.85, 1.38, 1.7, 0.05); p.text("DOA IBU", "#ffd51f", 0, 1.6, 0.26); plate(p, 0.72, "D 8823 CV"); } else p.rect("#000", -1.1, 0, 2.2, 3);
+      if (!p.glow) {
+        art.paint(p); p.rect("#1c1e20", -1.1, 0, 2.2, 0.92); p.rect(bed, -1.1, 0.9, 2.2, 0.36); p.rect(bed, -1.1, 2.4, 2.2, 0.3); for (const s of [-1, 1]) p.rect(bed, s * 0.93 - 0.06, 0.9, 0.12, 1.7);
+        for (const y of [1.27, 2.4]) p.line("#ffd51f", 0.022, [[-0.87, y], [0.87, y]]); p.text(art.say, "#ffe34a", 0, 2.24, 0.2, { max: 1.66, outline: "#1a1206" }); p.text(art.sub, "#ffffff", 0, 1.07, 0.15, { max: 1.66, outline: "#1a1206" }); plate(p, 0.72, "D 8823 CV");
+      } else p.rect("#000", -1.1, 0, 2.2, 3);
       for (const s of [-1, 1]) p.rect(RED, s * 0.75 - 0.11, 0.6, 0.22, 0.13);
     },
   };
@@ -360,7 +428,8 @@ export function createFleet(mobile: boolean, patch: (m: THREE.Material) => void)
     bandros: ([["#1f86c9", "#14598c"], ["#c9252b", "#8a161c"], ["#8d6fc4", "#5f4694"], ["#e8c22e", "#b08a12"], ["#2fa79b", "#1c716a"]] as P2s).map(([a, b]) => make(bandros(a, b), 150)),
     angkot: [angkot("#0e7a49", "#f2b21c", "#f5f5f0", "ST. HALL - DAGO"), angkot("#0e7a49", "#eceee9", "#0e7a49", "ABDUL MUIS - DAGO"), angkot("#0f6f45", "#58a9dc", "#f2c21c", "CISITU - TEGALLEGA"), angkot("#14804c", "#14804c", "#ee7b22", "KALAPA - LEDENG"), angkot("#0e7a49", "#b4d46a", "#0e7a49", "CICAHEUM - LEDENG"), angkot("#1f45c4", "#f5f7f8", "#3fae49", "FEEDER METRO JABAR TRANS")].map(d => make(d, 190)),
     mpv: PAINTS.slice(0, 6).map(c => make(carDesign(c, true), 170)), hatch: [PAINTS[4], PAINTS[0], PAINTS[6], "#e0a21a", PAINTS[3]].map(c => make(carDesign(c, false), 170)),
-    truck: [make(truck("#e2a81c", "#2c6e4f"), 140), make(truck("#e9ebeb", "#2b5fa3"), 140), make(truck("#c23b2b", "#8a5a33"), 140)],
+    persib: [make(persib(), mobile ? 150 : 165)],
+    truck: ([["#e2a81c", "#2c6e4f"], ["#e9ebeb", "#2b5fa3"], ["#c23b2b", "#8a5a33"], ["#2f6fb8", "#a3302a"], ["#3a8f5c", "#c98a1c"], ["#e9ebeb", "#4a3f8f"]] as P2s).map(([a, b], i) => make(truck(a, b, TRUCK_ART[i]), 165)),
     bike: looks.map(l => ({ geometry: scooter(l), material: bikeMat })),
   };
   return {

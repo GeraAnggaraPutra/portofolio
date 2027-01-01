@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { DAGO, DECK, isFlyover, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, tidyDividedRoads } from "../src/lib/drive-city.ts";
+import { DAGO, DECK, isFlyover, oppositeFinder, overlaps, plotsAlong, raiseFlyovers, signalArms, streetRuns, tidyDividedRoads } from "../src/lib/drive-city.ts";
 import { fare, parseSave, rankOf } from "../src/lib/drive-progress.ts";
 
 const roads = JSON.parse(fs.readFileSync(new URL("../public/drive/bandung.json", import.meta.url))).roads;
@@ -47,4 +47,19 @@ test("fares reward speed and clean riding; a damaged save is ignored", () => {
   assert.ok(fare(1000, 60, 1).gain > fare(1000, 400, 1).gain); assert.ok(fare(1000, 60, 5).gain > fare(1000, 60, 1).gain);
   assert.equal(parseSave("{oops").points, 0); assert.equal(parseSave('{"points":-5,"xp":"x","paint":9,"stamps":[1,"a","a"]}').paint, 0);
   assert.deepEqual(parseSave('{"stamps":[1,"a","a"]}').stamps, ["a"]); assert.equal(rankOf(2600), 2);
+});
+
+test("pavements run on past alleys: a big street is a few long runs, not stubs", () => {
+  const big = r => /^(primary|secondary|tertiary)$/.test(r.k) && !isFlyover(r), runs = streetRuns(roads, big).filter(r => r.way.n === "Jalan Asia Afrika");
+  const length = r => r.p.slice(1).reduce((t, [x, z], i) => t + Math.hypot(x - r.p[i][0], z - r.p[i][1]), 0), total = runs.reduce((t, r) => t + length(r), 0);
+  const ways = roads.filter(r => r.n === "Jalan Asia Afrika" && big(r)).reduce((t, r) => t + length(r), 0);
+  assert.ok(Math.abs(total - ways) < 1, "every metre is covered exactly once"); assert.ok(total / runs.length > 40);
+});
+
+test("signals stand on streets, and crossing streets never share a green", () => {
+  const { signals } = JSON.parse(fs.readFileSync(new URL("../src/lib/drive-points.json", import.meta.url))), arms = signalArms(roads, signals);
+  assert.ok(arms.length > 300);
+  // A few skewed five- and six-way junctions cannot be split cleanly into two phases.
+  const bad = new Set(); for (const a of arms) for (const b of arms) if (a.id === b.id && Math.abs(a.dx * b.dz - a.dz * b.dx) > 0.9 && a.g === b.g) bad.add(a.id);
+  assert.ok(bad.size <= 2, `${bad.size} junctions clash`);
 });

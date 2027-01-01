@@ -26,6 +26,10 @@ test("easing off lands ordinary fish, and never reeling lands nothing", () => {
   assert.equal(play(0.35, () => false), "escaped");
 });
 
+test("a better rod strains less for the same fight", ()=> {
+  assert.ok(reel(0.4, 8, true, 0.8, 0.5, 2).tension < reel(0.4, 8, true, 0.8, 0.5).tension);
+});
+
 test("every world has a card image, a module and a loader", () => {
   const shell = readFileSync(new URL("../src/components/world-game.tsx", import.meta.url), "utf8");
   for (const w of WORLDS) {

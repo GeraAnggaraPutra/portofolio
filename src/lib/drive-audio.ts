@@ -92,6 +92,7 @@ export function createAudio() {
       src.connect(f).connect(g).connect(master); src.start(t, Math.random()); src.stop(t + 0.7);
       blip(70, 0.35, 0.6, "sine"); blip(1800, 0.12, 0.08, "triangle", 0.03); blip(2500, 0.1, 0.06, "triangle", 0.08);
     },
+    bell(vol: number) { if (on) { blip(1480, 0.42, vol * 0.1, "triangle"); blip(2210, 0.3, vol * 0.05, "sine"); } },
     chime() { if (on) [660, 880, 1320].forEach((f, i) => blip(f, 0.45, 0.12, "sine", i * 0.11)); },
     click() { if (on) blip(1200, 0.06, 0.05, "sine"); },
     speak(text: string) {

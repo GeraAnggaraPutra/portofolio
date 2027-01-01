@@ -51,16 +51,9 @@ export function dagoLetters() {
 const BRONZE = "#4a4338", STONE = "#e6e2d8";
 const bust = (peci = true): G[] => [tube(0.95, 1.7, 2.7, 0, 1.45, 0, STONE, 18), box(4, 0.2, 4, 0, 0.1, 0, "#b9b4a8"), ball(0.62, 0, 3.05, 0, BRONZE, 1.15, 0.75, 0.7), tube(0.17, 0.2, 0.3, 0, 3.5, 0, BRONZE), ball(0.33, 0, 3.86, 0.02, BRONZE, 0.9, 1.15, 1), ball(0.07, 0, 3.83, 0.34, BRONZE), ...(peci ? [tube(0.3, 0.33, 0.26, 0, 4.2, 0, "#2c2822", 14)] : [ball(0.3, 0, 4.0, -0.16, "#2c2822", 1.05, 1, 1)])];
 const person = (x: number, c: string, arm: number): G[] => [tube(0.16, 0.13, 1.5, x - 0.2, 2.2, 0, c, 8), tube(0.16, 0.13, 1.5, x + 0.2, 2.2, 0, c, 8), ball(0.45, x, 3.5, 0, c, 0.95, 1.4, 0.65), ball(0.26, x, 4.42, 0, c, 0.9, 1.15, 1), colored(new THREE.CylinderGeometry(0.1, 0.13, 1.5, 7).translate(0, 0.75, 0).rotateZ(arm).translate(x - Math.sign(arm) * 0.4, 3.85, 0), c)];
-/** A tiger striding out of the pillar, as on the white Maung monument. */
-const tiger = (ry: number): G[] => {
-  const c = "#f3f1ea", out = [ball(0.5, 0, 0.1, 1.35, c, 0.85, 0.9, 1.9), ball(0.4, 0, 0.5, 2.35, c, 0.95, 0.95, 1), ball(0.2, 0, 0.38, 2.72, c, 1.1, 0.8, 1)];
-  for (const s of [-1, 1]) { out.push(ball(0.13, s * 0.25, 0.86, 2.25, c), tube(0.13, 0.1, 0.95, s * 0.27, -0.45, 1.9, c, 7)); for (let i = 0; i < 3; i++) out.push(box(0.04, 0.42, 0.08, s * 0.43, 0.2, 0.8 + i * 0.4, "#55524b")); }
-  return out.map(g => g.translate(0, 4.1, 0).rotateY(ry));
-};
 type Statue = { name: string; label: string; off?: XZ; parts(): G[] };
 /** Keyed by the park each one stands in. */
 export const STATUES: Record<string, Statue> = {
-  "Taman Maung Bandung": { name: "Maung Bandung", label: "MAUNG BANDUNG", parts: () => [box(5, 0.5, 5, 0, 0.25, 0, "#bdb8ac"), box(3.4, 2.2, 3.4, 0, 1.5, 0, STONE), box(3.9, 0.3, 3.9, 0, 2.7, 0, STONE), ...[-1, 1].flatMap(a => [-1, 1].map(b => box(0.55, 4.6, 0.55, a * 1.05, 5, b * 1.05, STONE))), box(3.3, 0.6, 3.3, 0, 7.5, 0, STONE), box(2.4, 0.5, 2.4, 0, 8, 0, STONE), ...[0, 1, 2, 3].flatMap(i => tiger(i * Math.PI / 2))] },
   "Taman Djuanda": { name: "Ir. H. Djuanda", label: "IR. H. DJUANDA", parts: () => bust() },
   "Taman Rajiman": { name: "Dr. Radjiman", label: "DR. RADJIMAN", parts: () => bust() },
   "Taman DR Slamet": { name: "Dr. Slamet", label: "DR. SLAMET", parts: () => bust(false) },

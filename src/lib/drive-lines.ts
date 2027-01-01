@@ -43,6 +43,7 @@ export const PROTEST: Chat[] = [
 ];
 export const PHOTO = say("Cekrék! Kasép pisan, A.", "Cekrek! Keren banget, Kak.");
 export const WAYPOINT = say("Siap, urang ka ditu!", "Siap, kita ke sana!");
+export const SPAWNED = say("Jleg! Tos di dieu ayeuna.", "Jleg! Sekarang sudah di sini.");
 export const WAYPOINT_DONE = say("Tos dugi ka tanda, A!", "Sudah sampai di tanda, Kak!");
 
 export const MISSION_TEXT: Record<string, Line> = {
@@ -164,6 +165,9 @@ export const CRASH_LINES: Record<string, Chat[]> = {
   ],
   brt: [
     { who: "Supir Bus", ...say("Punten, ieu jalur bus! Panumpang abdi reuwas.", "Permisi, ini jalur bus! Penumpang saya kaget.") },
+  ],
+  persib: [
+    { who: "Supir Bus Persib", ...say("Awas A, pamaén rék tanding ieu téh!", "Awas Kak, pemain mau tanding ini!") },
   ],
   bandros: [
     { who: "Kang Bandros", ...say("Wisatawan abdi reuwas, A! Isin ka sémah.", "Wisatawan saya kaget, Kak! Malu sama tamu.") },

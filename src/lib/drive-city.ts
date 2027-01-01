@@ -165,3 +165,101 @@ export function overlaps(a: XZ[], b: XZ[]) {
   }
   return false;
 }
+
+// ---------- streets as people see them: continuous runs and signalled junctions ----------
+export type Run = { p: XZ[]; /** Distance of its first point along the whole street, so dashes never restart. */ from: number; ids: Set<number>; way: Way };
+/**
+ * OSM cuts a street into many short ways. Join the ones that simply continue (same name, class, width and direction),
+ * then cut the result into pieces of at most `max` metres, always in the middle of a straight.
+ */
+export function streetRuns(roads: Way[], use: (r: Way) => boolean, max = 120): Run[] {
+  const ends = new Map<string, number[]>(), left = new Set<number>(), same = (a: Way, b: Way) => a.n === b.n && a.k === b.k && a.w === b.w && Math.sign(a.o) === Math.sign(b.o);
+  roads.forEach((r, i) => { if (!use(r) || r.p.length < 2) return; left.add(i); for (const e of [r.p[0], r.p[r.p.length - 1]]) { const k = key(e), l = ends.get(k); if (l) l.push(i); else ends.set(k, [i]); } });
+  const runs: Run[] = [];
+  /** Extend line `p` past its last point while exactly one other way carries on from there. */
+  const extend = (p: XZ[], way: Way, ids: Set<number>, forward: boolean) => {
+    for (;;) {
+      const a = p[p.length - 2], b = p[p.length - 1], next = (ends.get(key(b)) ?? []).filter(i => left.has(i) && same(roads[i], way) && !ids.has(i)).map(i => {
+        const q = roads[i].p, starts = key(q[0]) === key(b); if (way.o && starts !== forward) return null;
+        const l = starts ? q : [...q].reverse(), c = l[1], m = Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - b[0], c[1] - b[1]) || 1;
+        return { i, l, cos: ((b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])) / m };
+      }).filter(n => n && n.cos > 0.55).sort((m, n) => n!.cos - m!.cos)[0];
+      if (!next) return;
+      ids.add(next.i); left.delete(next.i); p.push(...next.l.slice(1));
+    }
+  };
+  for (const i of [...left]) {
+    if (!left.has(i)) continue;
+    left.delete(i); const ids = new Set([i]), back = [...roads[i].p].reverse(); extend(back, roads[i], ids, false);
+    const p = back.reverse(); extend(p, roads[i], ids, true);
+    let cur: XZ[] = [p[0]], from = 0, run = 0;
+    for (let j = 1; j < p.length; j++) {
+      let a = cur[cur.length - 1]; const b = p[j]; let l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.05) continue;
+      while (run + l > max && l > 6) {
+        const t = Math.min(l - 3, Math.max(3, max - run)), m: XZ = [a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l];
+        cur.push(m); runs.push({ p: cur, from, ids, way: roads[i] }); from += run + t; run = 0; cur = [m]; a = m; l -= t;
+      }
+      cur.push(b); run += l;
+    }
+    if (cur.length > 1) runs.push({ p: cur, from, ids, way: roads[i] });
+  }
+  return runs;
+}
+
+/** One street meeting a signalled junction. (x, z) is where its kerb line ends, (dx, dz) points into the junction. */
+export type Arm = { x: number; z: number; dx: number; dz: number; w: number; /** Traffic may drive in / out here. */ in: boolean; out: boolean; g: 0 | 1; id: number };
+/** Distance from an arm's kerb line back to its stop line. */
+export const STOP = 5;
+/** Junctions with real traffic signals, worked out from the surveyed signal positions. */
+export function signalArms(roads: Way[], signals: XZ[]): Arm[] {
+  type Node = { p: XZ; arms: { w: Way; i: number; d: 1 | -1 }[] };
+  const nodes = new Map<string, Node>(), legs: Leg[] = [];
+  for (const r of roads) {
+    if (!MAIN.has(r.k) || r.y) continue;
+    r.p.forEach((p, i) => {
+      const k = key(p); let n = nodes.get(k); if (!n) nodes.set(k, (n = { p, arms: [] }));
+      if (i) n.arms.push({ w: r, i, d: -1 }); if (i < r.p.length - 1) n.arms.push({ w: r, i, d: 1 });
+      if (i) { const a = r.p[i - 1], len = Math.hypot(p[0] - a[0], p[1] - a[1]); if (len > 0.05) legs.push({ ax: a[0], az: a[1], bx: p[0], bz: p[1], ux: (p[0] - a[0]) / len, uz: (p[1] - a[1]) / len, len, road: r }); }
+    });
+  }
+  const near = (a: XZ, b: XZ, r: number) => Math.hypot(a[0] - b[0], a[1] - b[1]) < r, cross = [...nodes.values()].filter(n => n.arms.length > 2), hit = new Set<Node>();
+  for (const s of signals) { let best: Node | null = null, bd = 32; for (const n of cross) { const d = Math.hypot(n.p[0] - s[0], n.p[1] - s[1]); if (d < bd) { bd = d; best = n; } } if (best) hit.add(best); }
+  const out: Arm[] = []; let id = 0;
+  const pool = new Set(hit);
+  for (const seed of hit) {
+    if (!pool.has(seed)) continue;
+    const group = [seed]; pool.delete(seed);
+    for (let i = 0; i < group.length; i++) for (const n of cross) if (!group.includes(n) && near(n.p, group[i].p, 26) && near(n.p, seed.p, 48)) { group.push(n); pool.delete(n); }
+    const inside = new Set(group), around = legs.filter(l => near([l.ax, l.az], seed.p, 130) || near([l.bx, l.bz], seed.p, 130)), arms: Arm[] = [];
+    for (const n of group) for (const a of n.arms) {
+      // Walk outwards along the street; a link to another node of the same junction is not an arm.
+      const line: XZ[] = [n.p]; let w = a.w, i = a.i, d: number = a.d, len = 0, internal = false;
+      while (len < 60) {
+        const q = w.p[i + d]; if (!q) break;
+        len += Math.hypot(q[0] - line[line.length - 1][0], q[1] - line[line.length - 1][1]); line.push(q); i += d;
+        const at = nodes.get(key(q))!; if (inside.has(at) && len < 50) { internal = true; break; }
+        if (w.p[i + d]) continue;
+        const [px, pz] = line[line.length - 2], ux = q[0] - px, uz = q[1] - pz, go = at.arms.filter(b => !(b.w === w && b.d === -d) && b.w.n === a.w.n && (() => { const c = b.w.p[b.i + b.d]; return ux * (c[0] - q[0]) + uz * (c[1] - q[1]) > 0; })())[0];
+        if (!go) break; w = go.w; i = go.i; d = go.d;
+      }
+      if (internal || len < STOP + 6) continue;
+      const point = (s: number) => { let k = 1, t = s; for (; k < line.length - 1; k++) { const l = Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]); if (t < l) break; t -= l; } const l = Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]) || 1, ux = (line[k][0] - line[k - 1][0]) / l, uz = (line[k][1] - line[k - 1][1]) / l; return [line[k - 1][0] + ux * t, line[k - 1][1] + uz * t, ux, uz]; };
+      let s = 1;
+      const free = (at: number) => { const [x, z, ux, uz] = point(at); return [-1, 0, 1].every(e => !around.some(l => Math.abs(l.ux * uz - l.uz * ux) > 0.4 && project(x - uz * e * a.w.w / 2, z + ux * e * a.w.w / 2, l).d < l.road.w / 2 + 0.4)); };
+      while (s < len - STOP - 3 && !(free(s) && free(s + 2))) s += 0.5;
+      if (s >= len - STOP - 3) continue;
+      const [x, z, ux, uz] = point(s + 0.5), [, , vx, vz] = point(s + 3), m = Math.hypot(ux + vx, uz + vz) || 1, dx = -(ux + vx) / m, dz = -(uz + vz) / m, way = a.w.o * a.d; // >0: traffic leaves
+      if (arms.some(b => Math.hypot(b.x - x, b.z - z) < 3.5 && b.dx * dx + b.dz * dz > 0.8)) continue;
+      arms.push({ x, z, dx, dz, w: a.w.w, in: way <= 0, out: way >= 0, g: 0, id });
+    }
+    if (arms.length < 2 || !arms.some(a => a.in)) continue;
+    // Two phases: everything roughly in line with one street, then the rest. Take the street that leaves the fewest crossing
+    // streets in the same phase, and the widest of those.
+    const phase = (m: Arm, a: Arm): 0 | 1 => (Math.abs(a.dx * m.dx + a.dz * m.dz) > 0.7 ? 0 : 1);
+    const clash = (m: Arm) => arms.reduce((t, a) => t + arms.filter(b => Math.abs(a.dx * b.dz - a.dz * b.dx) > 0.9 && phase(m, a) === phase(m, b)).length, 0);
+    const main = arms.map(a => ({ a, c: clash(a) })).sort((p, q) => p.c - q.c || q.a.w - p.a.w)[0].a; for (const a of arms) a.g = phase(main, a);
+    if (!arms.some(a => a.g)) continue;
+    out.push(...arms); id++;
+  }
+  return out;
+}

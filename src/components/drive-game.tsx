@@ -185,8 +185,6 @@ export function DriveGame() {
       <audio ref={player} src={track} loop={local} onEnded={nextTrack} preload="none" />
       <div ref={host} className="absolute inset-0 touch-none" tabIndex={-1} aria-label="Ngurilingan Bandung, game naék motor 3D" role="application" />
 
-      <p className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-[0.6rem] opacity-60">Peta: © OpenStreetMap contributors (ODbL)</p>
-
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3 sm:p-5">
         <div className="pointer-events-auto flex items-center gap-2">
@@ -335,22 +333,26 @@ export function DriveGame() {
 
       {/* Big map: tap a street to set a destination */}
       {mapOpen && (
-        <div className="absolute inset-0 z-20 flex flex-col bg-[#0a0c12]/80 p-3 backdrop-blur-md sm:p-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-lg font-extrabold tracking-tight">Peta Bandung</p>
-              <p className="text-xs opacity-70">Toél jalan pikeun nandaan tujuan · Gesér atawa zum</p>
+        <div className="absolute inset-0 z-20 bg-[#eef0ea] text-[#14161b]">
+          <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-2 sm:inset-x-5 sm:top-5">
+            <div className="rounded-2xl bg-[#ffffff] px-4 py-2 shadow-[0_6px_24px_rgba(0,0,0,.22)]">
+              <p className="font-extrabold leading-tight tracking-tight">Peta Bandung</p>
+              <p className="text-xs opacity-70">{marked ? "Tujuan tos ditandaan" : "Toél jalan pikeun nandaan"}</p>
             </div>
-            <div className="flex gap-2">
-              {marked && <button onClick={() => { api.current?.clearWaypoint(); setMarked(false); }} className="rounded-full border border-[#f5f3ee]/30 px-4 py-2 text-sm font-semibold transition hover:bg-[#f5f3ee]/10">Hapus tanda</button>}
-              <button onClick={toggleMap} className="rounded-full bg-[#ff8a2a] px-5 py-2 text-sm font-bold text-[#1a0d02] transition hover:brightness-110">Tutup</button>
-            </div>
+            <button onClick={toggleMap} className="pointer-events-auto h-11 rounded-full bg-[#14161b] px-5 text-sm font-bold text-[#ffffff] shadow-[0_6px_24px_rgba(0,0,0,.3)] transition hover:brightness-150">Tutup</button>
           </div>
-          <div className="absolute bottom-7 right-6 z-10 flex flex-col gap-1 rounded-2xl bg-[#192330] p-1 text-xl shadow-lg">
+          <div className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col divide-y divide-[#14161b]/10 rounded-2xl bg-[#ffffff] text-xl font-bold shadow-[0_6px_24px_rgba(0,0,0,.22)] sm:right-5">
             <button className="size-11" aria-label="Zoom in" onClick={()=>zoom(1.6)}>+</button>
             <button className="size-11" aria-label="Zoom out" onClick={()=>zoom(1/1.6)}>−</button>
             <button className="size-11" aria-label="Reset map" onClick={()=>zoom(0)}>⟲</button>
           </div>
+          {marked && (
+            <div className="drive-rise pointer-events-none absolute inset-x-3 bottom-4 z-10 flex flex-wrap justify-center gap-2 sm:bottom-6">
+              <button onClick={() => { if (api.current?.spawnAt()) { setMarked(false); toggleMap(); } }} className="pointer-events-auto rounded-full bg-[#e63946] px-6 py-3 text-sm font-extrabold text-[#ffffff] shadow-[0_8px_26px_rgba(230,57,70,.45)] transition hover:brightness-110">Spawn di dieu</button>
+              <button onClick={toggleMap} className="pointer-events-auto rounded-full bg-[#1e7bff] px-6 py-3 text-sm font-extrabold text-[#ffffff] shadow-[0_8px_26px_rgba(30,123,255,.4)] transition hover:brightness-110">Tuturkeun jalurna</button>
+              <button onClick={() => { api.current?.clearWaypoint(); setMarked(false); }} className="pointer-events-auto rounded-full bg-[#ffffff] px-5 py-3 text-sm font-bold shadow-[0_6px_24px_rgba(0,0,0,.22)] transition hover:bg-[#f0f0f0]">Hapus tanda</button>
+            </div>
+          )}
           <canvas ref={bigMap}
             onPointerDown={e=>{
               e.currentTarget.setPointerCapture(e.pointerId);
@@ -364,7 +366,7 @@ export function DriveGame() {
             onWheel={e=>{
               const rect=e.currentTarget.getBoundingClientRect();
               api.current?.mapView(Math.exp(-e.deltaY*.002),(e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height,0,0);
-            }} className="min-h-0 w-full flex-1 cursor-crosshair rounded-2xl touch-none" aria-label="Peta Bandung, toél pikeun nandaan tujuan" />
+            }} className="absolute inset-0 h-full w-full cursor-crosshair touch-none" aria-label="Peta Bandung, toél pikeun nandaan tujuan" />
         </div>
       )}
 
@@ -395,6 +397,7 @@ export function DriveGame() {
             <button onClick={() => { api.current?.reset(); api.current?.setPaused(false); }} className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Mimitian deui</button>
             <Link href="/games" className="rounded-full border border-[#f5f3ee]/30 px-6 py-3 font-semibold transition hover:bg-[#f5f3ee]/10">Kaluar · Galéri kaulinan</Link>
           </div>
+          <p className="mt-6 text-[0.65rem] opacity-50">Kredit data jalan: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">OpenStreetMap</a> (ODbL)</p>
         </Overlay>
       )}
 
